@@ -1,0 +1,79 @@
+// `npm run screenshots`, the phone: the iPhone 13 (390×844, WebKit, touch) driven by taps only, as the
+// installed PWA is on an iPhone. Home, the tree, a running conversation, its menu, Search, Settings and a
+// topic's menu, dark and light, from the demo's seed. SHOTS_DIR says where.
+import { devices, expect, test } from "@playwright/test";
+import { join } from "node:path";
+// @ts-expect-error plain JavaScript, shared with the demo
+import { seed } from "../scripts/seed.mjs";
+import { control } from "./helpers.ts";
+
+const dir = process.env.SHOTS_DIR ?? "screenshots";
+
+test.beforeAll(async () => {
+  await seed(control);
+});
+
+for (const scheme of ["dark", "light"] as const) {
+  test(`iphone ${scheme}`, async ({ browser }) => {
+    const { defaultBrowserType: _, ...iphone } = devices["iPhone 13"];
+    const context = await browser.newContext({ ...iphone, colorScheme: scheme, serviceWorkers: "block" });
+    const page = await context.newPage();
+    const shot = (name: string) => page.screenshot({ path: join(dir, `iphone-${name}-${scheme}.png`) });
+    await page.goto("/");
+    await expect(page.locator(".row.tree").first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(300);
+    await shot("home");
+    await page.locator('[data-pane="home"] [data-scroller]').evaluate((el) => el.scrollTo(0, 560));
+    await page.waitForTimeout(200);
+    await shot("home-tree");
+
+    // a topic's menu by a long press on its row
+    const topic = page.locator('[data-pane="home"] .row.tree.topic').first();
+    await topic.scrollIntoViewIfNeeded();
+    await longPress(page, topic);
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.waitForTimeout(200);
+    await shot("topic-menu");
+    await page.locator(".scrim").tap({ position: { x: 20, y: 20 } });
+    await expect(page.getByRole("menu")).toHaveCount(0);
+
+    // Search
+    await page.getByRole("button", { name: "Search (Space f)" }).tap();
+    await page.keyboard.type("re");
+    await expect(page.locator(".pick").first()).toBeVisible();
+    await page.waitForTimeout(200);
+    await shot("search");
+    await page.getByRole("button", { name: "Close" }).tap();
+
+    // a running conversation, from Recent
+    await page.locator('[data-pane="home"] [data-scroller]').evaluate((el) => el.scrollTo(0, 0));
+    const running = page.locator('[data-pane="home"] .row.two', { has: page.locator(".mark.running") }).first();
+    await running.tap();
+    await expect(page.locator("[data-live] .liveitem").first()).toBeVisible();
+    await page.waitForTimeout(400);
+    await shot("conversation-running");
+    await page.getByRole("button", { name: "Conversation menu" }).tap();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.waitForTimeout(200);
+    await shot("conversation-menu");
+    await page.locator(".scrim").tap({ position: { x: 20, y: 20 } });
+
+    // a conversation with a long code block and a draft with an attachment
+    await page.getByRole("button", { name: "Back" }).tap();
+    await expect(page.locator('[data-pane="home"]')).toBeVisible();
+    await page.getByRole("button", { name: "Settings" }).tap();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+    await page.waitForTimeout(200);
+    await shot("settings");
+    await context.close();
+  });
+}
+
+async function longPress(page: import("@playwright/test").Page, target: import("@playwright/test").Locator) {
+  const box = (await target.boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await target.dispatchEvent("touchstart", { touches: [{ identifier: 1, clientX: x, clientY: y }], changedTouches: [{ identifier: 1, clientX: x, clientY: y }] });
+  await page.waitForTimeout(650);
+  await target.dispatchEvent("touchend", { touches: [], changedTouches: [{ identifier: 1, clientX: x, clientY: y }] });
+}

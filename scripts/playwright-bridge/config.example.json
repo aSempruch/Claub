@@ -1,0 +1,16 @@
+{
+  "listen_host": "127.0.0.1",
+  "listen_port": 9500,
+  "allowed_clients": ["127.0.0.1", "::1"],
+  "max_browsers_per_instance": 32,
+  "profiles_root": "/Users/you/Library/Application Support/claub-playwright-bridge/profiles",
+  "sleight_mcp_command": [
+    "/ABSOLUTE/PATH/TO/scripts/playwright-bridge/sleight-mcp/.venv/bin/sleight-mcp",
+    "--config",
+    "/Users/you/Library/Application Support/claub-playwright-bridge/sleight-mcp-config.json"
+  ],
+  "instances": {
+    "you": {"secret": "REPLACE-with-openssl-rand-hex-32"},
+    "friend": {"secret": "REPLACE-with-a-different-secret"}
+  }
+}

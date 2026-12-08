@@ -1,0 +1,59 @@
+services:
+  claub:
+    build: .
+    environment:
+      - DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN}
+      # The personal submodule's servers take theirs from its fragment:
+      # docker compose -f docker-compose.yml -f personal/docker-compose.personal.yml up
+      - NOTION_TOKEN=${NOTION_TOKEN}
+      # The services Claub reaches outside its container, named by the
+      # deployment with no defaults: the browser bridge and this instance's
+      # secret there (the `playwright` MCP and the stop/can_stop hooks), the
+      # exec bridge and its secret (the `sandbox` MCP), and flash-voice-server's
+      # WebSocket speech streams. The secrets go into the MCP servers' env
+      # blocks in claub.yaml; neither reaches a sandbox job.
+      - CLAUB_BROWSER_BRIDGE_URL=${CLAUB_BROWSER_BRIDGE_URL:?Set CLAUB_BROWSER_BRIDGE_URL}
+      - BROWSER_BRIDGE_SECRET=${BROWSER_BRIDGE_SECRET:?Set BROWSER_BRIDGE_SECRET}
+      - EXEC_BRIDGE_URL=${EXEC_BRIDGE_URL:?Set EXEC_BRIDGE_URL}
+      - EXEC_BRIDGE_SECRET=${EXEC_BRIDGE_SECRET}
+      - CLAUB_VOICE_SERVER_URL=${CLAUB_VOICE_SERVER_URL:?Set CLAUB_VOICE_SERVER_URL}
+      - TZ=${TZ:-America/New_York}
+      - CLAUB_VOICE_NAME=${CLAUB_VOICE_NAME:-}
+      # The Claub app connector (enabled per instance in claub.yaml): its port
+      # in the container, and the FCM service-account file for push. Unset or
+      # empty is harmless; Discord-only instances ignore them.
+      - CLAUB_APP_PORT=${CLAUB_APP_PORT:-9420}
+      - CLAUB_FCM_CREDENTIALS=${CLAUB_FCM_CREDENTIALS:-}
+      # One-year Claude subscription token from `claude setup-token`. It takes
+      # precedence over the refreshable /login credentials in claude-home;
+      # unset or empty falls back to them.
+      - CLAUDE_CODE_OAUTH_TOKEN=${CLAUDE_CODE_OAUTH_TOKEN:-}
+      # Keep the Dockerfile's pinned CLI version — the CLI otherwise
+      # self-updates inside the running container, silently defeating the pin.
+      - DISABLE_AUTOUPDATER=1
+      # Daily backups of /claub/data into the mount below (bot/src/claude_assistant/backup.py).
+      # Unset: no backups, and /status shows "backup": "disabled".
+      # - CLAUB_BACKUP_DIR=/claub-backups
+    volumes:
+      - claude-home:/root/.claude
+      - ${CLAUB_DATA_PATH:?Set CLAUB_DATA_PATH in .env}:/claub
+      # The backup directory, outside the instance data. Without this mount
+      # the bot reports backup failures rather than writing into the container.
+      # - /path/to/claub-backups:/claub-backups
+      # Host-specific extras (absolute paths, per-agent data mounts) belong in
+      # an untracked docker-compose.override.yml — Compose merges it
+      # automatically. See docker-compose.override.example.yml.
+    init: true
+    restart: unless-stopped
+    # Healthy once the event loop answers /healthz on the embedded MCP port
+    # (loopback inside the container). $$ leaves the variable to the
+    # container's shell rather than Compose.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -m 4 http://127.0.0.1:$${CLAUB_MCP_PORT:-9400}/healthz >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+
+volumes:
+  claude-home:

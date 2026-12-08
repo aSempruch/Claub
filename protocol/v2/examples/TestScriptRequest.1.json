@@ -1,0 +1,16 @@
+{
+  "conversation_id": null,
+  "turns": [
+    {
+      "outcome": "reply",
+      "text": "Done.",
+      "run_s": 1.5,
+      "activity": [
+        {
+          "tool": "Read",
+          "detail": "notes/index.md"
+        }
+      ]
+    }
+  ]
+}

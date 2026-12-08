@@ -1,0 +1,66 @@
+{
+  "id": "t_01JA0000ROOT",
+  "parent_id": null,
+  "root": true,
+  "title": "",
+  "position": 0,
+  "state": "open",
+  "locked": true,
+  "pinned": false,
+  "avatar_url": null,
+  "settings": {},
+  "resolved": {
+    "model": {
+      "value": null,
+      "from": null
+    },
+    "effort": {
+      "value": null,
+      "from": null
+    },
+    "voice": {
+      "value": null,
+      "from": null
+    },
+    "grants": {
+      "value": null,
+      "from": null
+    },
+    "browser_profile": {
+      "value": null,
+      "from": null
+    },
+    "skills": {
+      "value": null,
+      "from": null
+    },
+    "avatar": {
+      "value": null,
+      "from": null
+    },
+    "ceiling": {
+      "value": "nag",
+      "from": null
+    },
+    "notify": {
+      "value": "all",
+      "from": null
+    },
+    "color": {
+      "value": null,
+      "from": null
+    },
+    "heartbeat": {
+      "value": {},
+      "from": null
+    }
+  },
+  "grantable": [],
+  "tools": {},
+  "created_at": 1793178000.0,
+  "updated_at": 1793178000.0,
+  "closed_at": null,
+  "older": 0,
+  "trashed": 0,
+  "seq": 0
+}

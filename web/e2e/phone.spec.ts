@@ -1,0 +1,326 @@
+// The phone layout, on an iPhone 13 (390×844, WebKit, touch): one pane at a time, driven by taps. The
+// `iphone` project of playwright.config.ts runs this file; the desktop tests run in Chromium at 1440 wide.
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { IOS_INSTALL } from "../src/push.ts";
+import { control, open, row, seedSmall } from "./helpers.ts";
+
+/** Nothing on the page is wider than the screen: the page itself never scrolls sideways. */
+async function noSideways(page: Page) {
+  const over = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const out: string[] = [];
+    if (document.documentElement.scrollWidth > width) out.push(`page ${document.documentElement.scrollWidth}`);
+    for (const el of document.querySelectorAll(".shell *")) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.right <= width + 0.5) continue;
+      // inside a block that scrolls sideways itself (code, a table, the pins) is fine
+      let p = el.parentElement, scrolls = false;
+      while (p && !scrolls) {
+        const o = getComputedStyle(p).overflowX;
+        scrolls = (o === "auto" || o === "scroll" || o === "hidden") && p.getBoundingClientRect().right <= width + 0.5;
+        p = p.parentElement;
+      }
+      if (!scrolls) out.push(`${el.tagName}.${el.className} ${Math.round(r.right)}`);
+    }
+    return out;
+  });
+  expect(over).toEqual([]);
+}
+
+async function longPress(page: Page, target: Locator) {
+  const box = (await target.boundingBox())!;
+  const at = { identifier: 1, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 };
+  await target.dispatchEvent("touchstart", { touches: [at], changedTouches: [at], targetTouches: [at] });
+  await page.waitForTimeout(650);
+  await target.dispatchEvent("touchend", { touches: [], changedTouches: [at], targetTouches: [] });
+}
+
+test("Home fills the screen; a tapped conversation opens alone; Back and the back gesture return to Home", async ({ page }) => {
+  const s = await seedSmall();
+  await open(page);
+  const home = page.locator('[data-pane="home"]');
+  await expect(home).toBeVisible();
+  expect((await home.boundingBox())!.width).toBe(390);
+  await expect(page.locator('[data-pane="conv"]')).toHaveCount(0);
+  await noSideways(page);
+
+  await row(page, "home", "Main").first().tap();
+  await row(page, "home", "Plan the week").first().tap();
+  const conv = page.locator('[data-pane="conv"]');
+  await expect(conv).toBeVisible();
+  await expect(home).toHaveCount(0);
+  expect((await conv.boundingBox())!.width).toBe(390);
+  await expect(conv.locator(".row.msg.agent")).toContainText("Monday: dentist");
+  await expect(page).toHaveURL(new RegExp(`#/c/${s.plan.id}$`));
+
+  await page.getByRole("button", { name: "Back" }).tap();
+  await expect(home).toBeVisible();
+  await expect(conv).toHaveCount(0);
+
+  // the browser's back (the iOS edge swipe) returns from the conversation to Home, not out of the app
+  await row(page, "home", "Plan the week").first().tap();
+  await expect(conv).toBeVisible();
+  await page.goBack();
+  await expect(home).toBeVisible();
+  await expect(conv).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/$/);
+  // and opening it again works as before; a reload keeps the conversation, and back still returns to Home
+  await row(page, "home", "Plan the week").first().tap();
+  await expect(conv).toBeVisible();
+  await page.reload();
+  await expect(conv).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`#/c/${s.plan.id}$`));
+  await page.goBack();
+  await expect(home).toBeVisible();
+  await expect(conv).toHaveCount(0);
+});
+
+test("a message is sent with the send button; Return makes a new line; the box sits at the foot of the screen", async ({ page }) => {
+  const s = await seedSmall();
+  await control.script(s.plan.id, [{ outcome: "reply", text: "Noted: the gym on Wednesday.", run_s: 1.5, activity: [{ tool: "Read", detail: "notes/week.md" }] }]);
+  await open(page, `/#/c/${s.plan.id}`);
+  const box = page.getByRole("textbox", { name: "Message" });
+  await box.tap();
+  // 16px, so iOS does not zoom in on it
+  expect(await box.evaluate((el) => getComputedStyle(el).fontSize)).toBe("16px");
+  await page.keyboard.type("Wednesday:");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("gym");
+  await expect(box).toHaveValue("Wednesday:\ngym");
+  const composer = (await page.locator(".composer").boundingBox())!;
+  expect(composer.y + composer.height).toBeGreaterThan(page.viewportSize()!.height - 60);
+  const send = page.getByRole("button", { name: "Send" });
+  expect((await send.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await send.tap();
+  await expect(page.locator('[data-pane="conv"] .row.msg.user').last()).toContainText("gym");
+  // the running turn shows at the thread's end, and the button stops it
+  await expect(page.locator("[data-live]")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await expect(page.locator('[data-pane="conv"] .row.msg.agent').last()).toContainText("the gym on Wednesday", { timeout: 10000 });
+});
+
+test("long code and tool lines scroll inside their own blocks; the page never scrolls sideways", async ({ page }) => {
+  const s = await seedSmall();
+  const long = "x".repeat(300);
+  await control.say(s.plan.id, "Show me the command", "Run this:\n\n```\n" + `curl -s https://example.com/${long} | jq .` + "\n```\n\nand `" + long + "` too.\n\n| a | b | c |\n|---|---|---|\n| " + long + " | " + long + " | c |",
+    { activity: [{ tool: "Bash", detail: `ls /${long}` }] });
+  await control.script(s.plan.id, [{ outcome: "reply", text: "ok", run_s: 4, activity: [{ tool: "Bash", detail: `find / -name ${long}` }] }]);
+  await open(page, `/#/c/${s.plan.id}`);
+  await page.getByRole("textbox", { name: "Message" }).fill("go");
+  await page.getByRole("button", { name: "Send" }).tap();
+  await expect(page.locator("[data-live] .liveitem").first()).toBeVisible();
+  await expect(page.locator(".md pre").first()).toBeVisible();
+  await noSideways(page);
+  const pre = page.locator(".md pre").first();
+  expect(await pre.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+});
+
+test("a secret request is docked above the message box, fits the screen and stays in view", async ({ page }) => {
+  const s = await seedSmall();
+  const long = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a long answer.`).join("\n\n");
+  for (let i = 0; i < 3; i++) await control.say(s.plan.id, `question ${i}`, long);
+  await open(page, `/#/c/${s.plan.id}`);
+  const label = "A rather long label for the token the deploy needs";
+  const made = await control.secret(s.plan.id, label, "To push the release tag to the repository. ".repeat(6).trim());
+  const card = page.locator('[data-secret-dock] [data-secret="pending"]');
+  await expect(card).toBeVisible();
+  const field = card.getByLabel(label);
+  // Not focused unasked: that would open the keyboard.
+  await expect(field).not.toBeFocused();
+  expect(await field.evaluate((el) => getComputedStyle(el).fontSize)).toBe("16px");
+  const c = (await card.boundingBox())!, box = (await page.locator(".composer").boundingBox())!;
+  expect(c.y + c.height).toBeLessThanOrEqual(box.y + 1);
+  expect(c.y).toBeGreaterThan(page.viewportSize()!.height / 3);
+  await noSideways(page);
+  const scroller = page.locator('[data-pane="conv"] [data-scroller]');
+  await scroller.evaluate((el) => { el.scrollTop = 0; el.dispatchEvent(new Event("scroll")); });
+  await expect(card).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".composer")).toBeInViewport({ ratio: 1 });
+  await field.tap();
+  await field.fill("ghp_phone");
+  await card.getByRole("button", { name: "Save" }).tap();
+  await expect(page.locator("[data-secret-dock]")).toHaveCount(0);
+  await expect(page.locator('[data-secret="provided"]')).toContainText("Entered");
+  expect((await control.secretOf(made.secret.id)).value).toBe("ghp_phone");
+});
+
+test("the topic's and the conversation's menus open by touch, as a sheet that fits", async ({ page }) => {
+  await seedSmall();
+  await open(page);
+  await longPress(page, row(page, "home", "Research").first());
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await expect(page.locator('[data-pane="home"]')).toBeVisible(); // the long press did not open the topic
+  const sheet = (await menu.boundingBox())!;
+  expect(sheet.x).toBe(0);
+  expect(sheet.width).toBe(390);
+  expect(sheet.y + sheet.height).toBeLessThanOrEqual(page.viewportSize()!.height + 0.5);
+  expect((await menu.getByRole("menuitem").first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await noSideways(page);
+  await menu.getByRole("menuitem", { name: "Details" }).tap();
+  await expect(page.locator('[data-pane="topic"]')).toBeVisible();
+  await expect(page.locator('[data-pane="home"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "Back" }).first().tap();
+  await expect(page.locator('[data-pane="home"]')).toBeVisible();
+
+  await row(page, "home", "Main").first().tap();
+  await row(page, "home", "Plan the week").first().tap();
+  await page.getByRole("button", { name: "Conversation menu" }).tap();
+  await expect(menu).toBeVisible();
+  await menu.getByRole("menuitem", { name: "Rename" }).tap();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("input").fill("Plan the month");
+  await dialog.getByRole("button", { name: "Rename" }).tap();
+  await expect(page.locator('[data-pane="conv"] h2')).toHaveText("Plan the month");
+});
+
+test("a new conversation from a topic's plus, with a file attached", async ({ page }) => {
+  await seedSmall();
+  await control.script(null, [{ outcome: "reply", text: "Got the list.", run_s: 0.2 }]);
+  await open(page);
+  const plus = page.getByRole("button", { name: "New conversation in Shopping" });
+  expect((await plus.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  await plus.tap();
+  await expect(page.locator('[data-pane="conv"]')).toBeVisible();
+  await page.getByTestId("attach-input").setInputFiles({ name: "list.txt", mimeType: "text/plain", buffer: Buffer.from("milk\neggs\n") });
+  await expect(page.locator(".pickedfile")).toContainText("list.txt");
+  await page.getByRole("textbox", { name: "Message" }).fill("Here is the list");
+  await page.getByRole("button", { name: "Send" }).tap();
+  await expect(page.locator('[data-pane="conv"] .row.msg.agent').last()).toContainText("Got the list.");
+  await expect(page.locator('[data-pane="conv"] .row.msg.user .attachments')).toContainText("list.txt");
+});
+
+test("Search opens full screen and closes by a tap", async ({ page }) => {
+  await seedSmall();
+  await open(page);
+  await page.getByRole("button", { name: "Search (Space f)" }).tap();
+  const picker = page.locator(".picker");
+  await expect(picker).toBeVisible();
+  await page.keyboard.type("roth");
+  await expect(page.locator(".pick").first()).toContainText("Roth IRA");
+  await noSideways(page);
+  await page.locator(".pick").first().tap();
+  await expect(picker).toHaveCount(0);
+  await expect(page.locator('[data-pane="home"] .row.active')).toContainText("Roth IRA");
+
+  await page.getByRole("button", { name: "Search (Space f)" }).tap();
+  await page.getByRole("button", { name: "Close" }).tap();
+  await expect(picker).toHaveCount(0);
+});
+
+test("in Safari's tab Settings says how to get notifications on an iPhone; the installed app offers them on Home", async ({ page }) => {
+  await seedSmall();
+  await open(page);
+  await expect(page.locator("[data-push-offer]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Settings" }).tap();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings.locator(".kv[data-push]")).toContainText(IOS_INSTALL);
+  await expect(settings.getByRole("button", { name: "Turn on" })).toHaveCount(0);
+  await noSideways(page);
+  await settings.getByRole("button", { name: "Close" }).tap();
+
+  // From the Home Screen (iOS 16.4+): the push service answers as one where the person says yes.
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "standalone", { get: () => true, configurable: true });
+    let permission = "default";
+    let current: any = null;
+    const w = window as any;
+    if (!("Notification" in w)) w.Notification = function Notification() {};
+    Object.defineProperty(w.Notification, "permission", { get: () => permission, configurable: true });
+    w.Notification.requestPermission = async () => (permission = "granted");
+    if (!("PushManager" in w)) w.PushManager = function PushManager() {};
+    w.PushManager.prototype.subscribe = async () => {
+      const endpoint = "https://web.push.apple.com/" + Math.random().toString(36).slice(2);
+      return (current = { endpoint, toJSON: () => ({ endpoint, keys: { p256dh: "BN" + "a".repeat(85), auth: "b".repeat(22) } }), unsubscribe: async () => true });
+    };
+    w.PushManager.prototype.getSubscription = async () => current;
+    // this WebKit's registrations have no push manager of their own
+    const manager = new w.PushManager();
+    Object.defineProperty(ServiceWorkerRegistration.prototype, "pushManager", { get: () => manager, configurable: true });
+    if (!("getNotifications" in ServiceWorkerRegistration.prototype)) (ServiceWorkerRegistration.prototype as any).getNotifications = async () => [];
+  });
+  await page.route("**/sw.js", (r) => r.fulfill({ contentType: "text/javascript", body: "" }));
+  await page.reload();
+  await expect(page.locator(".status .conn")).toHaveText("online");
+  const offer = page.locator("[data-push-offer]");
+  if (!(await page.evaluate(() => "serviceWorker" in navigator))) test.skip(true, "this WebKit has no service workers");
+  await expect(offer).toBeVisible();
+  await noSideways(page);
+  await offer.getByRole("button", { name: "Turn on notifications" }).tap();
+  await expect(offer).toHaveCount(0);
+  await expect.poll(async () => (await control.get("/devices")).devices.map((d: { kind: string; name: string }) => `${d.kind} ${d.name}`)).toEqual(["webpush Safari on iOS"]);
+});
+
+test.describe(() => {
+  // the service worker's own fetches would pass Access's answer by page.route
+  test.use({ serviceWorkers: "block" });
+  test("when the Access session ends, a bar says signed out and a tap reloads the page to sign in again", async ({ page }) => {
+    const s = await seedSmall();
+    await open(page, `/#/c/${s.plan.id}`);
+    await expect(page.locator("[data-signed-out]")).toHaveCount(0);
+    // Access answers every request with its own page (WebKit's route cannot answer with the redirect to its
+    // login; that one is tests/api.test.ts)
+    await page.route("**/app/v2/**", (r) => r.fulfill({ status: 403, contentType: "text/html", body: "<html><title>Forbidden</title>Cloudflare Access</html>" }));
+    await page.getByRole("textbox", { name: "Message" }).fill("still there?");
+    await page.getByRole("button", { name: "Send" }).tap();
+    const bar = page.locator("[data-signed-out]");
+    await expect(bar).toHaveText("Signed out. Tap to sign in again.");
+    await noSideways(page);
+    // signed in again (here: Access lets the requests through), the tap's reload finds the app online
+    await page.unroute("**/app/v2/**");
+    await bar.tap();
+    await expect(page.locator(".status .conn")).toHaveText("online");
+    await expect(page).toHaveURL(new RegExp(`#/c/${s.plan.id}$`));
+    await expect(bar).toHaveCount(0);
+    await expect(page.locator('[data-pane="conv"] .row.msg.user').last()).toContainText("still there?");
+  });
+});
+
+test.describe("dictation on the phone", () => {
+  test.use({ permissions: ["microphone"] });
+
+  test("the mic stands in send's place, the bar fits the screen, and Stop and send sends the words", async ({ page }) => {
+    const s = await seedSmall();
+    await control.post("/_test/voice", { transcript: "remind me to call the dentist about Tuesday" });
+    await open(page, `/#/c/${s.plan.id}`);
+    const mic = page.getByRole("button", { name: "Dictate" });
+    await expect(mic).toBeVisible();
+    const size = (await mic.boundingBox())!;
+    expect(size.width).toBeGreaterThanOrEqual(44);
+    await mic.tap();
+    const bar = page.getByTestId("dictation");
+    await expect(bar).toBeVisible();
+    await expect(page.getByTestId("dictation-status")).toHaveText("Listening");
+    await expect((await page.getByRole("button", { name: "Stop and send" }).boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    await noSideways(page);
+    await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me to/); // WebKit's mock microphone is a tone
+    await page.getByRole("button", { name: "Stop and send" }).tap();
+    await expect(bar).toHaveCount(0);
+    await expect(page.locator("#message-box")).toBeVisible();
+    await expect(row(page, "conv", "remind me to call the dentist about Tuesday").first()).toBeVisible();
+  });
+});
+
+test("on a long reply, the up button puts Alan's message, and the reply's start, at the top", async ({ page }) => {
+  const s = await seedSmall();
+  const long = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of a long answer.`).join("\n\n");
+  await control.say(s.plan.id, "Tell me everything", long);
+  await open(page, `/#/c/${s.plan.id}`);
+  const box = page.locator('[data-pane="conv"] [data-scroller]');
+  await expect.poll(() => box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2);
+  const up = page.getByTestId("to-start");
+  await expect(up).toBeVisible();
+  await up.tap();
+  const asked = row(page, "conv", "Tell me everything").first();
+  await expect.poll(async () => {
+    const [b, a] = [(await box.boundingBox())!, (await asked.boundingBox())!];
+    return Math.round(a.y - b.y);
+  }).toBeLessThan(20);
+  await expect.poll(async () => (await asked.boundingBox())!.y >= (await box.boundingBox())!.y).toBe(true);
+  await expect(up).toHaveCount(0);
+  // a short reply in full view: no button
+  await page.getByRole("button", { name: "Back" }).tap();
+  await page.locator('[data-pane="home"] .row', { hasText: "Compare index funds" }).first().tap();
+  await expect(row(page, "conv", "VT is the simplest choice.").first()).toBeVisible();
+  await expect(page.getByTestId("to-start")).toHaveCount(0);
+});

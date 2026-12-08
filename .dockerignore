@@ -1,0 +1,29 @@
+.git/
+scripts/
+docs/
+# A pattern without **/ matches only at the context root: `.venv/` alone let
+# COPY mcps/ carry each mcps/*/.venv from the build host (about 330 MB of
+# host-architecture binaries; the entrypoint syncs the MCPs' venvs itself).
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/*.pyc
+**/*.egg-info
+**/.envrc
+instance/
+# The web build stage runs npm ci and builds dist itself.
+web/node_modules
+web/dist
+web/test-results
+web/playwright-report
+web/.demo
+example/
+*.md
+!bot/**/*.md
+# docker/exec-bridge/Dockerfile (root context) needs only the exec bridge's code.
+!scripts/exec-bridge/bridge.py
+!scripts/exec-bridge/helpers.py
+# docker/stt/Dockerfile needs only the speech service's code and lock.
+!scripts/stt/server.py
+!scripts/stt/pyproject.toml
+!scripts/stt/uv.lock

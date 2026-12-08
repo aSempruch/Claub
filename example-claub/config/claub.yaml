@@ -1,0 +1,69 @@
+# Claub's public configuration. No native Claude settings files required.
+version: 1
+model: sonnet
+effort: high
+compact_pct: 50
+
+# Discord only (an instance without DISCORD_BOT_TOKEN has no Discord and ignores it).
+allowed_user_ids: ["YOUR_DISCORD_USER_ID"]
+
+# Global instruction file defaults to INSTRUCTIONS.md.
+instructions: INSTRUCTIONS.md
+skills: []
+
+files:
+  read: true
+  write: true
+  # Patterns apply inside each topic's folder.
+  deny: ["private/**"]
+
+tools:
+  web_search: true
+  mcp:
+    allow:
+      schedules: ["*"]
+      voice: ["*"]
+      sandbox: ["*"]
+      memory: ["*"]
+      topics: ["*"]
+    deny: {}
+
+# The harness servers need no entry: Claub gives every process schedules,
+# memory (every topic's past conversations and notes, its own first), voice
+# (join_voice_channel and message_text_self, with tools only when
+# voice_channel_id is set), topics (its topic's place in the tree, child
+# topics) and, with the app, reach and pages, each naming the process's conversation.
+# Allow them above. The servers below reach a topic only through its grants
+# (python -m claude_assistant.topics /claub/data grant <topic> <server> '*').
+mcp_servers:
+  # Standard for every agent: a shell in throwaway containers. Needs the host
+  # exec bridge, with this instance in the bridge config, and
+  # EXEC_BRIDGE_URL and EXEC_BRIDGE_SECRET in the bot's environment
+  # (scripts/exec-bridge/README.md).
+  sandbox:
+    transport: stdio
+    command: uv
+    args: [--directory, /app/mcps/sandbox, run, server.py]
+    env:
+      CLAUB_AGENT_NAME: "${CLAUB_AGENT_NAME}"
+      EXEC_BRIDGE_SECRET: "${EXEC_BRIDGE_SECRET}"
+      EXEC_BRIDGE_URL: "${EXEC_BRIDGE_URL}"
+  # The agents' browser (the playwright server)
+  # is in ../shared/base.yaml, for instances that share a host's bridge.
+
+# Guard scripts run before matching tool calls. Names are exact
+# (an MCP tool or a built-in such as WebFetch). The image carries the repo's hooks/*.py
+# at /app/hooks/; see each one for what it blocks. The browser needs no hook: the
+# browser MCP confines its files and the host's browser server its navigation
+# (scripts/playwright-bridge/README.md).
+# hooks:
+#   pre_tool_use:
+#     - tools: [WebFetch]
+#       command: /app/hooks/webfetch-block-internal.py
+
+heartbeat:
+  enabled: true
+  median_minutes: 90
+
+# The agents are top-level topics in the database, not entries here: make them
+# after the first start (../README.md, "Agents").

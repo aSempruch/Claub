@@ -1,0 +1,12 @@
+{
+  "id": "a_5",
+  "kind": "tool",
+  "tool": "notion-search",
+  "server": "notion",
+  "label": "Search Notion",
+  "detail": "index funds",
+  "changing": false,
+  "subagent": true,
+  "text": null,
+  "at": 1794078001.2
+}

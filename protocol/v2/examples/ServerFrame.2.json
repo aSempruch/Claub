@@ -1,0 +1,69 @@
+{
+  "seq": 5132,
+  "type": "conversation",
+  "conversation": {
+    "id": "c_01JD0000ROTH",
+    "topic_id": "t_01JD00RESRCH",
+    "topic_path": [
+      {
+        "id": "t_01JC00INVEST",
+        "title": "Investing",
+        "color": "amber",
+        "emoji": null
+      },
+      {
+        "id": "t_01JD00RESRCH",
+        "title": "Research",
+        "color": "teal",
+        "emoji": null
+      }
+    ],
+    "title": "Compare index funds for the Roth",
+    "title_provisional": false,
+    "origin": "chat",
+    "run": "running",
+    "turn_id": "u_8812",
+    "run_started_at": 1794078100.5,
+    "background_tasks": [],
+    "pinned_links": [],
+    "attention": "none",
+    "attention_reasons": [],
+    "pending": null,
+    "bucket": "running",
+    "live": true,
+    "closed": false,
+    "trashed_at": null,
+    "pinned": false,
+    "unread": 0,
+    "read_through": "m_40311",
+    "last_message": {
+      "id": "m_40312",
+      "order": 40312,
+      "conversation_id": "c_01JD0000ROTH",
+      "turn_id": "u_8812",
+      "role": "agent",
+      "kind": "text",
+      "text": "The **total market** fund is cheaper.",
+      "activity": null,
+      "attachments": [],
+      "reminder_id": null,
+      "client_id": null,
+      "steered": false,
+      "source": null,
+      "at": 1794078030.0,
+      "seq": 5131,
+      "summary": null,
+      "secret": null
+    },
+    "last_activity_at": 1794078100.5,
+    "model_override": null,
+    "voice_model_override": null,
+    "context_pct": 41.5,
+    "model": "claude-opus-5-5",
+    "links": {
+      "app": "app-3f9c1a2b7d4e"
+    },
+    "created_at": 1794078000.0,
+    "seq": 5132
+  }
+}

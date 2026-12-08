@@ -1,0 +1,41 @@
+# Paths whose changes never alter what an instance without the app (`app.enabled: false`) runs.
+#
+# Homelab's deploy.sh reads this file from the commit it builds. For each instance without the app, it diffs
+# the commit that instance runs against the new one. When every changed file matches a line here, it skips
+# that instance; it stays on its older image until a change that matters to it. `deploy.sh --full` deploys
+# anyway. Anything not listed counts as shared, so a missing line costs only an unneeded redeploy. Keep the
+# list to code that runs only with the app on, plus files that never reach the image.
+# tests/test_app_only_paths.py checks that every line matches a file and that no module outside the list
+# imports a listed one, except where startup builds the app only when it is enabled.
+#
+# One git pathspec per line, glob magic (`*` stays within a directory, `**` crosses directories).
+
+# The app: its connector, the web client it serves and the protocol both speak.
+bot/src/claude_assistant/app_*.py
+bot/src/claude_assistant/dictation.py
+bot/src/claude_assistant/web_files.py
+bot/src/claude_assistant/webpush.py
+bot/src/claude_assistant/push.py
+bot/src/claude_assistant/notifications.py
+bot/src/claude_assistant/presence.py
+bot/src/claude_assistant/reach_server.py
+bot/src/claude_assistant/pages.py
+bot/src/claude_assistant/pages_server.py
+bot/src/claude_assistant/pages_static/**
+bot/src/claude_assistant/conformance_server.py
+web/**
+protocol/**
+
+# Never in the image.
+bot/tests/**
+docs/**
+*.md
+LICENSE
+.claude/**
+.env.example
+.gitignore
+docker-compose.yml
+docker-compose.override.example.yml
+pyrightconfig.json
+example-claub/**
+scripts/**

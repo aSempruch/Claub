@@ -1,0 +1,9 @@
+[project]
+name = "claub-fake-v2"
+version = "0.1.0"
+description = "In-memory fake of Claub's app protocol v2, with the /_test control interface"
+requires-python = ">=3.12"
+dependencies = ["aiohttp>=3.9,<4"]
+
+[tool.uv]
+package = false

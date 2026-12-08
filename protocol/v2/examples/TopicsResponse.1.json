@@ -1,0 +1,241 @@
+{
+  "topics": [
+    {
+      "id": "t_01JA0000ROOT",
+      "parent_id": null,
+      "root": true,
+      "title": "",
+      "position": 0,
+      "state": "open",
+      "locked": true,
+      "pinned": false,
+      "avatar_url": null,
+      "settings": {},
+      "resolved": {
+        "model": {
+          "value": null,
+          "from": null
+        },
+        "effort": {
+          "value": null,
+          "from": null
+        },
+        "voice": {
+          "value": null,
+          "from": null
+        },
+        "grants": {
+          "value": null,
+          "from": null
+        },
+        "browser_profile": {
+          "value": null,
+          "from": null
+        },
+        "skills": {
+          "value": null,
+          "from": null
+        },
+        "avatar": {
+          "value": null,
+          "from": null
+        },
+        "ceiling": {
+          "value": "nag",
+          "from": null
+        },
+        "notify": {
+          "value": "all",
+          "from": null
+        },
+        "color": {
+          "value": null,
+          "from": null
+        },
+        "heartbeat": {
+          "value": {},
+          "from": null
+        }
+      },
+      "grantable": [],
+      "tools": {},
+      "created_at": 1793178000.0,
+      "updated_at": 1793178000.0,
+      "closed_at": null,
+      "older": 0,
+      "trashed": 0,
+      "seq": 0
+    },
+    {
+      "id": "t_01JC00INVEST",
+      "parent_id": "t_01JA0000ROOT",
+      "root": false,
+      "title": "Investing",
+      "position": 1,
+      "state": "closed",
+      "locked": false,
+      "pinned": false,
+      "avatar_url": null,
+      "settings": {
+        "color": "amber",
+        "model": "sonnet"
+      },
+      "resolved": {
+        "model": {
+          "value": "sonnet",
+          "from": "t_01JC00INVEST"
+        },
+        "effort": {
+          "value": "high",
+          "from": "t_01JC00INVEST"
+        },
+        "voice": {
+          "value": {
+            "name": "ember"
+          },
+          "from": "t_01JC00INVEST"
+        },
+        "grants": {
+          "value": {
+            "notion": [
+              "*"
+            ]
+          },
+          "from": "t_01JC00INVEST"
+        },
+        "browser_profile": {
+          "value": "investing",
+          "from": "t_01JC00INVEST"
+        },
+        "skills": {
+          "value": null,
+          "from": null
+        },
+        "avatar": {
+          "value": null,
+          "from": null
+        },
+        "ceiling": {
+          "value": "nag",
+          "from": null
+        },
+        "notify": {
+          "value": "all",
+          "from": null
+        },
+        "color": {
+          "value": "amber",
+          "from": "t_01JC00INVEST"
+        },
+        "heartbeat": {
+          "value": {},
+          "from": null
+        }
+      },
+      "grantable": [
+        "notion"
+      ],
+      "tools": {
+        "notion": [
+          "notion_fetch",
+          "notion_search"
+        ]
+      },
+      "created_at": 1794078000.0,
+      "updated_at": 1794078100.5,
+      "closed_at": 1794078050.0,
+      "older": 3,
+      "trashed": 1,
+      "seq": 5100
+    },
+    {
+      "id": "t_01JD00RESRCH",
+      "parent_id": "t_01JC00INVEST",
+      "root": false,
+      "title": "Research",
+      "position": 2,
+      "state": "open",
+      "locked": false,
+      "pinned": false,
+      "avatar_url": "/app/v2/topics/t_01JD00RESRCH/avatar",
+      "settings": {
+        "model": "opus",
+        "color": "teal"
+      },
+      "resolved": {
+        "model": {
+          "value": "opus",
+          "from": "t_01JD00RESRCH"
+        },
+        "effort": {
+          "value": "high",
+          "from": "t_01JC00INVEST"
+        },
+        "voice": {
+          "value": {
+            "name": "ember"
+          },
+          "from": "t_01JC00INVEST"
+        },
+        "grants": {
+          "value": {
+            "notion": [
+              "*"
+            ]
+          },
+          "from": "t_01JC00INVEST"
+        },
+        "browser_profile": {
+          "value": "investing",
+          "from": "t_01JC00INVEST"
+        },
+        "skills": {
+          "value": null,
+          "from": null
+        },
+        "avatar": {
+          "value": null,
+          "from": null
+        },
+        "ceiling": {
+          "value": "nag",
+          "from": null
+        },
+        "notify": {
+          "value": "all",
+          "from": null
+        },
+        "color": {
+          "value": "teal",
+          "from": "t_01JD00RESRCH"
+        },
+        "heartbeat": {
+          "value": {},
+          "from": null
+        }
+      },
+      "grantable": [
+        "notion",
+        "google",
+        "brokerage"
+      ],
+      "tools": {
+        "notion": [
+          "notion_fetch",
+          "notion_search"
+        ],
+        "google": [
+          "calendar_list",
+          "gmail_search"
+        ],
+        "brokerage": []
+      },
+      "created_at": 1794078000.0,
+      "updated_at": 1794078100.5,
+      "closed_at": null,
+      "older": 12,
+      "trashed": 1,
+      "seq": 5121
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "id": "m_40311",
+  "order": 40311,
+  "conversation_id": "c_01JD0000ROTH",
+  "turn_id": "u_8812",
+  "role": "notice",
+  "kind": "activity",
+  "text": "Read 1 file",
+  "activity": {
+    "items": [
+      {
+        "id": "a_3",
+        "kind": "tool",
+        "tool": "Read",
+        "server": null,
+        "label": "Read",
+        "detail": "notes/index.md",
+        "changing": false,
+        "subagent": false,
+        "text": null,
+        "at": 1794078001.2
+      },
+      {
+        "id": "a_4",
+        "kind": "narration",
+        "tool": null,
+        "server": null,
+        "label": null,
+        "detail": null,
+        "changing": false,
+        "subagent": false,
+        "text": "Comparing expense ratios.",
+        "at": 1794078002.0
+      }
+    ],
+    "summary": "Read 1 file"
+  },
+  "attachments": [],
+  "reminder_id": null,
+  "client_id": null,
+  "steered": false,
+  "source": null,
+  "at": 1794078030.0,
+  "seq": 5130,
+  "summary": null,
+  "secret": null
+}

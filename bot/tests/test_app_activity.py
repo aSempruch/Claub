@@ -1,0 +1,177 @@
+"""Structured activity, reply deltas and notice kinds (plan step 4, task 13)."""
+from __future__ import annotations
+
+import json
+import time
+import uuid
+
+import pytest
+
+from claude_assistant.app_activity import activity_item
+from tests.fakes import V2Harness, v2_valid
+
+
+@pytest.fixture
+def h(tmp_path, monkeypatch):
+    harness = V2Harness(tmp_path, monkeypatch)
+    harness.config = harness.config  # tool progress per test
+    yield harness
+    harness.close()
+
+
+def test_items_carry_tool_label_detail_and_changing(tmp_path) -> None:
+    read = activity_item(1, "Read", {"file_path": str(tmp_path / "notes" / "index.md")}, False, tmp_path)
+    assert (read["tool"], read["label"], read["detail"], read["changing"]) == ("Read", "Read", "notes/index.md", False)
+    edit = activity_item(2, "Edit", {"file_path": "/x/a.py"}, True)
+    assert edit["changing"] and edit["subagent"] and edit["id"] == "a_2"
+    mcp = activity_item(3, "mcp__notion__search", {"query": "fees"}, False)
+    assert (mcp["server"], mcp["tool"], mcp["label"], mcp["detail"]) == ("notion", "search", "notion.search", "fees")
+    for item in (read, edit, mcp):
+        v2_valid("ActivityItem", item)
+        assert "-#" not in json.dumps(item)
+
+
+def _run(h, monkeypatch, *, run_s: float = 0.4):
+    h.scripts.set(None, [{"outcome": "reply", "run_s": run_s, "text": "The blue one is cheaper.",
+                          "activity": [{"tool": "Read", "detail": "notes/funds.md"}, {"tool": "Edit", "detail": "a.md"}]}])
+
+
+def _until(ws, pred, limit=300):
+    seen = []
+    for _ in range(limit):
+        f = ws.receive_json()
+        v2_valid("ServerFrame", f)
+        seen.append(f)
+        if pred(f):
+            return f, seen
+    raise AssertionError([f["type"] for f in seen])
+
+
+def test_activity_and_deltas_come_live_and_the_stored_message_replaces_the_deltas(h, monkeypatch) -> None:
+    _run(h, monkeypatch)
+    with h.client.websocket_connect("/app/v2/events", headers=h.headers) as ws:
+        ws.receive_json()
+        _until(ws, lambda f: f["type"] == "caught_up")
+        cid = h.post("/conversations", {"topic_id": h.topic(), "client_id": str(uuid.uuid4()), "text": "fund?"}
+                     ).json()["conversation"]["id"]
+        reply, seen = _until(ws, lambda f: f["type"] == "message" and f["message"]["role"] == "agent")
+    activity = [f for f in seen if f["type"] == "activity"]
+    deltas = [f for f in seen if f["type"] == "reply_delta"]
+    assert [i["tool"] for f in activity for i in f["items"]] == ["Read", "Edit"]
+    assert "".join(d["text"] for d in deltas) == reply["message"]["text"] == "The blue one is cheaper."
+    turn = reply["message"]["turn_id"]
+    assert {f["turn_id"] for f in activity + deltas} == {turn}
+    messages = h.get(f"/conversations/{cid}/messages").json()["messages"]
+    notice = [m for m in messages if m["kind"] == "activity"]
+    assert len(notice) == 1 and notice[0]["turn_id"] == turn and "-#" not in notice[0]["text"]
+    assert [i["tool"] for i in notice[0]["activity"]["items"]] == ["Read", "Edit"]
+    assert [m["text"] for m in messages if m["role"] == "agent"] == ["The blue one is cheaper."]
+
+
+def test_the_activity_row_holds_its_items_and_a_plain_summary(h, monkeypatch) -> None:
+    _run(h, monkeypatch)
+    cid = h.post("/conversations", {"topic_id": h.topic(), "client_id": str(uuid.uuid4()), "text": "fund?"}
+                 ).json()["conversation"]["id"]
+    deadline = time.monotonic() + 5
+    while h.get(f"/conversations/{cid}").json()["run"] != "idle" or not any(
+            m["role"] == "agent" for m in h.get(f"/conversations/{cid}/messages").json()["messages"]):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    [row] = [m for m in h.store.messages.list_for_client(cid) if m.notice == "activity"]
+    v2 = [m for m in h.get(f"/conversations/{cid}/messages").json()["messages"] if m["kind"] == "activity"]
+    assert "-#" not in row.shown and row.shown == v2[0]["text"] == v2[0]["activity"]["summary"]
+
+
+def test_a_late_socket_gets_one_reset_frame_per_running_turn(h, monkeypatch) -> None:
+    _run(h, monkeypatch, run_s=2.0)
+    cid = h.post("/conversations", {"topic_id": h.topic(), "client_id": str(uuid.uuid4()), "text": "slow"}
+                 ).json()["conversation"]["id"]
+    deadline = time.monotonic() + 5
+    while cid not in h.app.v2.live_turns or not h.app.v2.live_turns[cid].items:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    with h.client.websocket_connect("/app/v2/events", headers=h.headers) as ws:
+        ws.receive_json()
+        ws.receive_json()  # caught_up
+        reset = ws.receive_json()
+    assert reset["type"] == "activity" and reset["reset"] is True and reset["conversation_id"] == cid
+    assert [i["tool"] for i in reset["items"]] == ["Read", "Edit"]
+    h.post(f"/conversations/{cid}/interrupt")
+
+
+def test_a_tool_call_is_described_in_fields_without_markup(tmp_path) -> None:
+    """The core's description of a call has no icon and no subtext: each client draws it."""
+    from claude_assistant.turn_events import DETAIL_CHARS, ToolInfo, tool_info
+
+    assert tool_info("Edit", {"file_path": f"{tmp_path}/a.py"}, tmp_path) == ToolInfo("Edit", None, "Edit", "a.py", True)
+    assert tool_info("mcp__hass__get_state", {"entity_id": "light.desk"}) == ToolInfo(
+        "get_state", "hass", "hass.get_state", "light.desk", False)
+    long = tool_info("Bash", {"command": "echo `date`\n" + "x" * 200})
+    assert long.detail.startswith("echo 'date' x") and len(long.detail) == DETAIL_CHARS
+    assert tool_info("TodoWrite", {"todos": []}).detail == ""
+
+
+def test_activity_in_a_child_topic_is_relative_to_its_own_folder(tmp_path, monkeypatch) -> None:
+    """In the topics layout a child topic's folder is a sibling of its parent's: the stored items show paths
+    relative to the conversation's own topic folder."""
+    h = V2Harness(tmp_path, monkeypatch)
+    try:
+        child = h.post("/topics", {"parent_id": h.topic("main"), "title": "Trips"}).json()["id"]
+        layout = h.app.core.runtime.layout
+        folder, parent = layout.folder_path(child).absolute(), layout.folder_path(h.topic("main")).absolute()
+        assert folder.parent == parent.parent and folder != parent  # siblings under workspace/topics/
+        h.scripts.set(None, [{"outcome": "reply", "run_s": 0.3, "text": "Booked.", "activity": [
+            {"tool": "Read", "detail": f"{folder}/notes/lisbon.md"}, {"tool": "Edit", "detail": f"{parent}/TOPIC.md"}]}])
+        cid = h.post("/conversations", {"topic_id": child, "client_id": str(uuid.uuid4()), "text": "book it"}
+                     ).json()["conversation"]["id"]
+        deadline = time.monotonic() + 5
+        while not any(m["role"] == "agent" for m in h.get(f"/conversations/{cid}/messages").json()["messages"]):
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        assert h.store.conversations.get(cid).topic_id == child
+        # The child's own file is relative to its folder; the parent's, outside it, keeps its (shortened) full path.
+        [stored] = [m for m in h.get(f"/conversations/{cid}/messages").json()["messages"] if m["kind"] == "activity"]
+        read, edit = (i["detail"] for i in stored["activity"]["items"])
+        assert read == "notes/lisbon.md" and edit.startswith("/") and edit != "TOPIC.md"
+    finally:
+        h.close()
+
+
+def test_without_a_topic_folder_no_path_is_shortened(h, monkeypatch) -> None:
+    monkeypatch.setattr(h.app, "_topic_folder", lambda conversation_id: None)
+    h.scripts.set(None, [{"outcome": "reply", "run_s": 0.3, "text": "ok",
+                          "activity": [{"tool": "Edit", "detail": "/somewhere/a.md"}]}])
+    cid = h.post("/conversations", {"topic_id": h.topic(), "client_id": str(uuid.uuid4()), "text": "go"}
+                 ).json()["conversation"]["id"]
+    deadline = time.monotonic() + 5
+    while not any(m["role"] == "agent" for m in h.get(f"/conversations/{cid}/messages").json()["messages"]):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    [stored] = [m for m in h.get(f"/conversations/{cid}/messages").json()["messages"] if m["kind"] == "activity"]
+    assert [i["detail"] for i in stored["activity"]["items"]] == ["/somewhere/a.md"]
+
+
+def test_a_step_reaches_the_socket_before_the_text_written_after_it() -> None:
+    """2.7: a frame that adds items ends the live text, so items are never sent after a later reply_delta."""
+    from claude_assistant.app_activity import LiveTurn
+    from claude_assistant.turn_events import Narration, TextDelta, ToolUse
+
+    class Hub:
+        def __init__(self) -> None:
+            self.frames: list[dict] = []
+
+        def ephemeral(self, frame: dict) -> None:
+            self.frames.append(frame)
+
+    hub = Hub()
+    live = LiveTurn(hub, "c_1")
+    live.turn(7)
+    for event in (TextDelta("Checking the notes."), Narration("Checking the notes."), ToolUse("Read", {"file_path": "a.md"}),
+                  TextDelta("\n\n"), TextDelta("The blue one.")):
+        live.show(event)
+    live.close()
+    shape = [(f["type"], f.get("text") or [i["kind"] for i in f["items"]]) for f in hub.frames]
+    assert shape == [("reply_delta", "Checking the notes."), ("activity", ["narration", "tool"]),
+                     ("reply_delta", "\n\n"), ("reply_delta", "The blue one.")]
+    for frame in hub.frames:
+        v2_valid("ServerFrame", frame)

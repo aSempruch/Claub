@@ -1,0 +1,14 @@
+{
+  "type": "hello",
+  "seq": 5140,
+  "now": 1794078100.5,
+  "protocol": {
+    "major": 2,
+    "minor": 0
+  },
+  "resync": false,
+  "push": {
+    "fcm": "ok",
+    "webpush": "none"
+  }
+}

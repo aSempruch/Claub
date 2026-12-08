@@ -1,0 +1,9 @@
+[project]
+name = "browser"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    # server.py uses the v1 low-level Server API (tool schemas as data).
+    "mcp[cli]>=1.2,<2",
+    "httpx",
+]

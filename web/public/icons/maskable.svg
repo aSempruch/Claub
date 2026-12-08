@@ -1,0 +1,12 @@
+<!-- The Android launcher icon (claub-android ic_launcher_*), zoomed so the bubble fills a rounded-square mask (a circle mask clips the tail tip a little): the browser or launcher cuts its own shape. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 20 68 68">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1E1E26"/><stop offset="1" stop-color="#0B0B0D"/></linearGradient>
+    <linearGradient id="dot" gradientUnits="userSpaceOnUse" x1="9.4" y1="7.9" x2="14.6" y2="13.1"><stop offset="0" stop-color="#7C83FF"/><stop offset="0.5" stop-color="#B57CFF"/><stop offset="1" stop-color="#FF7CC8"/></linearGradient>
+  </defs>
+  <rect x="20" y="20" width="68" height="68" fill="url(#bg)"/>
+  <g transform="translate(27.6 27.6) scale(2.2)">
+    <path fill="#EDEDEF" fill-rule="evenodd" d="M8,2.5h8c3.3,0 6,2.7 6,6v4c0,3.3 -2.7,6 -6,6h-5.2l-4.6,3.4c-0.7,0.5 -1.6,0 -1.6,-0.8v-3.1C3.1,17.1 2,15 2,12.5v-4c0,-3.3 2.7,-6 6,-6zM12,7.2a3.3,3.3 0 1,0 0,6.6a3.3,3.3 0 1,0 0,-6.6z"/>
+    <circle cx="12" cy="10.5" r="2.6" fill="url(#dot)"/>
+  </g>
+</svg>

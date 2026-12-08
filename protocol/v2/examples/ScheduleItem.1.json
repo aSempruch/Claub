@@ -1,0 +1,24 @@
+{
+  "seq": 4410,
+  "type": "schedule",
+  "schedule": {
+    "id": "a3f9c1",
+    "topic_id": "t_01JC00INVEST",
+    "conversation_id": null,
+    "kind": "cron",
+    "cron": "30 9 * * 1-5",
+    "fire_at": null,
+    "next_fire_at": 1794130200.0,
+    "summary": "Weekdays 9:30",
+    "prompt": "Market open check",
+    "skip_chance": 0.1,
+    "state": "active",
+    "paused_by": null,
+    "last_firing": {
+      "at": 1794043800.0,
+      "outcome": "fired",
+      "conversation_id": "c_01JD0000MKT1"
+    },
+    "seq": 4410
+  }
+}

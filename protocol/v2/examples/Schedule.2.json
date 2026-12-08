@@ -1,0 +1,16 @@
+{
+  "id": "b7c2d4",
+  "topic_id": "t_01JC00INVEST",
+  "conversation_id": "c_01JD0000ROTH",
+  "kind": "once",
+  "cron": null,
+  "fire_at": 1794085200.0,
+  "next_fire_at": 1794130200.0,
+  "summary": "Once, Sat 07 Nov 16:00",
+  "prompt": "Market open check",
+  "skip_chance": 0,
+  "state": "paused",
+  "paused_by": "topic_closed",
+  "last_firing": null,
+  "seq": 4410
+}

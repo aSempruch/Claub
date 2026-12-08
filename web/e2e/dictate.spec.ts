@@ -1,0 +1,140 @@
+// Dictation (the composer's mic) against the fake, with Chromium's fake microphone playing a steady
+// tone from a file, so every frame is voiced: the fake shows one more word of its transcript every
+// 10 voiced frames and sends the whole of it as `final` after `end`.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { control, keys, open, row, seedSmall } from "./helpers.ts";
+
+/** One second of a 440 Hz tone, 16 kHz mono s16le, as a WAV file (Chromium loops it). */
+function toneWav(): string {
+  const rate = 16000, n = rate;
+  const buf = Buffer.alloc(44 + n * 2);
+  buf.write("RIFF", 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write("WAVE", 8);
+  buf.write("fmt ", 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
+  buf.write("data", 36); buf.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 12000), 44 + i * 2);
+  const dir = join(tmpdir(), "claub-e2e");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "tone.wav");
+  writeFileSync(path, buf);
+  return path;
+}
+
+test.use({
+  launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${toneWav()}`] },
+  permissions: ["microphone"],
+});
+
+const TRANSCRIPT = "remind me to call the dentist about Tuesday";
+const bar = (page: Page) => page.getByTestId("dictation");
+
+test("dictating in a conversation: the words as Claub hears them, then Stop and send sends them all", async ({ page }) => {
+  const s = await seedSmall();
+  await control.post("/_test/voice", { transcript: TRANSCRIPT });
+  await open(page, `/#/c/${s.plan.id}`);
+  await expect(page.locator('[data-pane="conv"] h2')).toHaveText("Plan the week");
+
+  // the mic stands in send's place while the box is empty
+  const mic = page.getByRole("button", { name: "Dictate" });
+  await expect(mic).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send" })).toHaveCount(0);
+  await page.locator("#message-box").fill("typed");
+  await expect(mic).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
+  await page.locator("#message-box").fill("");
+
+  await mic.click();
+  await expect(bar(page)).toBeVisible();
+  await expect(page.locator("#message-box")).toHaveCount(0);
+  await expect(page.getByTestId("dictation-status")).toHaveText("Listening");
+  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me to/);
+
+  // a dropped socket: the words are kept, a new socket carries on (resuming, the same dictation)
+  const dropped = await control.post("/_test/dictate/drop");
+  expect(dropped.dropped).toBe(1);
+  await expect(page.getByTestId("dictation-status")).toHaveText("Listening");
+  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me to call the/);
+
+  await page.getByRole("button", { name: "Stop and send" }).click();
+  await expect(bar(page)).toHaveCount(0);
+  await expect(page.locator("#message-box")).toBeVisible();
+  await expect(page.getByTestId("dictating")).toContainText("Transcribing…");
+  await expect(page.getByTestId("dictating")).toHaveCount(0);
+  await expect(row(page, "conv", TRANSCRIPT).first()).toBeVisible();
+  const messages = (await control.get(`/conversations/${s.plan.id}/messages`)).messages;
+  expect(messages.filter((m: { role: string; text: string }) => m.role === "user" && m.text === TRANSCRIPT)).toHaveLength(1);
+});
+
+test("files picked with an empty box: the mic stands beside send and the dictated words take the files", async ({ page }) => {
+  const s = await seedSmall();
+  await control.post("/_test/voice", { transcript: TRANSCRIPT });
+  await open(page, `/#/c/${s.plan.id}`);
+  await page.getByTestId("attach-input").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("dentist at 9") });
+  const picked = page.getByLabel("Files to send");
+  await expect(picked.locator(".pickedfile.ready")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
+  const mic = page.getByRole("button", { name: "Dictate" });
+  await expect(mic).toBeEnabled();
+  await page.locator("#message-box").fill("typed");
+  await expect(mic).toHaveCount(0);
+  await page.locator("#message-box").fill("");
+
+  await mic.click();
+  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me/);
+  await page.getByRole("button", { name: "Stop and send" }).click();
+  const mine = page.locator('[data-pane="conv"] .row.msg.user', { hasText: TRANSCRIPT });
+  await expect(mine.getByRole("link", { name: "notes.txt" })).toBeVisible();
+  await expect(picked).toHaveCount(0);
+  const messages = (await control.get(`/conversations/${s.plan.id}/messages`)).messages;
+  const sent = messages.filter((m: { role: string; text: string }) => m.role === "user" && m.text === TRANSCRIPT);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].attachments.map((a: { name: string }) => a.name)).toEqual(["notes.txt"]);
+});
+
+test("Cancel drops the dictation and sends nothing", async ({ page }) => {
+  const s = await seedSmall();
+  await control.post("/_test/voice", { transcript: TRANSCRIPT });
+  await open(page, `/#/c/${s.plan.id}`);
+  await page.getByRole("button", { name: "Dictate" }).click();
+  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind/);
+  await page.getByRole("button", { name: "Cancel dictation" }).click();
+  await expect(bar(page)).toHaveCount(0);
+  await expect(page.locator("#message-box")).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId("dictating")).toHaveCount(0);
+  const messages = (await control.get(`/conversations/${s.plan.id}/messages`)).messages;
+  expect(messages.some((m: { text: string }) => m.text.includes("dentist about"))).toBe(false);
+});
+
+test("Ask by dictation: the dialog closes at Stop and send, and the routed message opens once it is in", async ({ page }) => {
+  const s = await seedSmall();
+  await control.post("/_test/voice", { transcript: TRANSCRIPT });
+  await control.route({ topic_id: s.id("Main"), conversation_id: null, reason: "it is a reminder" });
+  await open(page);
+  await keys(page, "Space", "a");
+  const ask = page.getByRole("dialog", { name: "Ask" });
+  await ask.getByRole("button", { name: "Dictate" }).click();
+  await expect(ask.getByTestId("dictation-text")).toHaveText(/^remind me/);
+  await ask.getByRole("button", { name: "Stop and send" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(page.locator("[data-routed]")).toContainText("sent to");
+  await expect(row(page, "conv", TRANSCRIPT).first()).toBeVisible();
+});
+
+test("a new conversation's first message by dictation", async ({ page }) => {
+  const s = await seedSmall();
+  await control.post("/_test/voice", { transcript: TRANSCRIPT });
+  await open(page);
+  await row(page, "home", "Shopping").getByRole("button", { name: "New conversation in Shopping" }).click();
+  await expect(page.locator('[data-pane="conv"] h2')).toHaveText("New conversation");
+  await page.getByRole("button", { name: "Dictate" }).click();
+  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind/);
+  await page.getByRole("button", { name: "Stop and send" }).click();
+  await expect(page.getByTestId("dictating")).toBeVisible();
+  await expect(row(page, "conv", TRANSCRIPT).first()).toBeVisible();
+  const convs = (await control.get(`/conversations?scope=all&topic=${s.id("Shopping")}`)).conversations;
+  expect(convs.some((c: { title: string }) => c.title.startsWith("remind me"))).toBe(true);
+});

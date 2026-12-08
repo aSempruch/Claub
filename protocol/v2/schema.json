@@ -1,0 +1,4449 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://claub.invalid/protocol/v2/schema.json",
+  "title": "Claub app protocol, version 2",
+  "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
+  "x-protocol": {
+    "major": 2,
+    "minor": 18
+  },
+  "$defs": {
+    "Step": {
+      "description": "A notification step, in increasing loudness.",
+      "type": "string",
+      "enum": [
+        "quiet",
+        "bubble",
+        "nag",
+        "call"
+      ],
+      "x-unknown": "quiet"
+    },
+    "TopicState": {
+      "description": "Whether a topic is open or closed.",
+      "type": "string",
+      "enum": [
+        "open",
+        "closed"
+      ],
+      "x-unknown": "open"
+    },
+    "TopicColor": {
+      "description": "A palette name, the value of the `color` topic setting. Clients map names to their theme's variants. `unknown` is never sent: it is what a name this version does not know decodes to, drawn neutral and distinct from `slate`.",
+      "type": "string",
+      "enum": [
+        "red",
+        "orange",
+        "amber",
+        "green",
+        "teal",
+        "cyan",
+        "blue",
+        "indigo",
+        "pink",
+        "slate",
+        "unknown"
+      ],
+      "x-unknown": "unknown"
+    },
+    "NotifyLevel": {
+      "description": "The `notify` topic setting: push for everything, only for what needs you, or nothing.",
+      "type": "string",
+      "enum": [
+        "all",
+        "needs_you",
+        "none"
+      ],
+      "x-unknown": "all"
+    },
+    "Origin": {
+      "description": "How a conversation started.",
+      "type": "string",
+      "enum": [
+        "chat",
+        "quick",
+        "voice",
+        "schedule",
+        "heartbeat",
+        "reminder",
+        "system"
+      ],
+      "x-unknown": "chat"
+    },
+    "RunState": {
+      "description": "What the runtime is doing for a conversation.",
+      "type": "string",
+      "enum": [
+        "idle",
+        "queued",
+        "running"
+      ],
+      "x-unknown": "idle"
+    },
+    "Attention": {
+      "description": "A conversation's attention, computed by the server.",
+      "type": "string",
+      "enum": [
+        "none",
+        "unread",
+        "needs_you"
+      ],
+      "x-unknown": "none"
+    },
+    "AttentionReason": {
+      "description": "Why a conversation needs you.",
+      "type": "string",
+      "enum": [
+        "reply",
+        "reminder",
+        "failed"
+      ],
+      "x-unknown": "reply"
+    },
+    "PendingKind": {
+      "description": "What a conversation is waiting for.",
+      "type": "string",
+      "enum": [
+        "schedule",
+        "snooze"
+      ],
+      "x-unknown": "schedule"
+    },
+    "Bucket": {
+      "description": "Where a live conversation goes on Home.",
+      "type": "string",
+      "enum": [
+        "needs_you",
+        "running",
+        "waiting",
+        "idle"
+      ],
+      "x-unknown": "idle"
+    },
+    "Role": {
+      "description": "Who wrote a message; `notice` is Claub's own text.",
+      "type": "string",
+      "enum": [
+        "user",
+        "agent",
+        "notice"
+      ],
+      "x-unknown": "notice"
+    },
+    "MessageKind": {
+      "description": "`text` for user and agent messages; a notice is `activity`, `failure`, `note`, `call`, `compaction` (Claub compacted the conversation's context, since 2.16) or `secret` (its agent asks the user for a password or token, since 2.18; the message's `secret` says which).",
+      "type": "string",
+      "enum": [
+        "text",
+        "activity",
+        "failure",
+        "note",
+        "call",
+        "compaction",
+        "secret"
+      ],
+      "x-unknown": "note"
+    },
+    "MessageSource": {
+      "description": "Where a user message was written.",
+      "type": "string",
+      "enum": [
+        "app",
+        "web",
+        "discord",
+        "voice",
+        "ask",
+        "schedule",
+        "system"
+      ],
+      "x-unknown": "app"
+    },
+    "ActivityKind": {
+      "description": "An activity item: a tool call or the agent's narration.",
+      "type": "string",
+      "enum": [
+        "tool",
+        "narration"
+      ],
+      "x-unknown": "narration"
+    },
+    "ReminderState": {
+      "description": "A reminder's state.",
+      "type": "string",
+      "enum": [
+        "open",
+        "snoozed",
+        "done",
+        "skipped",
+        "replied"
+      ],
+      "x-unknown": "done"
+    },
+    "ReminderEvent": {
+      "description": "What happened to a reminder, in its outcomes.",
+      "type": "string",
+      "enum": [
+        "delivered",
+        "seen",
+        "escalated",
+        "snoozed",
+        "declined",
+        "ignored",
+        "done",
+        "skipped",
+        "replied",
+        "unanswered"
+      ],
+      "x-unknown": "seen"
+    },
+    "ReminderAction": {
+      "description": "An action a client takes on a reminder.",
+      "type": "string",
+      "enum": [
+        "done",
+        "snooze",
+        "skip",
+        "seen",
+        "decline"
+      ],
+      "x-unknown": "seen"
+    },
+    "ScheduleKind": {
+      "description": "A one-shot (`fire_at`) or a cron schedule.",
+      "type": "string",
+      "enum": [
+        "once",
+        "cron"
+      ],
+      "x-unknown": "once"
+    },
+    "ScheduleState": {
+      "description": "A schedule's state.",
+      "type": "string",
+      "enum": [
+        "active",
+        "paused",
+        "done",
+        "missed"
+      ],
+      "x-unknown": "done"
+    },
+    "PausedBy": {
+      "description": "Who paused a schedule.",
+      "type": "string",
+      "enum": [
+        "user",
+        "topic_closed"
+      ],
+      "x-unknown": "user"
+    },
+    "PinKind": {
+      "description": "What a pin names.",
+      "type": "string",
+      "enum": [
+        "topic",
+        "conversation"
+      ],
+      "x-unknown": "topic"
+    },
+    "DeviceKind": {
+      "description": "How a device is pushed to.",
+      "type": "string",
+      "enum": [
+        "fcm",
+        "webpush"
+      ],
+      "x-unknown": "fcm"
+    },
+    "PushHealth": {
+      "description": "A push sender's health; `none` when it is not configured.",
+      "type": "string",
+      "enum": [
+        "ok",
+        "failing",
+        "none"
+      ],
+      "x-unknown": "ok"
+    },
+    "CallDirection": {
+      "description": "`incoming` when Claub calls the device.",
+      "type": "string",
+      "enum": [
+        "incoming",
+        "outgoing"
+      ],
+      "x-unknown": "outgoing"
+    },
+    "CallState": {
+      "description": "A call's state.",
+      "type": "string",
+      "enum": [
+        "ringing",
+        "connected",
+        "ended"
+      ],
+      "x-unknown": "ended"
+    },
+    "CallEndReason": {
+      "description": "Why a call ended. `lost`: its audio socket closed without a `hangup` and no new one opened within the grace time.",
+      "type": "string",
+      "enum": [
+        "hangup",
+        "declined",
+        "unanswered",
+        "error",
+        "lost"
+      ],
+      "x-unknown": "hangup"
+    },
+    "DeletedKind": {
+      "description": "What a `deleted` feed item removed.",
+      "type": "string",
+      "enum": [
+        "topic",
+        "conversation",
+        "message",
+        "reminder",
+        "schedule"
+      ],
+      "x-unknown": "message"
+    },
+    "SendMode": {
+      "description": "`quick` asks for a short, spoken-style answer.",
+      "type": "string",
+      "enum": [
+        "chat",
+        "quick"
+      ],
+      "x-unknown": "chat"
+    },
+    "Disposition": {
+      "description": "What a send did: started a turn, queued one, or joined the running turn (`steered`).",
+      "type": "string",
+      "enum": [
+        "started",
+        "queued",
+        "steered"
+      ],
+      "x-unknown": "started"
+    },
+    "AskStatus": {
+      "description": "How a quick question ended.",
+      "type": "string",
+      "enum": [
+        "replied",
+        "silent",
+        "failed"
+      ],
+      "x-unknown": "silent"
+    },
+    "AskEndReason": {
+      "description": "Why a quick question ended before a transcript.",
+      "type": "string",
+      "enum": [
+        "no_speech",
+        "error"
+      ],
+      "x-unknown": "error"
+    },
+    "PushLevel": {
+      "description": "A message push's level.",
+      "type": "string",
+      "enum": [
+        "needs_you",
+        "unread"
+      ],
+      "x-unknown": "unread"
+    },
+    "SearchHitKind": {
+      "description": "What a search hit is.",
+      "type": "string",
+      "enum": [
+        "message",
+        "note"
+      ],
+      "x-unknown": "note"
+    },
+    "SecretState": {
+      "description": "Where a secret request is: `pending` (waiting for the user), `provided` (the user entered it), `skipped` (the user declined), `expired` (nobody answered in time) or `cancelled` (the agent stopped waiting: its turn or process ended). Added in 2.18.",
+      "type": "string",
+      "enum": [
+        "pending",
+        "provided",
+        "skipped",
+        "expired",
+        "cancelled"
+      ],
+      "x-unknown": "expired"
+    },
+    "ScriptOutcome": {
+      "description": "How a scripted turn ends (`/_test/script`).",
+      "type": "string",
+      "enum": [
+        "reply",
+        "fail",
+        "silent"
+      ],
+      "x-unknown": "reply"
+    },
+    "Recognition": {
+      "description": "Whether the test target's speech recognition works (`/_test/voice`).",
+      "type": "string",
+      "enum": [
+        "ok",
+        "error"
+      ],
+      "x-unknown": "ok"
+    },
+    "TopicSettings": {
+      "description": "A topic's own settings, key by key. Known keys: `model`, `effort`, `voice`, `grants` (connection name, as its tool names carry it, to the tools of it the topic may use: `[\"*\"]` all of them, else exactly the listed names; `[]` none of it (since 2.3). A connection of the user's own Claude config is granted whole where no topic names it), `browser_profile`, `skills`, `avatar`, `heartbeat`, `ceiling` (a Step), `notify` (a NotifyLevel), `color` (a TopicColor), `start_dir` (the absolute directory on the server its conversations start in; added in 2.3), `emoji` (since 2.14: the topic's own emoji, one short sequence, drawn instead of its monogram's letter; never inherited, so `resolved.emoji` is the topic's own or null). Unknown keys are carried, shown read-only and never written back.",
+      "type": "object",
+      "additionalProperties": {}
+    },
+    "Sourced": {
+      "description": "A setting after inheritance, and the topic it comes from (null: the instance default).",
+      "type": "object",
+      "properties": {
+        "value": {},
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "value",
+        "from"
+      ],
+      "additionalProperties": false
+    },
+    "Topic": {
+      "description": "A topic. The root is the one topic whose `parent_id` is null (`root` true): it holds the top-level topics and takes no conversations.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "parent_id": {
+          "description": "Null only for the root.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "root": {
+          "description": "True for the root, the one topic with no parent: it holds the tree and is never drawn as a row. Clients find the root by this field only, never by its title or id.",
+          "type": "boolean"
+        },
+        "title": {
+          "description": "Empty for the root, which has no title of its own.",
+          "type": "string"
+        },
+        "position": {
+          "description": "Order among siblings, 0-based and dense.",
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/TopicState"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "pinned": {
+          "description": "True when it is in Pins.",
+          "type": "boolean"
+        },
+        "avatar_url": {
+          "description": "Resolved up the chain; null when none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "settings": {
+          "$ref": "#/$defs/TopicSettings"
+        },
+        "resolved": {
+          "description": "Every setting after inheritance, by key; `color` is set on every topic below the root.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Sourced"
+          }
+        },
+        "grantable": {
+          "description": "Connections this topic could be given.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tools": {
+          "description": "For each of `grantable`, the tools of it this topic could be given (bare names, sorted): what the parent allows, or every tool the server listed when it allows `*`. Empty until a conversation has used the server. Optional (added in 2.2): absent from an older server.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "created_at": {
+          "type": "number"
+        },
+        "updated_at": {
+          "type": "number"
+        },
+        "closed_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "older": {
+          "description": "How many conversations directly in this topic are shown but neither live nor in the trash (those closed with the topic included): what `GET /conversations?topic=<id>&scope=all` adds to the live list. 0 for the root. Counted from the live list as last announced, so it can trail a conversation's own `live` until the server's sweep settles the lists (every 10 minutes); the topic is restamped whenever it changes. Optional (added after 2.0): absent from an older server.",
+          "type": "integer"
+        },
+        "trashed": {
+          "description": "How many conversations directly in this topic are in the trash: what `GET /conversations?topic=<id>&scope=trash` lists. Restamped whenever it changes. Optional (added after 2.0): absent from an older server.",
+          "type": "integer"
+        },
+        "machine": {
+          "description": "The machine (the server's `claub.yaml` `machines`, never made by a client) whose topic tree this topic is in: its top-level topic and every topic below it carry the name; absent on the agents' topics. A machine's conversations run on that computer. Clients show the machines apart from the agents (a tab each), a message sent without a topic is never routed to one, and a topic cannot move into or out of one (400). Replaces 2.8's `system` and `remote` settings, which are gone. Optional (added in 2.15): absent from an older server.",
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "parent_id",
+        "root",
+        "title",
+        "position",
+        "state",
+        "locked",
+        "pinned",
+        "avatar_url",
+        "settings",
+        "resolved",
+        "grantable",
+        "created_at",
+        "updated_at",
+        "closed_at",
+        "seq"
+      ],
+      "additionalProperties": false
+    },
+    "PathSegment": {
+      "description": "One topic of a path, with its resolved colour and its own emoji, so a row can be drawn without the tree.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "color": {
+          "description": "Every segment has a colour; it stays nullable only because a path once began at the root, which has none.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TopicColor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "emoji": {
+          "description": "The topic's own `emoji` setting, drawn instead of its monogram's letter; null when it has none (never inherited). Optional (added in 2.14): absent from an older server.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "color"
+      ],
+      "additionalProperties": false
+    },
+    "Pending": {
+      "description": "What a conversation waits for, and when.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/PendingKind"
+        },
+        "at": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "BackgroundTask": {
+      "description": "A task a conversation's agent runs in the background (Claude Code's background tasks). Added in 2.12.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The agent's id for it.",
+          "type": "string"
+        },
+        "description": {
+          "description": "What it is, in the agent's words (a command, a subagent's task).",
+          "type": "string"
+        },
+        "kind": {
+          "description": "Claude Code's task type: `local_bash` (a command), `local_agent` (a subagent), `monitor_mcp` (a monitor), or another; show it as a word, unknown ones as a task.",
+          "type": "string"
+        },
+        "started_at": {
+          "description": "When it started (Unix seconds).",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "description",
+        "kind",
+        "started_at"
+      ],
+      "additionalProperties": false
+    },
+    "PinnedLink": {
+      "description": "A link pinned at the top of a conversation: one its agent pinned (`pin_link`) or a page it published there, which the user opens from the conversation's top without scrolling back for it. Added in 2.13.",
+      "type": "object",
+      "properties": {
+        "url": {
+          "description": "An http(s) link; a hosted page's is `/app/pages/<id>` on the instance.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Its short label (at most 80 characters).",
+          "type": "string"
+        },
+        "at": {
+          "description": "When it was pinned (Unix seconds).",
+          "type": "number"
+        }
+      },
+      "required": [
+        "url",
+        "title",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "PinnedLinkInput": {
+      "description": "A pinned link in `PATCH /conversations/{id}` (2.13). A url pinned before keeps its `at`.",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "Conversation": {
+      "description": "A conversation. Computed fields are the server's; clients sort and mark by them.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "topic_id": {
+          "type": "string"
+        },
+        "topic_path": {
+          "description": "From the top-level topic down to `topic_id`; never the root (no conversation lives there). Below a machine's top-level topic (2.15) the path starts under it, since its tab names the machine.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PathSegment"
+          }
+        },
+        "title": {
+          "type": "string"
+        },
+        "title_provisional": {
+          "type": "boolean"
+        },
+        "origin": {
+          "$ref": "#/$defs/Origin"
+        },
+        "run": {
+          "$ref": "#/$defs/RunState"
+        },
+        "turn_id": {
+          "description": "The running or queued turn.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run_started_at": {
+          "description": "When the current turn started running, or was queued (Unix seconds); null while run is idle. Lets a client draw how long it has been working after a restart or on another device.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "background_tasks": {
+          "description": "What its agent runs in the background now (a backgrounded command, a background subagent, a monitor), oldest first. While any runs, the conversation is live and in the `running` bucket even when `run` is `idle`; each one's end is followed by a turn the agent runs on its own. Added in 2.12 (an older server leaves it out: none).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BackgroundTask"
+          }
+        },
+        "pinned_links": {
+          "description": "The links pinned at its top, in the order pinned (at most 8). Show them where the conversation opens, each opening its url; the user unpins one with `PATCH` `pinned_links`. Added in 2.13 (an older server leaves it out: none).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PinnedLink"
+          }
+        },
+        "attention": {
+          "$ref": "#/$defs/Attention"
+        },
+        "attention_reasons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AttentionReason"
+          }
+        },
+        "pending": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Pending"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bucket": {
+          "description": "Null when not live.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Bucket"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "live": {
+          "description": "In the lists.",
+          "type": "boolean"
+        },
+        "closed": {
+          "description": "Closed with its topic (the topic's close closed it; its reopen opens it). Not true for one in the trash.",
+          "type": "boolean"
+        },
+        "trashed_at": {
+          "description": "When it was moved to the trash (`POST /conversations/{id}/trash`); null when it is not there. A conversation in the trash is in no list and in no `older` count (the topic's `trashed` counts it); search still finds it. A message or a call into it restores it. Nothing deletes it yet.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "unread": {
+          "description": "Agent messages after the read mark.",
+          "type": "integer"
+        },
+        "read_through": {
+          "description": "The newest message Alan has seen.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_message": {
+          "description": "The newest shown message.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Message"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_activity_at": {
+          "description": "Newest message or turn; what lists sort by.",
+          "type": "number"
+        },
+        "model_override": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "voice_model_override": {
+          "description": "The model its calls run on, ahead of its topic's `voice.model`; null: the topic's. Added in 2.4 (an older server leaves it out).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "context_pct": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "The model its last turn ran on, as the API names it (e.g. `claude-opus-5-5`); null before its first turn. Added in 2.17 (an older server leaves it out).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "links": {
+          "description": "Other connectors' names for it, for display.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "created_at": {
+          "type": "number"
+        },
+        "seq": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "topic_id",
+        "topic_path",
+        "title",
+        "title_provisional",
+        "origin",
+        "run",
+        "turn_id",
+        "run_started_at",
+        "attention",
+        "attention_reasons",
+        "pending",
+        "bucket",
+        "live",
+        "closed",
+        "trashed_at",
+        "pinned",
+        "unread",
+        "read_through",
+        "last_message",
+        "last_activity_at",
+        "model_override",
+        "context_pct",
+        "links",
+        "created_at",
+        "seq"
+      ],
+      "additionalProperties": false
+    },
+    "Attachment": {
+      "description": "An uploaded file.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "mime": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "mime",
+        "size"
+      ],
+      "additionalProperties": false
+    },
+    "ActivityItem": {
+      "description": "One step of a turn's activity. A narration item has `text` and null tool fields.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ActivityKind"
+        },
+        "tool": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "server": {
+          "description": "The MCP server name for an MCP tool.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detail": {
+          "description": "A path relative to the topic folder, a query, a command.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "changing": {
+          "description": "The tool writes.",
+          "type": "boolean"
+        },
+        "subagent": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "tool",
+        "server",
+        "label",
+        "detail",
+        "changing",
+        "subagent",
+        "text",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "Activity": {
+      "description": "A finished turn's activity, on a message of kind `activity`. Kept only for an agent whose activity protocol v1 also shows (tool progress on); for any other agent the items are live only (`activity` frames while the turn runs) and a reload shows none.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ActivityItem"
+          }
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "summary"
+      ],
+      "additionalProperties": false
+    },
+    "Message": {
+      "description": "A shown message.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "order": {
+          "description": "Sort a conversation's messages by this; it never changes.",
+          "type": "integer"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "description": "The turn the message belongs to: a user message the turn answers, the turn's activity notice and its reply all carry the same id.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "kind": {
+          "$ref": "#/$defs/MessageKind"
+        },
+        "text": {
+          "description": "Markdown for agent text; plain for the rest.",
+          "type": "string"
+        },
+        "activity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Activity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          }
+        },
+        "reminder_id": {
+          "description": "Set on the agent message that carries a reminder.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "client_id": {
+          "description": "The id the sender gave.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "steered": {
+          "type": "boolean"
+        },
+        "source": {
+          "description": "Null on agent and notice messages.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageSource"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "type": "number"
+        },
+        "seq": {
+          "description": "The number of the message's latest change: the sync cursor, not its order.",
+          "type": "integer"
+        },
+        "summary": {
+          "description": "Since 2.6: the glance an agent put ahead of a long report, shown in its place until opened; `text` is then the report. Null on user and notice messages.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "secret": {
+          "description": "Since 2.18: on a `secret` notice, the request it shows; it changes (and the message gets a new `seq`) as the request is answered or ends. Null or absent on every other message.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRequest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "order",
+        "conversation_id",
+        "turn_id",
+        "role",
+        "kind",
+        "text",
+        "activity",
+        "attachments",
+        "reminder_id",
+        "client_id",
+        "steered",
+        "source",
+        "at",
+        "seq"
+      ],
+      "additionalProperties": false
+    },
+    "SecretRequest": {
+      "description": "A conversation's agent asks the user for a password, token or other secret, which goes straight to the tool that needs it (typed into a browser field, given to sudo) and is never a message, never stored and never shown to the agent. While `pending`, show a masked input with Save and Skip; answer with `POST /secrets/{id}`. Afterwards show only the label and the state. Added in 2.18.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "description": "What is asked for, e.g. `GitHub password`. One line, at most 80 characters.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why the agent needs it; may be empty. At most 500 characters.",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/SecretState"
+        },
+        "expires_at": {
+          "description": "When a pending request expires.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "reason",
+        "state",
+        "expires_at"
+      ],
+      "additionalProperties": false
+    },
+    "ReminderOutcome": {
+      "description": "One event in a reminder's history.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number"
+        },
+        "event": {
+          "$ref": "#/$defs/ReminderEvent"
+        },
+        "step": {
+          "$ref": "#/$defs/Step"
+        }
+      },
+      "required": [
+        "at",
+        "event",
+        "step"
+      ],
+      "additionalProperties": false
+    },
+    "Reminder": {
+      "description": "A reminder, or a one-off message at a step (`reminder: false`).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "topic_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "reminder": {
+          "type": "boolean"
+        },
+        "step": {
+          "$ref": "#/$defs/Step"
+        },
+        "top_step": {
+          "$ref": "#/$defs/Step"
+        },
+        "state": {
+          "$ref": "#/$defs/ReminderState"
+        },
+        "snoozed_until": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "next_escalation_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "created_at": {
+          "type": "number"
+        },
+        "updated_at": {
+          "type": "number"
+        },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReminderOutcome"
+          }
+        },
+        "seq": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "topic_id",
+        "conversation_id",
+        "text",
+        "reminder",
+        "step",
+        "top_step",
+        "state",
+        "snoozed_until",
+        "next_escalation_at",
+        "created_at",
+        "updated_at",
+        "outcomes",
+        "seq"
+      ],
+      "additionalProperties": false
+    },
+    "Firing": {
+      "description": "A schedule's last firing.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number"
+        },
+        "outcome": {
+          "description": "The scheduler's word: `fired`, `skipped`, `missed`, `failed`, `cancelled`, `running`, ...",
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "at",
+        "outcome",
+        "conversation_id"
+      ],
+      "additionalProperties": false
+    },
+    "Schedule": {
+      "description": "A schedule. Agents create and edit them; clients read, pause, resume and delete.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "topic_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "description": "The conversation it continues.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/ScheduleKind"
+        },
+        "cron": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fire_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "next_fire_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "summary": {
+          "description": "When it runs, in a few words on the instance's clock (\"Weekdays 9:30\"), computed by the server; the raw expression is `cron` or `fire_at`.",
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "skip_chance": {
+          "type": "number"
+        },
+        "state": {
+          "$ref": "#/$defs/ScheduleState"
+        },
+        "paused_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PausedBy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_firing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Firing"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "seq": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "topic_id",
+        "conversation_id",
+        "kind",
+        "cron",
+        "fire_at",
+        "next_fire_at",
+        "summary",
+        "prompt",
+        "skip_chance",
+        "state",
+        "paused_by",
+        "last_firing",
+        "seq"
+      ],
+      "additionalProperties": false
+    },
+    "Pin": {
+      "description": "One pin.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/PinKind"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "Pins": {
+      "description": "The instance's one ordered pin list.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Pin"
+          }
+        },
+        "seq": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "seq"
+      ],
+      "additionalProperties": false
+    },
+    "QuietHours": {
+      "description": "Quiet hours, on a zone's clock.",
+      "type": "object",
+      "properties": {
+        "start": {
+          "description": "HH:MM",
+          "type": "string"
+        },
+        "end": {
+          "description": "HH:MM",
+          "type": "string"
+        },
+        "ceiling": {
+          "$ref": "#/$defs/Step"
+        },
+        "timezone": {
+          "description": "An IANA zone.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "ceiling",
+        "timezone"
+      ],
+      "additionalProperties": false
+    },
+    "Escalation": {
+      "description": "How reminders climb, in seconds.",
+      "type": "object",
+      "properties": {
+        "bubble_to_nag_s": {
+          "type": "integer"
+        },
+        "nag_to_call_s": {
+          "type": "integer"
+        },
+        "nag_repeat_s": {
+          "type": "integer"
+        },
+        "snooze_s": {
+          "type": "integer"
+        },
+        "ring_s": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bubble_to_nag_s",
+        "nag_to_call_s",
+        "nag_repeat_s",
+        "snooze_s",
+        "ring_s"
+      ],
+      "additionalProperties": false
+    },
+    "Settings": {
+      "description": "Instance-wide settings.",
+      "type": "object",
+      "properties": {
+        "quiet_hours": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuietHours"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "escalation": {
+          "$ref": "#/$defs/Escalation"
+        },
+        "default_ceiling": {
+          "$ref": "#/$defs/Step"
+        },
+        "seq": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "quiet_hours",
+        "escalation",
+        "default_ceiling",
+        "seq"
+      ],
+      "additionalProperties": false
+    },
+    "Device": {
+      "description": "A registered device.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "A UUID the client made once.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/DeviceKind"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "client": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "capabilities": {
+          "description": "Any of `calls`, `bubbles` (it shows messages as per-conversation bubbles; without it, as ordinary notifications), `silent_push`, `app_update` (it installs Android releases: it gets `UpdatePush`; 2.9); unknown values are ignored.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "actor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_seen_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "push": {
+          "$ref": "#/$defs/PushHealth"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "client",
+        "capabilities",
+        "actor",
+        "last_seen_at",
+        "push"
+      ],
+      "additionalProperties": false
+    },
+    "Call": {
+      "description": "A voice call. One at a time.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "topic_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "direction": {
+          "$ref": "#/$defs/CallDirection"
+        },
+        "state": {
+          "$ref": "#/$defs/CallState"
+        },
+        "reason": {
+          "description": "Set when ended.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CallEndReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reminder_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ring_s": {
+          "type": "integer"
+        },
+        "started_at": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "conversation_id",
+        "topic_id",
+        "title",
+        "direction",
+        "state",
+        "reason",
+        "reminder_id",
+        "ring_s",
+        "started_at"
+      ],
+      "additionalProperties": false
+    },
+    "ProtocolVersion": {
+      "description": "A protocol version.",
+      "type": "object",
+      "properties": {
+        "major": {
+          "type": "integer"
+        },
+        "minor": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "major",
+        "minor"
+      ],
+      "additionalProperties": false
+    },
+    "ServerPush": {
+      "description": "Each push sender's health.",
+      "type": "object",
+      "properties": {
+        "fcm": {
+          "$ref": "#/$defs/PushHealth"
+        },
+        "webpush": {
+          "$ref": "#/$defs/PushHealth"
+        }
+      },
+      "required": [
+        "fcm",
+        "webpush"
+      ],
+      "additionalProperties": false
+    },
+    "Limits": {
+      "description": "Upload limits.",
+      "type": "object",
+      "properties": {
+        "upload_bytes": {
+          "type": "integer"
+        },
+        "message_files": {
+          "type": "integer"
+        },
+        "message_bytes": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "upload_bytes",
+        "message_files",
+        "message_bytes"
+      ],
+      "additionalProperties": false
+    },
+    "Server": {
+      "description": "What the server is and offers.",
+      "type": "object",
+      "properties": {
+        "protocol": {
+          "$ref": "#/$defs/ProtocolVersion"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "capabilities": {
+          "description": "Any of `calls`, `ask`, `dictate`, `dictate_resume` (2.11: `/dictate?dictation=<id>` resumes a dictation whose socket dropped; see `DictateFrame`), `webpush`, `instructions`, `route`, `top_level`; a client hides what is missing and ignores what it does not know.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "push": {
+          "$ref": "#/$defs/ServerPush"
+        },
+        "limits": {
+          "$ref": "#/$defs/Limits"
+        }
+      },
+      "required": [
+        "protocol",
+        "instance",
+        "capabilities",
+        "push",
+        "limits"
+      ],
+      "additionalProperties": false
+    },
+    "LogEntry": {
+      "description": "One entry of a topic's log.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number"
+        },
+        "actor": {
+          "type": "string"
+        },
+        "action": {
+          "description": "`create`, `rename`, `close`, `reopen`, `set`, `seed`, `move`, `lock`, `unlock`, ...",
+          "type": "string"
+        },
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "before": {},
+        "after": {}
+      },
+      "required": [
+        "at",
+        "actor",
+        "action",
+        "key",
+        "before",
+        "after"
+      ],
+      "additionalProperties": false
+    },
+    "SearchHit": {
+      "description": "A search hit: a message (conversation fields) or a note (path fields).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/SearchHitKind"
+        },
+        "topic_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Role"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "heading": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "snippet": {
+          "description": "« and » mark the match.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "topic_id",
+        "conversation_id",
+        "message_id",
+        "title",
+        "role",
+        "at",
+        "path",
+        "heading",
+        "snippet"
+      ],
+      "additionalProperties": false
+    },
+    "Error": {
+      "description": "Every error body.",
+      "type": "object",
+      "properties": {
+        "error": {
+          "description": "A machine code; an unknown one is treated by its status class.",
+          "type": "string"
+        },
+        "message": {
+          "description": "Text for a person, shown as it is.",
+          "type": "string"
+        },
+        "details": {
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "error",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "TopicItem": {
+      "description": "A topic as it is now.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "topic"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "topic": {
+          "$ref": "#/$defs/Topic"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "topic"
+      ],
+      "additionalProperties": false
+    },
+    "ConversationItem": {
+      "description": "A conversation as it is now.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "conversation"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "conversation": {
+          "$ref": "#/$defs/Conversation"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "conversation"
+      ],
+      "additionalProperties": false
+    },
+    "MessageItem": {
+      "description": "A message as it is now.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "message"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "message": {
+          "$ref": "#/$defs/Message"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "ReminderItem": {
+      "description": "A reminder as it is now.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "reminder"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "reminder": {
+          "$ref": "#/$defs/Reminder"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "reminder"
+      ],
+      "additionalProperties": false
+    },
+    "ScheduleItem": {
+      "description": "A schedule as it is now.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "schedule"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "schedule": {
+          "$ref": "#/$defs/Schedule"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "schedule"
+      ],
+      "additionalProperties": false
+    },
+    "PinsItem": {
+      "description": "A pins as it is now.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "pins"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "pins": {
+          "$ref": "#/$defs/Pins"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "pins"
+      ],
+      "additionalProperties": false
+    },
+    "SettingsItem": {
+      "description": "A settings as it is now.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "settings"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "settings": {
+          "$ref": "#/$defs/Settings"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "settings"
+      ],
+      "additionalProperties": false
+    },
+    "DeletedItem": {
+      "description": "A resource that is gone.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "deleted"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/DeletedKind"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "kind",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "FeedItem": {
+      "description": "One item of the change feed: a resource as it is now, or a deletion.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/TopicItem"
+        },
+        {
+          "$ref": "#/$defs/ConversationItem"
+        },
+        {
+          "$ref": "#/$defs/MessageItem"
+        },
+        {
+          "$ref": "#/$defs/ReminderItem"
+        },
+        {
+          "$ref": "#/$defs/ScheduleItem"
+        },
+        {
+          "$ref": "#/$defs/PinsItem"
+        },
+        {
+          "$ref": "#/$defs/SettingsItem"
+        },
+        {
+          "$ref": "#/$defs/DeletedItem"
+        }
+      ]
+    },
+    "Hello": {
+      "description": "The first frame of `/events`.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "hello"
+        },
+        "seq": {
+          "description": "The newest sequence.",
+          "type": "integer"
+        },
+        "now": {
+          "description": "The server's clock (Unix seconds), read as the server builds this frame to send it, after the socket opened; not when the client receives it.",
+          "type": "number"
+        },
+        "protocol": {
+          "$ref": "#/$defs/ProtocolVersion"
+        },
+        "resync": {
+          "description": "The cursor cannot be served: bootstrap, then reconnect.",
+          "type": "boolean"
+        },
+        "push": {
+          "$ref": "#/$defs/ServerPush"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "now",
+        "protocol",
+        "resync",
+        "push"
+      ],
+      "additionalProperties": false
+    },
+    "CaughtUp": {
+      "description": "Replay is over; live items follow.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "caught_up"
+        },
+        "seq": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "seq"
+      ],
+      "additionalProperties": false
+    },
+    "ActivityFrame": {
+      "description": "New activity items of a running turn (ephemeral). Since 2.7 a frame that adds items reaches the socket before any `reply_delta` written after them, so the text a client holds for the turn when one arrives was written before those steps (narration, now in an item, or scratch): a client drops it and shows the items.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "activity"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ActivityItem"
+          }
+        },
+        "reset": {
+          "description": "Replaces what the client holds for this turn.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "conversation_id",
+        "turn_id",
+        "items",
+        "reset"
+      ],
+      "additionalProperties": false
+    },
+    "ReplyDeltaFrame": {
+      "description": "The agent's text as it is written (ephemeral, provisional): each frame's `text` is the next chunk, to append to what the client holds for that turn. Since 2.7 an `activity` frame that adds items ends what the client holds (see `ActivityFrame`), so what is held is always the text since the turn's last step. The stored agent message replaces the chunks; a client that joins late or misses some just waits for it.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "reply_delta"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "text": {
+          "description": "The next chunk of the reply, to append (not the whole text so far).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "conversation_id",
+        "turn_id",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "CallFrame": {
+      "description": "A call changed state (ephemeral).",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "call"
+        },
+        "call": {
+          "$ref": "#/$defs/Call"
+        }
+      },
+      "required": [
+        "type",
+        "call"
+      ],
+      "additionalProperties": false
+    },
+    "UsageFrame": {
+      "description": "How much of the Claude subscription's limits is used (ephemeral, 2.10): sent after `caught_up` when the server knows it, and whenever it changes. The numbers are those Claude reported with the instance's last model response, so use elsewhere on the subscription shows only after its next turn.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "usage"
+        },
+        "five_hour": {
+          "description": "The rolling five-hour window; null when not reported.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UsageWindow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "seven_day": {
+          "description": "The weekly window; null when not reported.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UsageWindow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_at": {
+          "description": "When Claude reported these numbers (Unix seconds).",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "five_hour",
+        "seven_day",
+        "observed_at"
+      ],
+      "additionalProperties": false
+    },
+    "UsageWindow": {
+      "description": "One window of the subscription's limit (2.10).",
+      "type": "object",
+      "properties": {
+        "utilization": {
+          "description": "How much of the window is used, as a fraction: 0.16 is 16 %. It can pass 1 at the limit.",
+          "type": "number"
+        },
+        "resets_at": {
+          "description": "When the window resets (Unix seconds). Once it has passed, the window is empty until a newer frame says otherwise.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "utilization",
+        "resets_at"
+      ],
+      "additionalProperties": false
+    },
+    "PresenceAck": {
+      "description": "Reply to a `presence` frame.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "presence_ack"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "ServerFrame": {
+      "description": "A frame of `/events`, server to client.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Hello"
+        },
+        {
+          "$ref": "#/$defs/CaughtUp"
+        },
+        {
+          "$ref": "#/$defs/TopicItem"
+        },
+        {
+          "$ref": "#/$defs/ConversationItem"
+        },
+        {
+          "$ref": "#/$defs/MessageItem"
+        },
+        {
+          "$ref": "#/$defs/ReminderItem"
+        },
+        {
+          "$ref": "#/$defs/ScheduleItem"
+        },
+        {
+          "$ref": "#/$defs/PinsItem"
+        },
+        {
+          "$ref": "#/$defs/SettingsItem"
+        },
+        {
+          "$ref": "#/$defs/DeletedItem"
+        },
+        {
+          "$ref": "#/$defs/ActivityFrame"
+        },
+        {
+          "$ref": "#/$defs/ReplyDeltaFrame"
+        },
+        {
+          "$ref": "#/$defs/CallFrame"
+        },
+        {
+          "$ref": "#/$defs/UsageFrame"
+        },
+        {
+          "$ref": "#/$defs/PresenceAck"
+        }
+      ]
+    },
+    "PresenceFrame": {
+      "description": "What this device shows; sent on every change and every 60 s.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "presence"
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "active": {
+          "description": "Alan touched the device since the last frame.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "device_id",
+        "conversation_id",
+        "visible",
+        "active"
+      ],
+      "additionalProperties": false
+    },
+    "ClientFrame": {
+      "description": "A frame of `/events`, client to server.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PresenceFrame"
+        }
+      ]
+    },
+    "CallConnected": {
+      "description": "The agent's opening starts.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "connected"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "CallEnded": {
+      "description": "The call is over; the socket closes.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "ended"
+        },
+        "reason": {
+          "$ref": "#/$defs/CallEndReason"
+        }
+      },
+      "required": [
+        "type",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "CallAudioFrame": {
+      "description": "A text frame of `/calls/{id}/audio`, server to client. A call has one audio socket: opening a new one for an answered call that has not ended replaces the old one (closed without `ended`), and the new one gets `connected` at once if the call is connected. A socket that closes without a `hangup` leaves the call up for a grace time (20 s) to be reopened; after it the call ends `lost`.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/CallConnected"
+        },
+        {
+          "$ref": "#/$defs/CallEnded"
+        }
+      ]
+    },
+    "Hangup": {
+      "description": "The client ends the call.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "hangup"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "CallAudioClientFrame": {
+      "description": "A text frame of `/calls/{id}/audio`, client to server.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Hangup"
+        }
+      ]
+    },
+    "AskPartial": {
+      "description": "The transcript so far.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "partial"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "AskFinal": {
+      "description": "The transcript, and where it was stored.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "final"
+        },
+        "text": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "message_id": {
+          "type": "string"
+        },
+        "routed": {
+          "description": "Where the question went when it was asked without a topic or conversation (`/ask` alone routes it); null otherwise.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Routed"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "text",
+        "conversation_id",
+        "message_id",
+        "routed"
+      ],
+      "additionalProperties": false
+    },
+    "AskQueued": {
+      "description": "The question waits for a process.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "queued"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "AskReplyText": {
+      "description": "A delta of the reply as it is written.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "reply_text"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "AskDone": {
+      "description": "The turn is over; `message` is the stored reply or failure notice.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "done"
+        },
+        "status": {
+          "$ref": "#/$defs/AskStatus"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Message"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "status",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "AskEnded": {
+      "description": "No question was asked.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "ended"
+        },
+        "reason": {
+          "$ref": "#/$defs/AskEndReason"
+        }
+      },
+      "required": [
+        "type",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "AskFrame": {
+      "description": "A text frame of `/ask`, server to client.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/AskPartial"
+        },
+        {
+          "$ref": "#/$defs/AskFinal"
+        },
+        {
+          "$ref": "#/$defs/AskQueued"
+        },
+        {
+          "$ref": "#/$defs/AskReplyText"
+        },
+        {
+          "$ref": "#/$defs/AskDone"
+        },
+        {
+          "$ref": "#/$defs/AskEnded"
+        }
+      ]
+    },
+    "AskEnd": {
+      "description": "The user tapped stop.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "end"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "AskClientFrame": {
+      "description": "A text frame of `/ask`, client to server.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/AskEnd"
+        }
+      ]
+    },
+    "DictatePartial": {
+      "description": "The whole transcript so far, as it is heard (not a delta); with `dictate_resume`, it may come only as each stretch of speech is recognized, and a resumed socket is sent it at once.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "partial"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "DictateFinal": {
+      "description": "The whole transcript; the socket then closes. Nothing was stored or sent: the client does what it likes with the text.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "final"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "DictateEnded": {
+      "description": "No transcript: nothing was heard (`no_speech`) or recognition failed (`error`); the socket then closes.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "ended"
+        },
+        "reason": {
+          "$ref": "#/$defs/AskEndReason"
+        }
+      },
+      "required": [
+        "type",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "DictateFrame": {
+      "description": "A text frame of `/dictate`, server to client. `/dictate?dictation=<id>` (`dictate_resume`, 2.11; the id 1 to 64 of `A-Za-z0-9_-`, the client's own, scoped to the caller) names the dictation: when its socket drops, the server keeps its audio and transcript for 10 minutes, and a socket opened with the same id carries on (its transcript includes everything heard on earlier sockets, and `end` gets the same `final` even when an earlier socket already sent `end`). Without an id, closing the socket drops the dictation.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/DictatePartial"
+        },
+        {
+          "$ref": "#/$defs/DictateFinal"
+        },
+        {
+          "$ref": "#/$defs/DictateEnded"
+        }
+      ]
+    },
+    "DictateEnd": {
+      "description": "The user is done dictating.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "end"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "DictateClientFrame": {
+      "description": "A text frame of `/dictate`, client to server.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/DictateEnd"
+        }
+      ]
+    },
+    "MessagePush": {
+      "description": "A message push. Every value is a string.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "message"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "topic_id": {
+          "type": "string"
+        },
+        "message_id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "string"
+        },
+        "title": {
+          "description": "The conversation's.",
+          "type": "string"
+        },
+        "topic_path": {
+          "description": "The titles of the conversation's `topic_path`, joined with ` › `.",
+          "type": "string"
+        },
+        "topic_colors": {
+          "description": "The resolved colour of each of those topics, top down, joined with `,`.",
+          "type": "string"
+        },
+        "topic_emoji": {
+          "description": "The topic's own emoji, drawn instead of its monogram's letter; empty when it has none. Optional (added in 2.14): absent from an older server.",
+          "type": "string"
+        },
+        "topic_title": {
+          "type": "string"
+        },
+        "avatar_url": {
+          "description": "Empty when none.",
+          "type": "string"
+        },
+        "body": {
+          "description": "At most 1000 bytes.",
+          "type": "string"
+        },
+        "level": {
+          "$ref": "#/$defs/PushLevel"
+        },
+        "silent": {
+          "description": "`0` or `1`.",
+          "type": "string"
+        },
+        "unread": {
+          "description": "The conversation's unread agent messages, this one included: what a per-conversation bubble or badge counts. Added after 2.0, so it may be absent.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "conversation_id",
+        "topic_id",
+        "message_id",
+        "seq",
+        "title",
+        "topic_path",
+        "topic_colors",
+        "topic_title",
+        "avatar_url",
+        "body",
+        "level",
+        "silent"
+      ],
+      "additionalProperties": false
+    },
+    "ReminderPush": {
+      "description": "A reminder push. Every value is a string.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "reminder"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "topic_id": {
+          "type": "string"
+        },
+        "message_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "topic_path": {
+          "description": "The titles of the conversation's `topic_path`, joined with ` › `.",
+          "type": "string"
+        },
+        "topic_colors": {
+          "description": "The resolved colour of each of those topics, top down, joined with `,`.",
+          "type": "string"
+        },
+        "topic_emoji": {
+          "description": "The topic's own emoji, drawn instead of its monogram's letter; empty when it has none. Optional (added in 2.14): absent from an older server.",
+          "type": "string"
+        },
+        "topic_title": {
+          "type": "string"
+        },
+        "avatar_url": {
+          "type": "string"
+        },
+        "reminder_id": {
+          "type": "string"
+        },
+        "step": {
+          "$ref": "#/$defs/Step"
+        },
+        "body": {
+          "type": "string"
+        },
+        "one_off": {
+          "description": "`0` or `1`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "conversation_id",
+        "topic_id",
+        "message_id",
+        "title",
+        "topic_path",
+        "topic_colors",
+        "topic_title",
+        "avatar_url",
+        "reminder_id",
+        "step",
+        "body",
+        "one_off"
+      ],
+      "additionalProperties": false
+    },
+    "CallPush": {
+      "description": "An incoming call. Every value is a string.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "call"
+        },
+        "call_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "topic_id": {
+          "type": "string"
+        },
+        "topic_title": {
+          "type": "string"
+        },
+        "topic_path": {
+          "description": "The titles of the conversation's `topic_path`, joined with ` › `.",
+          "type": "string"
+        },
+        "topic_colors": {
+          "description": "The resolved colour of each of those topics, top down, joined with `,`.",
+          "type": "string"
+        },
+        "topic_emoji": {
+          "description": "The topic's own emoji, drawn instead of its monogram's letter; empty when it has none. Optional (added in 2.14): absent from an older server.",
+          "type": "string"
+        },
+        "avatar_url": {
+          "type": "string"
+        },
+        "ring_s": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "call_id",
+        "conversation_id",
+        "topic_id",
+        "topic_title",
+        "topic_path",
+        "topic_colors",
+        "avatar_url",
+        "ring_s"
+      ],
+      "additionalProperties": false
+    },
+    "CancelPush": {
+      "description": "Withdraw: exactly one of `reminder_id`, `call_id`, or `conversation_id` with `through`.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "cancel"
+        },
+        "reminder_id": {
+          "type": "string"
+        },
+        "call_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "through": {
+          "description": "A message id: everything up to it was read elsewhere.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "UpdatePush": {
+      "description": "A new Android release was published (2.9): fetch `GET /android/release`. Sent only to devices with the `app_update` capability. Every value is a string.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "update"
+        },
+        "version_code": {
+          "description": "The release's `version_code`, in decimal.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "version_code"
+      ],
+      "additionalProperties": false
+    },
+    "Push": {
+      "description": "An FCM data message, or a Web Push JSON object.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/MessagePush"
+        },
+        {
+          "$ref": "#/$defs/ReminderPush"
+        },
+        {
+          "$ref": "#/$defs/CallPush"
+        },
+        {
+          "$ref": "#/$defs/CancelPush"
+        },
+        {
+          "$ref": "#/$defs/UpdatePush"
+        }
+      ]
+    },
+    "SyncResponse": {
+      "description": "`GET /sync`: everything Home needs, and the cursor.",
+      "type": "object",
+      "properties": {
+        "seq": {
+          "type": "integer"
+        },
+        "now": {
+          "description": "The server's clock (Unix seconds), read as the server builds this response to send it, so a client can correct its own skew (the time in transit is not included).",
+          "type": "number"
+        },
+        "topics": {
+          "description": "The whole tree, closed topics included.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Topic"
+          }
+        },
+        "conversations": {
+          "description": "Every live conversation, and every pinned one.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Conversation"
+          }
+        },
+        "reminders": {
+          "description": "Open and snoozed.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reminder"
+          }
+        },
+        "schedules": {
+          "description": "Active and paused.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Schedule"
+          }
+        },
+        "pins": {
+          "$ref": "#/$defs/Pins"
+        },
+        "settings": {
+          "$ref": "#/$defs/Settings"
+        },
+        "call": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Call"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "server": {
+          "$ref": "#/$defs/Server"
+        }
+      },
+      "required": [
+        "seq",
+        "now",
+        "topics",
+        "conversations",
+        "reminders",
+        "schedules",
+        "pins",
+        "settings",
+        "call",
+        "server"
+      ],
+      "additionalProperties": false
+    },
+    "ChangesResponse": {
+      "description": "`GET /changes`.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "In increasing seq.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FeedItem"
+          }
+        },
+        "seq": {
+          "description": "The cursor to store: the last item's when `more`, else the newest.",
+          "type": "integer"
+        },
+        "more": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "items",
+        "seq",
+        "more"
+      ],
+      "additionalProperties": false
+    },
+    "TopicsResponse": {
+      "description": "`GET /topics`.",
+      "type": "object",
+      "properties": {
+        "topics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Topic"
+          }
+        }
+      },
+      "required": [
+        "topics"
+      ],
+      "additionalProperties": false
+    },
+    "CreateTopicRequest": {
+      "description": "`POST /topics`.",
+      "type": "object",
+      "properties": {
+        "parent_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "settings": {
+          "$ref": "#/$defs/TopicSettings"
+        }
+      },
+      "required": [
+        "parent_id",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "PatchTopicRequest": {
+      "description": "`PATCH /topics/{id}`. A null setting clears the topic's own value.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "settings": {
+          "$ref": "#/$defs/TopicSettings"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "MoveTopicRequest": {
+      "description": "`POST /topics/{id}/move`.",
+      "type": "object",
+      "properties": {
+        "parent_id": {
+          "type": "string"
+        },
+        "before_id": {
+          "description": "Null puts it last.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "parent_id",
+        "before_id"
+      ],
+      "additionalProperties": false
+    },
+    "MoveTopicResponse": {
+      "type": "object",
+      "properties": {
+        "topic": {
+          "$ref": "#/$defs/Topic"
+        },
+        "restarts": {
+          "description": "Live conversations that will restart.",
+          "type": "integer"
+        },
+        "fresh_sessions": {
+          "description": "Conversations below it, live or not, that start a fresh session because the move took them under another top-level topic (as one conversation moved across does). Their messages stay.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "topic",
+        "restarts",
+        "fresh_sessions"
+      ],
+      "additionalProperties": false
+    },
+    "CloseTopicResponse": {
+      "type": "object",
+      "properties": {
+        "closed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "closed"
+      ],
+      "additionalProperties": false
+    },
+    "ReopenTopicResponse": {
+      "type": "object",
+      "properties": {
+        "reopened": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "reopened"
+      ],
+      "additionalProperties": false
+    },
+    "DeleteTopicRequest": {
+      "description": "`DELETE /topics/{id}`.",
+      "type": "object",
+      "properties": {
+        "confirm": {
+          "description": "The topic's title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "confirm"
+      ],
+      "additionalProperties": false
+    },
+    "TopicLogResponse": {
+      "description": "`GET /topics/{id}/log`, newest first.",
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LogEntry"
+          }
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "additionalProperties": false
+    },
+    "ConversationsResponse": {
+      "description": "`GET /conversations`, newest `last_activity_at` first.",
+      "type": "object",
+      "properties": {
+        "conversations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Conversation"
+          }
+        },
+        "next": {
+          "description": "An opaque cursor.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "conversations",
+        "next"
+      ],
+      "additionalProperties": false
+    },
+    "CreateConversationRequest": {
+      "description": "`POST /conversations`.",
+      "type": "object",
+      "properties": {
+        "topic_id": {
+          "description": "The topic to start it in; a message with no topic goes through `POST /route`.",
+          "type": "string"
+        },
+        "client_id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mode": {
+          "$ref": "#/$defs/SendMode"
+        },
+        "title": {
+          "type": "string"
+        },
+        "start_dir": {
+          "description": "The absolute directory on the server its process starts in, in place of the topic's `start_dir`; 400 `bad_request` when it is not an existing directory. Added in 2.3.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic_id",
+        "client_id",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "CreateConversationResponse": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "$ref": "#/$defs/Conversation"
+        },
+        "message": {
+          "$ref": "#/$defs/Message"
+        },
+        "disposition": {
+          "$ref": "#/$defs/Disposition"
+        }
+      },
+      "required": [
+        "conversation",
+        "message",
+        "disposition"
+      ],
+      "additionalProperties": false
+    },
+    "RouteRequest": {
+      "description": "`POST /route`: a message sent without a topic (Ask on Home, the phone's Ask sheet). The server decides where it goes: a topic, and a live conversation there to continue or a new one. Idempotent by `client_id`, like any send.",
+      "type": "object",
+      "properties": {
+        "client_id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mode": {
+          "$ref": "#/$defs/SendMode"
+        }
+      },
+      "required": [
+        "client_id",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "Routed": {
+      "description": "Where a routed message went, so the client can open it and say so (\"sent to Shopping\", with Move). When nothing fit, or routing failed or timed out, it is a new conversation in the instance's default topic.",
+      "type": "object",
+      "properties": {
+        "topic_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "continued": {
+          "description": "It joined a live conversation (true) or started a new one.",
+          "type": "boolean"
+        },
+        "reason": {
+          "description": "One line on why, for a person.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic_id",
+        "conversation_id",
+        "continued",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "RouteResponse": {
+      "description": "`POST /route`: 201, or 200 for a retry with the same `client_id`: the stored decision (it is not routed again; `routed` is as first answered, unless the first send never got its message stored and the target changed meanwhile), the stored message, and its original `disposition` (what the first send did, not what the turn is doing now).",
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "$ref": "#/$defs/Conversation"
+        },
+        "message": {
+          "$ref": "#/$defs/Message"
+        },
+        "disposition": {
+          "$ref": "#/$defs/Disposition"
+        },
+        "routed": {
+          "$ref": "#/$defs/Routed"
+        }
+      },
+      "required": [
+        "conversation",
+        "message",
+        "disposition",
+        "routed"
+      ],
+      "additionalProperties": false
+    },
+    "PatchConversationRequest": {
+      "description": "`PATCH /conversations/{id}`.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "model_override": {
+          "description": "Null clears it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "voice_model_override": {
+          "description": "The model its calls run on; null clears it (the topic's `voice.model` applies). A call already running keeps its model. Added in 2.4.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pinned_links": {
+          "description": "Its pinned links from now on, in this order (the user unpins or reorders them; at most 8, each url http(s), each title at most 80 characters). Added in 2.13.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PinnedLinkInput"
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "AnswerSecretRequest": {
+      "description": "`POST /secrets/{id}` (2.18): the user's answer to a pending `SecretRequest`. `value` is the secret (1 to 4096 characters); null skips the request. 404 `not_found` for an unknown id, 409 `secret_closed` when it is no longer pending (the response's `details.state` says why), 400 `bad_request` for an empty or longer value. The server keeps nothing of the value.",
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "AnswerSecretResponse": {
+      "description": "`POST /secrets/{id}`: the request as it is now (`provided` or `skipped`).",
+      "type": "object",
+      "properties": {
+        "secret": {
+          "$ref": "#/$defs/SecretRequest"
+        }
+      },
+      "required": [
+        "secret"
+      ],
+      "additionalProperties": false
+    },
+    "MoveConversationRequest": {
+      "type": "object",
+      "properties": {
+        "topic_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic_id"
+      ],
+      "additionalProperties": false
+    },
+    "MoveConversationResponse": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "$ref": "#/$defs/Conversation"
+        },
+        "restart": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "conversation",
+        "restart"
+      ],
+      "additionalProperties": false
+    },
+    "PromoteRequest": {
+      "description": "`POST /conversations/{id}/promote`.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "parent_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "PromoteResponse": {
+      "type": "object",
+      "properties": {
+        "topic": {
+          "$ref": "#/$defs/Topic"
+        },
+        "conversation": {
+          "$ref": "#/$defs/Conversation"
+        }
+      },
+      "required": [
+        "topic",
+        "conversation"
+      ],
+      "additionalProperties": false
+    },
+    "InterruptResponse": {
+      "type": "object",
+      "properties": {
+        "interrupted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "interrupted"
+      ],
+      "additionalProperties": false
+    },
+    "ReadRequest": {
+      "description": "`POST /conversations/{id}/read`.",
+      "type": "object",
+      "properties": {
+        "through": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "through"
+      ],
+      "additionalProperties": false
+    },
+    "MessagesResponse": {
+      "description": "`GET /conversations/{id}/messages`, oldest first.",
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Message"
+          }
+        },
+        "has_before": {
+          "type": "boolean"
+        },
+        "has_after": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "messages",
+        "has_before",
+        "has_after"
+      ],
+      "additionalProperties": false
+    },
+    "SendMessageRequest": {
+      "description": "`POST /conversations/{id}/messages`.",
+      "type": "object",
+      "properties": {
+        "client_id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "client_id",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "SendMessageResponse": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "$ref": "#/$defs/Message"
+        },
+        "disposition": {
+          "$ref": "#/$defs/Disposition"
+        },
+        "turn_id": {
+          "description": "The turn that answers it; null when it has none (it steered into a turn that ended meanwhile).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "message",
+        "disposition",
+        "turn_id"
+      ],
+      "additionalProperties": false
+    },
+    "SearchResponse": {
+      "description": "`GET /search`.",
+      "type": "object",
+      "properties": {
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SearchHit"
+          }
+        },
+        "next": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "hits",
+        "next"
+      ],
+      "additionalProperties": false
+    },
+    "RemindersResponse": {
+      "type": "object",
+      "properties": {
+        "reminders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reminder"
+          }
+        }
+      },
+      "required": [
+        "reminders"
+      ],
+      "additionalProperties": false
+    },
+    "ReminderActionRequest": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/ReminderAction"
+        },
+        "seconds": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "SchedulesResponse": {
+      "type": "object",
+      "properties": {
+        "schedules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Schedule"
+          }
+        }
+      },
+      "required": [
+        "schedules"
+      ],
+      "additionalProperties": false
+    },
+    "PutPinsRequest": {
+      "description": "`PUT /pins`.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Pin"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "PinsChange": {
+      "description": "`PUT`, `POST` and `DELETE /pins`: the pins, and every topic and conversation whose `pinned` the change flipped, as they are now, so a client without a live socket shows no stale pin.",
+      "type": "object",
+      "properties": {
+        "pins": {
+          "$ref": "#/$defs/Pins"
+        },
+        "topics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Topic"
+          }
+        },
+        "conversations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Conversation"
+          }
+        }
+      },
+      "required": [
+        "pins",
+        "topics",
+        "conversations"
+      ],
+      "additionalProperties": false
+    },
+    "PatchSettingsRequest": {
+      "description": "`PATCH /settings`. Null rules as v1.",
+      "type": "object",
+      "properties": {
+        "quiet_hours": {
+          "description": "Null turns quiet hours off.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuietHours"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "escalation": {
+          "description": "Merged per key; a null key restores its default.",
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "default_ceiling": {
+          "$ref": "#/$defs/Step"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "StatusResponse": {
+      "description": "`GET /status`: Claub's status JSON, as v1.",
+      "type": "object",
+      "additionalProperties": {}
+    },
+    "WebPushKeys": {
+      "type": "object",
+      "properties": {
+        "p256dh": {
+          "type": "string"
+        },
+        "auth": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "p256dh",
+        "auth"
+      ],
+      "additionalProperties": false
+    },
+    "WebPushSubscription": {
+      "description": "A browser's push subscription.",
+      "type": "object",
+      "properties": {
+        "endpoint": {
+          "type": "string"
+        },
+        "keys": {
+          "$ref": "#/$defs/WebPushKeys"
+        }
+      },
+      "required": [
+        "endpoint",
+        "keys"
+      ],
+      "additionalProperties": false
+    },
+    "PutDeviceRequest": {
+      "description": "`PUT /devices/{id}`: `token` for fcm, `subscription` for webpush.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/DeviceKind"
+        },
+        "token": {
+          "type": "string"
+        },
+        "subscription": {
+          "$ref": "#/$defs/WebPushSubscription"
+        },
+        "name": {
+          "type": "string"
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "capabilities"
+      ],
+      "additionalProperties": false
+    },
+    "DevicesResponse": {
+      "type": "object",
+      "properties": {
+        "devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Device"
+          }
+        }
+      },
+      "required": [
+        "devices"
+      ],
+      "additionalProperties": false
+    },
+    "WebPushKeyResponse": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "The VAPID public key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "additionalProperties": false
+    },
+    "AndroidRelease": {
+      "description": "`GET /android/release` and `PUT /android/release` (2.9): the Android app build the server holds, signed by its release key. Its file is `GET /android/release/apk`. `GET` answers 404 `not_found` when none was published.",
+      "type": "object",
+      "properties": {
+        "version_code": {
+          "description": "Android's `versionCode`: a client installs it when this is above its own.",
+          "type": "integer"
+        },
+        "version_name": {
+          "type": "string"
+        },
+        "sha256": {
+          "description": "The APK's SHA-256, lower-case hex.",
+          "type": "string"
+        },
+        "size": {
+          "description": "The APK's size in bytes.",
+          "type": "integer"
+        },
+        "published_at": {
+          "description": "Unix seconds.",
+          "type": "number"
+        },
+        "published_by": {
+          "description": "The actor that published it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version_code",
+        "version_name",
+        "sha256",
+        "size",
+        "published_at",
+        "published_by"
+      ],
+      "additionalProperties": false
+    },
+    "StartCallRequest": {
+      "description": "`POST /calls`: a conversation, or a topic (a new voice conversation there); one of the two.",
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "topic_id": {
+          "type": "string"
+        },
+        "device_id": {
+          "description": "The calling device; one without `calls` is refused.",
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "CallResponse": {
+      "description": "`POST /calls`.",
+      "type": "object",
+      "properties": {
+        "call": {
+          "$ref": "#/$defs/Call"
+        }
+      },
+      "required": [
+        "call"
+      ],
+      "additionalProperties": false
+    },
+    "CurrentCallResponse": {
+      "description": "`GET /calls/current`.",
+      "type": "object",
+      "properties": {
+        "call": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Call"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "call"
+      ],
+      "additionalProperties": false
+    },
+    "TestResetRequest": {
+      "description": "`POST /_test/reset`: back to the seeded state.",
+      "type": "object",
+      "properties": {
+        "process_slots": {
+          "description": "How many turns run at once; more queue.",
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "TestOk": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok"
+      ],
+      "additionalProperties": false
+    },
+    "ScriptedActivity": {
+      "description": "An activity item a scripted turn shows.",
+      "type": "object",
+      "properties": {
+        "tool": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "additionalProperties": false
+    },
+    "ScriptedTurn": {
+      "description": "One scripted turn. Without a script a turn replies `echo: <text>`.",
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/ScriptOutcome"
+        },
+        "text": {
+          "description": "The reply, or the failure's text.",
+          "type": "string"
+        },
+        "run_s": {
+          "description": "How long the turn runs.",
+          "type": "number"
+        },
+        "activity": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScriptedActivity"
+          }
+        }
+      },
+      "required": [
+        "outcome"
+      ],
+      "additionalProperties": false
+    },
+    "TestScriptRequest": {
+      "description": "`POST /_test/script`: the next turns of a conversation.",
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "description": "Null: conversations without a script of their own.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScriptedTurn"
+          }
+        }
+      },
+      "required": [
+        "conversation_id",
+        "turns"
+      ],
+      "additionalProperties": false
+    },
+    "TestCapabilitiesRequest": {
+      "description": "`POST /_test/capabilities` (the fake only, feature `capabilities_switch`): the capabilities `Server` lists from now on, until the next reset; an endpoint whose capability is off answers 503 `unavailable`.",
+      "type": "object",
+      "properties": {
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "capabilities"
+      ],
+      "additionalProperties": false
+    },
+    "TestUsageRequest": {
+      "description": "`POST /_test/usage` (the fake only, feature `usage_switch`; 2.10): the subscription usage the server holds from now on, sent as a `usage` frame to every socket and to each one after `caught_up`. Both windows null: the server knows none and sends no frame. The fake starts with some.",
+      "type": "object",
+      "properties": {
+        "five_hour": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UsageWindow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "seven_day": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UsageWindow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "five_hour",
+        "seven_day"
+      ],
+      "additionalProperties": false
+    },
+    "TestBackgroundRequest": {
+      "description": "`POST /_test/background` (the fake only, feature `background_switch`; 2.12): the background tasks the conversation's agent runs from now on (`[]`: none), as the real server learns them from its agent. The conversation is stamped, so `changes` and the socket announce it.",
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BackgroundTask"
+          }
+        }
+      },
+      "required": [
+        "conversation_id",
+        "tasks"
+      ],
+      "additionalProperties": false
+    },
+    "TestPinnedLinksRequest": {
+      "description": "`POST /_test/pinned_links` (the fake only, feature `pinned_links_switch`; 2.13): the links the conversation's agent has pinned from now on, as a real agent pins them with `pin_link` or by publishing a page. The conversation is stamped.",
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PinnedLinkInput"
+          }
+        }
+      },
+      "required": [
+        "conversation_id",
+        "links"
+      ],
+      "additionalProperties": false
+    },
+    "TestContextRequest": {
+      "description": "`POST /_test/context` (the fake only, feature `context_switch`; 2.17): what the conversation's last turn left, as a real turn reports it: its context reading and the model it ran on. The conversation is stamped.",
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "context_pct": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "conversation_id",
+        "context_pct",
+        "model"
+      ],
+      "additionalProperties": false
+    },
+    "TestSecretRequest": {
+      "description": "`POST /_test/secret` (the fake only, feature `secrets`; 2.18): the conversation's agent asks for a secret, as a real agent's tool does. The fake stores a `secret` notice and answers with a `TestSecretResponse`; `GET /_test/secret/{id}` reads it again with the value the user gave.",
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "timeout_s": {
+          "description": "Default 600.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "label",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "TestSecretResponse": {
+      "description": "`POST /_test/secret` and `GET /_test/secret/{id}` (the fake only): the request, its notice and the value the user gave (null until provided; a real server never shows it).",
+      "type": "object",
+      "properties": {
+        "secret": {
+          "$ref": "#/$defs/SecretRequest"
+        },
+        "message_id": {
+          "type": "string"
+        },
+        "value": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "secret",
+        "message_id",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "TestRouteRequest": {
+      "description": "`POST /_test/route`: the next routing decision, queued; each one is used by the next `POST /route` that routes (a retry answered from its stored decision uses none) and is then gone. `topic_id` null: nothing fits; `fail`: routing fails (both go to the default topic, the first top-level one on the test targets).",
+      "type": "object",
+      "properties": {
+        "topic_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "conversation_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "fail": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "topic_id",
+        "conversation_id"
+      ],
+      "additionalProperties": false
+    },
+    "TestAgentMessageRequest": {
+      "description": "`POST /_test/agent_message`: output the agent sends unasked (a schedule's, a heartbeat's).",
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "topic_id": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/Origin"
+        },
+        "text": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "kind": {
+          "$ref": "#/$defs/MessageKind"
+        },
+        "count": {
+          "description": "Messages to add, numbered.",
+          "type": "integer"
+        },
+        "schedule_id": {
+          "type": "string"
+        },
+        "summary": {
+          "description": "The agent message's summary (2.6).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "TestAgentMessageResponse": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "$ref": "#/$defs/Conversation"
+        },
+        "message": {
+          "$ref": "#/$defs/Message"
+        }
+      },
+      "required": [
+        "conversation",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "TestReminderRequest": {
+      "description": "`POST /_test/reminder`.",
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "topic_id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "step": {
+          "$ref": "#/$defs/Step"
+        },
+        "top_step": {
+          "$ref": "#/$defs/Step"
+        },
+        "reminder": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "TestReminderStepRequest": {
+      "description": "`POST /_test/reminder/{id}/step`.",
+      "type": "object",
+      "properties": {
+        "step": {
+          "$ref": "#/$defs/Step"
+        }
+      },
+      "required": [
+        "step"
+      ],
+      "additionalProperties": false
+    },
+    "TestScheduleRequest": {
+      "description": "`POST /_test/schedule`.",
+      "type": "object",
+      "properties": {
+        "topic_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ScheduleKind"
+        },
+        "cron": {
+          "type": "string"
+        },
+        "fire_at": {
+          "type": "number"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "skip_chance": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "topic_id",
+        "kind",
+        "prompt"
+      ],
+      "additionalProperties": false
+    },
+    "TestCallRequest": {
+      "description": "`POST /_test/call`: an incoming call.",
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "topic_id": {
+          "type": "string"
+        },
+        "reminder_id": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "RecordedPush": {
+      "description": "A push the target would have sent.",
+      "type": "object",
+      "properties": {
+        "device_id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/DeviceKind"
+        },
+        "payload": {
+          "$ref": "#/$defs/Push"
+        },
+        "ttl_s": {
+          "type": "integer"
+        },
+        "at": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "device_id",
+        "kind",
+        "payload",
+        "ttl_s",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "TestPushesResponse": {
+      "description": "`GET /_test/pushes`, oldest first.",
+      "type": "object",
+      "properties": {
+        "pushes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecordedPush"
+          }
+        }
+      },
+      "required": [
+        "pushes"
+      ],
+      "additionalProperties": false
+    },
+    "TestClockRequest": {
+      "description": "`POST /_test/clock`.",
+      "type": "object",
+      "properties": {
+        "advance_s": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "advance_s"
+      ],
+      "additionalProperties": false
+    },
+    "TestClockResponse": {
+      "type": "object",
+      "properties": {
+        "now": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "now"
+      ],
+      "additionalProperties": false
+    },
+    "TestAdminRequest": {
+      "description": "`POST /_test/admin`: the topics admin command as an outside writer.",
+      "type": "object",
+      "properties": {
+        "argv": {
+          "description": "As after `python -m claude_assistant.topics <data dir>`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "argv"
+      ],
+      "additionalProperties": false
+    },
+    "TestAdminResponse": {
+      "type": "object",
+      "properties": {
+        "exit": {
+          "type": "integer"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "stderr": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "exit",
+        "stdout",
+        "stderr"
+      ],
+      "additionalProperties": false
+    },
+    "TestFeaturesResponse": {
+      "description": "`GET /_test/features`.",
+      "type": "object",
+      "properties": {
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "features"
+      ],
+      "additionalProperties": false
+    },
+    "TestVoiceRequest": {
+      "description": "`POST /_test/voice`: how calls and quick questions behave.",
+      "type": "object",
+      "properties": {
+        "connect_delay_s": {
+          "type": "number"
+        },
+        "fail_calls": {
+          "type": "boolean"
+        },
+        "recognition": {
+          "$ref": "#/$defs/Recognition"
+        },
+        "max_speech_s": {
+          "type": "number"
+        },
+        "transcript": {
+          "type": "string"
+        },
+        "lost_grace_s": {
+          "description": "How long a call outlives its audio socket closing without a hangup (default 20).",
+          "type": "number"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "TestVoiceState": {
+      "type": "object",
+      "properties": {
+        "connect_delay_s": {
+          "type": "number"
+        },
+        "fail_calls": {
+          "type": "boolean"
+        },
+        "recognition": {
+          "$ref": "#/$defs/Recognition"
+        },
+        "max_speech_s": {
+          "type": "number"
+        },
+        "transcript": {
+          "type": "string"
+        },
+        "lost_grace_s": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "connect_delay_s",
+        "fail_calls",
+        "recognition",
+        "max_speech_s",
+        "transcript",
+        "lost_grace_s"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

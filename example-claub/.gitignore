@@ -1,0 +1,13 @@
+# For an instance directory kept in git (config/ and workspaces/ are worth versioning).
+# Never commit the instance's state or its secrets.
+
+# The instance's Web Push (VAPID) private key.
+data/webpush/
+# The instance key the harness MCP tokens derive from (embedded_mcp.HarnessAuth).
+data/harness.key
+# Message attachments (pruned after 7 days).
+attachments/
+# The store and its WAL files (backed up through CLAUB_BACKUP_DIR instead).
+data/*.sqlite3*
+# Hosted pages' copies (their source is in the workspace).
+data/pages/

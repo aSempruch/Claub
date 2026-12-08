@@ -1,0 +1,7 @@
+{
+  "error": "client_too_old",
+  "message": "Update the app.",
+  "details": {
+    "min": "android/12"
+  }
+}

@@ -1,0 +1,4 @@
+{
+  "error": "client_id_reused",
+  "message": "That client_id was used for another message."
+}

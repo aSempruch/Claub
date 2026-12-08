@@ -1,0 +1,19 @@
+{
+  "id": "m_40320",
+  "order": 40320,
+  "conversation_id": "c_01JD0000ROTH",
+  "turn_id": "u_8812",
+  "role": "agent",
+  "kind": "text",
+  "text": "## What changed\n- The reply's summary is stored apart from its report.\n- Both apps fold the report under it.\n\nAll tests pass.",
+  "activity": null,
+  "attachments": [],
+  "reminder_id": null,
+  "client_id": null,
+  "steered": false,
+  "source": null,
+  "at": 1794078030.0,
+  "seq": 5140,
+  "summary": "Summaries work in the app and on the web; deployed. Nothing needed from you.",
+  "secret": null
+}

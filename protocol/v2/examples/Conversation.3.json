@@ -1,0 +1,41 @@
+{
+  "id": "c_01JD0000OLD1",
+  "topic_id": "t_01JC00INVEST",
+  "topic_path": [
+    {
+      "id": "t_01JC00INVEST",
+      "title": "Investing",
+      "color": "amber",
+      "emoji": null
+    }
+  ],
+  "title": "Compare index funds for the Roth",
+  "title_provisional": false,
+  "origin": "schedule",
+  "run": "idle",
+  "turn_id": null,
+  "run_started_at": null,
+  "background_tasks": [],
+  "pinned_links": [],
+  "attention": "none",
+  "attention_reasons": [],
+  "pending": null,
+  "bucket": null,
+  "live": false,
+  "closed": false,
+  "trashed_at": 1794078200.0,
+  "pinned": false,
+  "unread": 0,
+  "read_through": null,
+  "last_message": null,
+  "last_activity_at": 1794078100.5,
+  "model_override": "haiku",
+  "voice_model_override": "sonnet",
+  "context_pct": 41.5,
+  "model": "claude-opus-5-5",
+  "links": {
+    "app": "app-3f9c1a2b7d4e"
+  },
+  "created_at": 1794078000.0,
+  "seq": 4000
+}

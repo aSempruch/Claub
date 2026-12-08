@@ -1,0 +1,21 @@
+{
+  "seq": 4001,
+  "type": "settings",
+  "settings": {
+    "quiet_hours": {
+      "start": "23:00",
+      "end": "07:00",
+      "ceiling": "bubble",
+      "timezone": "America/New_York"
+    },
+    "escalation": {
+      "bubble_to_nag_s": 3600,
+      "nag_to_call_s": 3600,
+      "nag_repeat_s": 1800,
+      "snooze_s": 1800,
+      "ring_s": 45
+    },
+    "default_ceiling": "nag",
+    "seq": 4001
+  }
+}

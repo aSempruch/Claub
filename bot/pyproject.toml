@@ -1,0 +1,46 @@
+[project]
+name = "claude-assistant"
+version = "0.1.0"
+requires-python = ">=3.12"
+description = "Discord bot bridging channels to persistent Claude Code CLI agent sessions"
+license = {text = "MIT"}
+keywords = ["discord", "claude", "ai", "agents", "mcp"]
+dependencies = [
+    "discord-py[voice]>=2.4,<3",
+    "aiohttp>=3.9,<4",
+    "pyyaml>=6.0",
+    "python-dotenv>=1.0",
+    "fastmcp>=2.0",
+    "uvicorn>=0.30",
+    "croniter>=2.0",
+    # The IANA zone database for zoneinfo (quiet hours on another zone's clock); the slim image may lack
+    # /usr/share/zoneinfo, and APScheduler used to bring it in.
+    "tzdata>=2024.1",
+    "discord-ext-voice-recv-dave",
+    "google-auth[requests]>=2.30",
+    "audioop-lts>=0.2; python_version >= '3.13'",  # audioop left the stdlib in 3.13
+    # Protocol v2: Cloudflare Access's signed header (access.py).
+    "pyjwt[crypto]>=2.8",
+    "http-ece>=1.2",
+    # The call audio's down-sampling filter (speech.FrameConverter.to_phone), off the event loop's budget.
+    "numpy>=2.0",
+]
+
+# uv installs the dev group by default (`uv run pytest`); `uv sync --no-dev` (the image, install.sh) leaves it out.
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "pytest-timeout>=2.3",
+    "jsonschema>=4.20",  # protocol/v2: tests/test_protocol_schema.py
+]
+
+[project.scripts]
+claude-assistant = "claude_assistant.main:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+discord-ext-voice-recv-dave = { git = "https://github.com/jstewart0788/discord-ext-voice-recv-dave.git", rev = "78fcb434a3484f2abf54cf89e80e86b651e5c28d" }

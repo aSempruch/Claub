@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vitest";
+import { leftText, levelOf, untilText, usageView } from "../src/model/usage.ts";
+
+const frame = {
+  type: "usage" as const,
+  five_hour: { utilization: 0.164, resets_at: 1000 + 5400 },
+  seven_day: { utilization: 0.83, resets_at: 1000 + 3 * 86400 },
+  observed_at: 900,
+};
+
+describe("usage meter", () => {
+  it("shows both windows in whole percent with their resets", () => {
+    const [five, week] = usageView(frame, 1000);
+    expect(five).toMatchObject({ short: "5h", left: "1h30m", pct: 16, level: "ok", resetsIn: 5400 });
+    expect(week).toMatchObject({ short: "wk", left: "3d0h", pct: 83, level: "warn", resetsIn: 3 * 86400 });
+  });
+  it("shows a window whose reset has passed as empty", () => {
+    const [five] = usageView(frame, 1000 + 6000);
+    expect(five).toMatchObject({ pct: 0, level: "ok", resetsIn: null, left: "—" });
+  });
+  it("leaves out a window that was not reported, and shows nothing without a frame", () => {
+    expect(usageView({ ...frame, five_hour: null }, 1000).map((v) => v.short)).toEqual(["wk"]);
+    expect(usageView(null, 1000)).toEqual([]);
+  });
+  it("turns amber at 80 and red at 95", () => {
+    expect([levelOf(79), levelOf(80), levelOf(94), levelOf(95), levelOf(130)]).toEqual(["ok", "warn", "warn", "high", "high"]);
+  });
+  it("labels each window with the time left, compactly", () => {
+    expect([leftText(30), leftText(42 * 60), leftText(3 * 3600 + 5 * 60), leftText(2 * 86400 + 4 * 3600)])
+      .toEqual(["1m", "42m", "3h05m", "2d4h"]);
+  });
+  it("says how long until a reset", () => {
+    expect([untilText(30), untilText(42 * 60), untilText(3 * 3600 + 5 * 60), untilText(2 * 86400 + 4 * 3600)])
+      .toEqual(["1m", "42m", "3h 05m", "2d 4h"]);
+  });
+});

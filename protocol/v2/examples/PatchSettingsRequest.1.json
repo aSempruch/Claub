@@ -1,0 +1,7 @@
+{
+  "quiet_hours": null,
+  "escalation": {
+    "ring_s": null,
+    "snooze_s": 600
+  }
+}

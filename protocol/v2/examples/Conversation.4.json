@@ -1,0 +1,82 @@
+{
+  "id": "c_01JD0000DEVS",
+  "topic_id": "t_01JD00RESRCH",
+  "topic_path": [
+    {
+      "id": "t_01JC00INVEST",
+      "title": "Investing",
+      "color": "amber",
+      "emoji": null
+    },
+    {
+      "id": "t_01JD00RESRCH",
+      "title": "Research",
+      "color": "teal",
+      "emoji": null
+    }
+  ],
+  "title": "Run the dev server",
+  "title_provisional": true,
+  "origin": "chat",
+  "run": "idle",
+  "turn_id": null,
+  "run_started_at": null,
+  "attention": "none",
+  "attention_reasons": [],
+  "pending": null,
+  "bucket": "running",
+  "live": true,
+  "closed": false,
+  "trashed_at": null,
+  "pinned": false,
+  "unread": 0,
+  "read_through": "m_40311",
+  "last_message": {
+    "id": "m_40312",
+    "order": 40312,
+    "conversation_id": "c_01JD0000ROTH",
+    "turn_id": "u_8812",
+    "role": "agent",
+    "kind": "text",
+    "text": "The **total market** fund is cheaper.",
+    "activity": null,
+    "attachments": [],
+    "reminder_id": null,
+    "client_id": null,
+    "steered": false,
+    "source": null,
+    "at": 1794078030.0,
+    "seq": 5131,
+    "summary": null,
+    "secret": null
+  },
+  "last_activity_at": 1794078100.5,
+  "model_override": null,
+  "voice_model_override": null,
+  "context_pct": null,
+  "model": null,
+  "links": {},
+  "created_at": 1794078000.0,
+  "seq": 5140,
+  "background_tasks": [
+    {
+      "id": "b7f3k2",
+      "description": "npm run dev",
+      "kind": "local_bash",
+      "started_at": 1794079500.0
+    },
+    {
+      "id": "a91x",
+      "description": "Watch the deploy log for RESULT",
+      "kind": "monitor_mcp",
+      "started_at": 1794079620.5
+    }
+  ],
+  "pinned_links": [
+    {
+      "url": "https://claub.example.com/app/pages/2f0c6a8e-6b3e-4d55-9f43-0c1e2a7b9d10",
+      "title": "Magnet tray preview",
+      "at": 1794079500.0
+    }
+  ]
+}

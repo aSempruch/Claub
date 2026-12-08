@@ -1,0 +1,14 @@
+{
+  "call": {
+    "id": "call_9f2c41aa03b1",
+    "conversation_id": "c_01JD0000ROTH",
+    "topic_id": "t_01JD00RESRCH",
+    "title": "Research",
+    "direction": "incoming",
+    "state": "ringing",
+    "reason": null,
+    "reminder_id": "r_51c0e2",
+    "ring_s": 45,
+    "started_at": 1794078000.0
+  }
+}

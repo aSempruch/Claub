@@ -1,0 +1,23 @@
+{
+  "seq": 5131,
+  "type": "message",
+  "message": {
+    "id": "m_40312",
+    "order": 40312,
+    "conversation_id": "c_01JD0000ROTH",
+    "turn_id": "u_8812",
+    "role": "agent",
+    "kind": "text",
+    "text": "The **total market** fund is cheaper.",
+    "activity": null,
+    "attachments": [],
+    "reminder_id": null,
+    "client_id": null,
+    "steered": false,
+    "source": null,
+    "at": 1794078030.0,
+    "seq": 5131,
+    "summary": null,
+    "secret": null
+  }
+}

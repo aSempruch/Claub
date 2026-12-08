@@ -1,0 +1,21 @@
+# Host-specific compose additions. Copy to docker-compose.override.yml (which
+# is gitignored) and edit — Compose merges it into docker-compose.yml
+# automatically, no -f flag needed.
+#
+# This exists so the tracked compose file stays free of absolute host paths and
+# real agent names. Anything that only makes sense on one machine goes here.
+services:
+  claub:
+    # On a host that runs the bridges and the voice server itself (Docker on
+    # a Mac), give them names the deployment environment can use, for
+    # example CLAUB_BROWSER_BRIDGE_URL=http://mac-link:9500,
+    # CLAUB_VOICE_SERVER_URL=ws://mac-link:10301 and
+    # EXEC_BRIDGE_URL=http://exec-bridge:9501. host-gateway is the host as
+    # the container runtime reaches it.
+    extra_hosts:
+      - "mac-link:host-gateway"
+      - "exec-bridge:host-gateway"
+    # Extra data mounts. The source is a path on your host; the target lands
+    # inside a topic's folder (repeat it in the exec bridge's extra_mounts).
+    volumes:
+      - /path/on/host/data:/claub/workspace/topics/FOLDER/shared-data

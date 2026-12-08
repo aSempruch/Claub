@@ -1,0 +1,11 @@
+{
+  "venvPath": "bot",
+  "venv": ".venv",
+  "pythonVersion": "3.12",
+  "executionEnvironments": [
+    {
+      "root": "bot",
+      "extraPaths": ["bot/src"]
+    }
+  ]
+}

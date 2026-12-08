@@ -1,0 +1,7 @@
+{
+  "features": [
+    "sync",
+    "send",
+    "events"
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "listen_host": "127.0.0.1",
+  "listen_port": 9501,
+  "image": "claub-exec",
+  "network_image": "claub-sandbox-network",
+  "docker_bin": "docker",
+  "max_concurrent": 2,
+  "default_timeout": 180,
+  "max_timeout": 600,
+  "bridge_total_timeout": 540,
+  "network_ready_timeout": 15,
+  "instances": {
+    "you": {
+      "secret": "CHANGE_ME_MATCH_THIS_INSTANCE_ENVRC_EXEC_BRIDGE_SECRET",
+      "workspace_root": "/Users/you/docker/claub/instance/workspace",
+      "attachments_root": "/Users/you/docker/claub/instance/attachments",
+      "extra_mounts": [
+        "/Users/you/repos/shared/data:/claub/workspace/topics/tutor-abc123/shared-data"
+      ]
+    },
+    "friend": {
+      "secret": "CHANGE_ME_A_DIFFERENT_SECRET_FOR_THIS_INSTANCE",
+      "workspace_root": "/Users/you/docker/claub-friend/instance/workspace",
+      "attachments_root": "/Users/you/docker/claub-friend/instance/attachments"
+    }
+  }
+}

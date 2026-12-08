@@ -1,0 +1,25 @@
+{
+  "id": "m_40321",
+  "order": 40321,
+  "conversation_id": "c_01JD0000ROTH",
+  "turn_id": null,
+  "role": "notice",
+  "kind": "secret",
+  "text": "🔒 The agent asks for: GitHub password",
+  "activity": null,
+  "attachments": [],
+  "reminder_id": null,
+  "client_id": null,
+  "steered": false,
+  "source": null,
+  "at": 1794078030.0,
+  "seq": 5141,
+  "summary": null,
+  "secret": {
+    "id": "sec_7Q2M9X",
+    "label": "GitHub password",
+    "reason": "To sign in to github.com in the browser and open the repository settings.",
+    "state": "pending",
+    "expires_at": 1794078630.0
+  }
+}

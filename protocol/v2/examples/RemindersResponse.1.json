@@ -1,0 +1,26 @@
+{
+  "reminders": [
+    {
+      "id": "r_51c0e2",
+      "topic_id": "t_01JD00RESRCH",
+      "conversation_id": "c_01JD0000FUND",
+      "text": "Rebalance before the end of the quarter?",
+      "reminder": true,
+      "step": "bubble",
+      "top_step": "nag",
+      "state": "open",
+      "snoozed_until": null,
+      "next_escalation_at": 1794081600.0,
+      "created_at": 1794078000.0,
+      "updated_at": 1794078000.0,
+      "outcomes": [
+        {
+          "at": 1794079800.0,
+          "event": "escalated",
+          "step": "nag"
+        }
+      ],
+      "seq": 5099
+    }
+  ]
+}

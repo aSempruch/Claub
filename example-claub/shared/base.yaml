@@ -1,0 +1,66 @@
+# A shared base for several instances on one host (see ../README.md, "Shared
+# base"). Mount this directory read-only at /claub/config/shared in every
+# instance's container and start each claub.yaml with `base: shared/base.yaml`.
+# Instances add to the lists here and cannot remove from them.
+#
+# Every address and secret comes from the instance's deploy environment, with
+# no defaults: CLAUB_BROWSER_BRIDGE_URL and BROWSER_BRIDGE_SECRET (browser
+# bridge), EXEC_BRIDGE_URL and EXEC_BRIDGE_SECRET (exec bridge). Docker Compose
+# passes them into the container; Claub fills in the ${...} references in each
+# process's private MCP file, for the servers its topic is granted, with the
+# process's CLAUB_AGENT_NAME, CLAUB_CONVERSATION_ID, CLAUB_TOPIC_ID and
+# CLAUB_BROWSER_PROFILE. A server gets no other container variable.
+#
+# The servers here (and their allows) reach a topic only through its grants:
+# a new top-level topic has none, so grant each one with
+# `python -m claude_assistant.topics /claub/data grant <topic> <server> '*'`.
+
+tools:
+  mcp:
+    allow:
+      playwright: ["*"]
+      schedules: ["*"]
+      sandbox: ["*"]
+      memory: ["*"]
+      topics: ["*"]
+      # Harmless where pages are not mounted (no app.url): the rule names no tool there.
+      pages: ["*"]
+
+hooks:
+  # The guard ships in the image at /app/hooks.
+  pre_tool_use:
+    - tools: [WebFetch]
+      command: /app/hooks/webfetch-block-internal.py
+
+mcp_servers:
+  # The agent's browser: a stdio server in the image that calls the host's
+  # browser bridge (scripts/playwright-bridge/README.md).
+  playwright:
+    transport: stdio
+    command: uv
+    args: [--directory, /app/mcps/browser, run, server.py]
+    # CLAUB_CONVERSATION_ID names the process's conversation, which holds the
+    # browser's lease while it uses it; the bridge closes an idle browser itself.
+    # CLAUB_BROWSER_PROFILE is the topic's browser profile (the agent's label
+    # unless a topic sets another); its files stay in the workspace.
+    env:
+      CLAUB_AGENT_NAME: ${CLAUB_AGENT_NAME}
+      CLAUB_BROWSER_PROFILE: ${CLAUB_BROWSER_PROFILE}
+      CLAUB_CONVERSATION_ID: ${CLAUB_CONVERSATION_ID}
+      CLAUB_BROWSER_BRIDGE_URL: ${CLAUB_BROWSER_BRIDGE_URL}
+      BROWSER_BRIDGE_SECRET: ${BROWSER_BRIDGE_SECRET}
+      # browser_type_secret asks the user for a password in the app (empty on
+      # an instance without it: the tool then refuses).
+      CLAUB_SECRET_URL: ${CLAUB_SECRET_URL:-}
+      CLAUB_SECRET_TOKEN: ${CLAUB_SECRET_TOKEN:-}
+  # Throwaway containers through the exec bridge (scripts/exec-bridge/README.md).
+  sandbox:
+    transport: stdio
+    command: uv
+    args: [--directory, /app/mcps/sandbox, run, server.py]
+    env:
+      CLAUB_AGENT_NAME: ${CLAUB_AGENT_NAME}
+      EXEC_BRIDGE_SECRET: ${EXEC_BRIDGE_SECRET}
+      EXEC_BRIDGE_URL: ${EXEC_BRIDGE_URL}
+  # The harness servers (schedules, memory, voice, reach, topics, pages) are built in:
+  # Claub gives each process their entries, naming its conversation.

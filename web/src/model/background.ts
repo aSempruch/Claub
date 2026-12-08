@@ -1,0 +1,35 @@
+// Background tasks (2.12): what a conversation's agent runs on after its turn (a backgrounded command, a
+// background subagent, a monitor). While any runs, the server puts the conversation in the running bucket.
+import type { BackgroundTask, Conversation } from "@protocol";
+
+/** Its live background tasks, oldest first; none from a server before 2.12. */
+export function backgroundTasks(c: Conversation | undefined | null): BackgroundTask[] {
+  return [...(c?.background_tasks ?? [])].sort((a, b) => a.started_at - b.started_at);
+}
+
+/** Claude Code's task type as a word: command, agent, monitor, workflow; any other is a task. */
+export function taskKind(kind: string): string {
+  switch (kind) {
+    case "local_bash": return "command";
+    case "local_agent": case "remote_agent": case "in_process_teammate": return "agent";
+    case "monitor_mcp": return "monitor";
+    case "local_workflow": return "workflow";
+    default: return "task";
+  }
+}
+
+/** How long a task has run, coarse (it may run for hours): 42s, 12m, 2h 05m. */
+export function ranFor(s: number): string {
+  s = Math.max(0, Math.floor(s));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m`;
+}
+
+/** A row's words for them: the one task and how long it has run, or how many and the oldest's time; null for none. */
+export function backgroundLine(c: Conversation, now: number): string | null {
+  const tasks = backgroundTasks(c);
+  if (tasks.length === 0) return null;
+  const oldest = ranFor(now - tasks[0].started_at);
+  return tasks.length === 1 ? `${tasks[0].description} · ${oldest}` : `${tasks.length} in background · ${oldest}`;
+}

@@ -1,0 +1,82 @@
+{
+  "id": "t_01JC00INVEST",
+  "parent_id": "t_01JA0000ROOT",
+  "root": false,
+  "title": "Investing",
+  "position": 1,
+  "state": "closed",
+  "locked": false,
+  "pinned": false,
+  "avatar_url": null,
+  "settings": {
+    "color": "amber",
+    "model": "sonnet"
+  },
+  "resolved": {
+    "model": {
+      "value": "sonnet",
+      "from": "t_01JC00INVEST"
+    },
+    "effort": {
+      "value": "high",
+      "from": "t_01JC00INVEST"
+    },
+    "voice": {
+      "value": {
+        "name": "ember"
+      },
+      "from": "t_01JC00INVEST"
+    },
+    "grants": {
+      "value": {
+        "notion": [
+          "*"
+        ]
+      },
+      "from": "t_01JC00INVEST"
+    },
+    "browser_profile": {
+      "value": "investing",
+      "from": "t_01JC00INVEST"
+    },
+    "skills": {
+      "value": null,
+      "from": null
+    },
+    "avatar": {
+      "value": null,
+      "from": null
+    },
+    "ceiling": {
+      "value": "nag",
+      "from": null
+    },
+    "notify": {
+      "value": "all",
+      "from": null
+    },
+    "color": {
+      "value": "amber",
+      "from": "t_01JC00INVEST"
+    },
+    "heartbeat": {
+      "value": {},
+      "from": null
+    }
+  },
+  "grantable": [
+    "notion"
+  ],
+  "tools": {
+    "notion": [
+      "notion_fetch",
+      "notion_search"
+    ]
+  },
+  "created_at": 1794078000.0,
+  "updated_at": 1794078100.5,
+  "closed_at": 1794078050.0,
+  "older": 3,
+  "trashed": 1,
+  "seq": 5100
+}

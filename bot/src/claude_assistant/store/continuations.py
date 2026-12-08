@@ -1,0 +1,96 @@
+"""Continuations (schema 9): one more turn an agent asked for in its own conversation.
+
+A row is ``pending`` until it fires, at Claub's next start (``restart``)
+or once ``due_at`` passes without one (``deadline``), and is then
+``done`` with ``fired_at`` and ``fired_by``; ``claim`` makes that change
+before the turn runs, so a crash mid-turn never fires it twice. A
+conversation has at most one pending row: a new one replaces it (the old
+row is ``cancelled``), as ``cancel`` does. Deleting the conversation deletes
+its rows. Not in the change feed: no client lists them.
+"""
+from __future__ import annotations
+
+import sqlite3
+import time
+from dataclasses import dataclass
+
+from claude_assistant.store.db import Database
+
+STATES = ("pending", "done", "cancelled")
+FIRED_BY = ("restart", "deadline")
+
+
+@dataclass(frozen=True)
+class Continuation:
+    id: int
+    conversation_id: str
+    message: str
+    created_at: float
+    due_at: float
+    state: str
+    fired_at: float | None
+    fired_by: str | None
+
+
+def _continuation(row: sqlite3.Row) -> Continuation:
+    return Continuation(**{key: row[key] for key in row.keys()})
+
+
+class Continuations:
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def get(self, continuation_id: int) -> Continuation | None:
+        row = self._db.one("SELECT * FROM continuations WHERE id=?", (continuation_id,))
+        return _continuation(row) if row else None
+
+    def pending(self, conversation_id: str) -> Continuation | None:
+        row = self._db.one("SELECT * FROM continuations WHERE conversation_id=? AND state='pending'",
+                           (conversation_id,))
+        return _continuation(row) if row else None
+
+    def set(self, conversation_id: str, message: str, *, due_at: float,
+            now: float | None = None) -> tuple[Continuation, Continuation | None]:
+        """Record the conversation's pending continuation; returns it and the one it replaced (cancelled), if any."""
+        now = time.time() if now is None else now
+        with self._db.transaction():
+            replaced = self.cancel(conversation_id)
+            cursor = self._db.execute(
+                "INSERT INTO continuations(conversation_id, message, created_at, due_at) VALUES (?, ?, ?, ?)",
+                (conversation_id, message, now, due_at))
+            created = self.get(int(cursor.lastrowid))
+        assert created is not None
+        return created, replaced
+
+    def cancel(self, conversation_id: str) -> Continuation | None:
+        """Cancel the conversation's pending continuation; returns it, or None when there was none."""
+        with self._db.transaction():
+            current = self.pending(conversation_id)
+            if current is not None:
+                self._db.execute("UPDATE continuations SET state='cancelled' WHERE id=?", (current.id,))
+        return current
+
+    def claim(self, continuation_id: int, by: str, *, at: float) -> bool:
+        """Mark a pending continuation ``done``, fired *by* ``restart`` or ``deadline``; whether this call did."""
+        if by not in FIRED_BY:
+            raise ValueError(f"unknown firing {by!r}")
+        return self._db.execute(
+            "UPDATE continuations SET state='done', fired_at=?, fired_by=? WHERE id=? AND state='pending'",
+            (at, by, continuation_id)).rowcount == 1
+
+    def created_before(self, started_at: float) -> list[Continuation]:
+        """Pending continuations set before *started_at* (this process's start), oldest first."""
+        return [_continuation(r) for r in self._db.all(
+            "SELECT * FROM continuations WHERE state='pending' AND created_at < ? ORDER BY created_at, id",
+            (started_at,))]
+
+    def due(self, now: float) -> list[Continuation]:
+        """Pending continuations whose ``due_at`` has come, soonest first."""
+        return [_continuation(r) for r in self._db.all(
+            "SELECT * FROM continuations WHERE state='pending' AND due_at <= ? ORDER BY due_at, id", (now,))]
+
+    def next_due(self) -> float | None:
+        return self._db.one("SELECT min(due_at) FROM continuations WHERE state='pending'")[0]
+
+    def count_pending(self) -> int:
+        return int(self._db.one("SELECT count(*) FROM continuations WHERE state='pending'")[0])

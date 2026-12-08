@@ -1,0 +1,27 @@
+{
+  "pushes": [
+    {
+      "device_id": "0b6f4a8e-3c1d-4e2f-9a7b-5c6d7e8f9a0b",
+      "kind": "fcm",
+      "payload": {
+        "type": "message",
+        "conversation_id": "c_01JD0000ROTH",
+        "topic_id": "t_01JD00RESRCH",
+        "message_id": "m_40312",
+        "seq": "5131",
+        "title": "Compare index funds for the Roth",
+        "topic_path": "Investing › Research",
+        "topic_colors": "amber,teal",
+        "topic_emoji": "",
+        "topic_title": "Research",
+        "avatar_url": "/app/v2/topics/t_01JD00RESRCH/avatar",
+        "body": "The total market fund is cheaper.",
+        "level": "needs_you",
+        "silent": "0",
+        "unread": "1"
+      },
+      "ttl_s": 3600,
+      "at": 1794078000.0
+    }
+  ]
+}

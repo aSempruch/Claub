@@ -1,0 +1,20 @@
+{
+  "type": "activity",
+  "conversation_id": "c_01JD0000ROTH",
+  "turn_id": "u_8812",
+  "items": [
+    {
+      "id": "a_3",
+      "kind": "tool",
+      "tool": "Read",
+      "server": null,
+      "label": "Read",
+      "detail": "notes/index.md",
+      "changing": false,
+      "subagent": false,
+      "text": null,
+      "at": 1794078001.2
+    }
+  ],
+  "reset": false
+}

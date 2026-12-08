@@ -1,0 +1,287 @@
+// The frame: Home (the one sidebar) and the conversation (or a topic's details) side by side on a wide
+// window, one at a time on a narrow one; the key
+// listener; the status line; whatever is drawn over the panes.
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { Ringer } from "../call/ringer.ts";
+import { isTyping, tokenOf } from "../keys/engine.ts";
+import { showKey } from "../keys/keymap.ts";
+import { deviceId } from "../push.ts";
+import { presenceTracker } from "../model/presence.ts";
+import { CallBar } from "./CallBar.tsx";
+import { labelBoxes, paintFlash } from "./flash.ts";
+import { ConversationPane } from "./Conversation.tsx";
+import { useApp } from "./hooks.ts";
+import { Home, topicMenu } from "./Home.tsx";
+import { Agents, Keyboard, Terminal } from "./icons.tsx";
+import { modeBadge, type Mode } from "../model/tree.ts";
+import { Overlays, WhichKey } from "./Overlays.tsx";
+import { Picker } from "./Picker.tsx";
+import { TopicPane } from "./TopicPane.tsx";
+
+const WIDE = "(min-width: 980px)";
+
+const STATE: Record<string, string> = {
+  starting: "starting", connecting: "connecting…", online: "online", offline: "offline · showing what is stored here",
+  signed_out: "signed out", too_old: "update needed",
+};
+
+/** The `s` jump drawn over the panes: the backdrop and matches as highlights, the labels after them. */
+function FlashLayer() {
+  const app = useApp();
+  const flash = app.flash;
+  useLayoutEffect(() => {
+    paintFlash(flash ? document.querySelector(".shell") : null, flash?.hits ?? null, flash?.screen ?? null);
+  });
+  useEffect(() => () => paintFlash(null, null, null), []);
+  const open = flash !== null;
+  useEffect(() => {
+    if (!open) return;
+    const again = () => app.flashRefresh();
+    window.addEventListener("scroll", again, true);
+    window.addEventListener("resize", again);
+    return () => {
+      window.removeEventListener("scroll", again, true);
+      window.removeEventListener("resize", again);
+    };
+  }, [app, open]);
+  if (!flash) return null;
+  return (
+    <div class="flash-layer" aria-hidden="true">
+      {labelBoxes(flash.hits, flash.screen).map((b) => (
+        <span key={b.label} class="flash" style={{ left: `${b.left}px`, top: `${b.top}px`, height: `${b.height}px`, lineHeight: `${b.height}px` }}>{b.label}</span>
+      ))}
+    </div>
+  );
+}
+
+/** The top tabs (2.8): the regular agents, and system mode. Only there while the instance has a system topic. */
+function ModeTabs() {
+  const app = useApp();
+  if (!app.tree.hasSystem()) return null;
+  const open = app.mode();
+  const tab = (mode: Mode, label: string, icon: preact.JSX.Element) => {
+    const badge = mode === open ? null : modeBadge(app.tree, mode);
+    const system = app.tree.systemTopic(mode);
+    return (
+      <button role="tab" key={mode} class={"modetab " + (system ? "system" : "agents") + (mode === open ? " open" : "")} aria-selected={mode === open}
+        title={`${label} (Shift-H / Shift-L move between tabs; Space m switches)`} onClick={() => app.setMode(mode)}
+        onContextMenu={system ? (e) => { e.preventDefault(); topicMenu(app, e, system.id); } : undefined}>
+        {icon}<span>{label}</span>
+        {badge && badge.needs > 0 && <span class="count">{badge.needs}</span>}
+        {badge && badge.needs === 0 && badge.unread && <span class="dot" aria-label="unread" />}
+      </button>
+    );
+  };
+  return (
+    <nav class="modetabs" role="tablist" aria-label="Mode">
+      {tab("agents", "Agents", <Agents size={15} />)}
+      {app.tree.machineTopics().map((t) => tab(t.machine!, t.title, <Terminal size={15} />))}
+    </nav>
+  );
+}
+
+export function Shell() {
+  const app = useApp();
+
+  useLayoutEffect(() => {
+    const media = window.matchMedia(WIDE);
+    const set = () => {
+      app.wide = media.matches;
+      app.redraw();
+    };
+    set();
+    media.addEventListener("change", set);
+    return () => media.removeEventListener("change", set);
+  }, [app]);
+
+  // On a narrow window a pane over Home (a conversation, a topic's details) is a history entry of its own, so
+  // the back gesture and the browser's Back return to Home as the Back button does. The Back button and a
+  // return to Home by other means take the entry off again (`popping` until its popstate has come).
+  const over = !app.wide && app.pane !== "home";
+  // Only a pane that was over Home here is taken off: after a reload the entry is marked before the app has
+  // put its pane back.
+  const popping = useRef(false);
+  const wasOver = useRef(false);
+  useEffect(() => {
+    const marked = (history.state as { claubPane?: boolean } | null)?.claubPane === true;
+    if (over && !marked && !popping.current) history.pushState({ claubPane: true }, "", location.href);
+    else if (!over && wasOver.current && marked && !popping.current) {
+      popping.current = true;
+      history.back();
+    }
+    wasOver.current = over;
+  }, [app, over, app.pane]);
+  useEffect(() => {
+    const pop = () => {
+      popping.current = false;
+      if (app.wide) return;
+      if (app.overlay) app.closeOverlay();
+      if (app.pane !== "home") app.goBack();
+      if (app.pane === "home") history.replaceState(null, "", "#/");
+      app.redraw();
+    };
+    window.addEventListener("popstate", pop);
+    return () => window.removeEventListener("popstate", pop);
+  }, [app]);
+
+  // A phone's on-screen keyboard: iOS shrinks only the visual viewport and scrolls the page under it, so on a
+  // narrow window the frame is sized and placed to the visual viewport (`--app-h`, `--app-top` in styles.css),
+  // which keeps the message box just above the keyboard.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (app.wide || !vv) return;
+    const root = document.documentElement.style;
+    const fit = () => {
+      root.setProperty("--app-h", `${vv.height}px`);
+      root.setProperty("--app-top", `${vv.offsetTop}px`);
+      // the keyboard is up (it covers the home indicator, so the bottom safe area is not needed)
+      if (document.documentElement.clientHeight - vv.height > 120) root.setProperty("--safe-bottom", "0px");
+      else root.removeProperty("--safe-bottom");
+    };
+    fit();
+    vv.addEventListener("resize", fit);
+    vv.addEventListener("scroll", fit);
+    return () => {
+      vv.removeEventListener("resize", fit);
+      vv.removeEventListener("scroll", fit);
+      root.removeProperty("--app-h");
+      root.removeProperty("--app-top");
+      root.removeProperty("--safe-bottom");
+    };
+  }, [app, app.wide]);
+
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      const token = tokenOf(e);
+      if (!token) return;
+      const target = e.target as HTMLElement | null;
+      if (isTyping(target)) return; // a field has the keys; it handles its own Esc and Enter
+      if (app.overlay) {
+        if (token === "<esc>") {
+          e.preventDefault();
+          app.closeOverlay();
+        }
+        return;
+      }
+      if (app.flash) {
+        e.preventDefault();
+        app.flashKey(token);
+        return;
+      }
+      const tag = target?.tagName;
+      if ((tag === "BUTTON" || tag === "A") && token === "<cr>" && !app.keys.busy) return; // Enter presses a focused button; Space stays the leader
+      if (token === "<bs>") {
+        if (app.keys.back()) e.preventDefault();
+        return;
+      }
+      if (token === "<tab>") return;
+      if (e.repeat && app.holding(e.code)) return e.preventDefault(); // a held j or k scrolls on its own until it is let go
+      app.pressCode = e.code;
+      try {
+        if (app.keys.press(token)) e.preventDefault();
+      } finally {
+        app.pressCode = null;
+      }
+    };
+    const up = (e: KeyboardEvent) => app.endHold(e.code);
+    const lost = () => app.endHold();
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", lost);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", lost);
+    };
+  }, [app]);
+
+  // Put the cursor row (in the conversation: the message asked for) where the last action asked, once the rows are drawn.
+  useLayoutEffect(() => {
+    if (app.scrollHome) {
+      // Home follows the open conversation while another pane has the keys (App.followInHome).
+      const block = app.scrollHome;
+      app.scrollHome = null;
+      const key = app.cursorOf("home");
+      if (key) app.rowEl("home", key)?.scrollIntoView({ block });
+    }
+    const want = app.scroll;
+    if (!want) return;
+    app.scroll = null;
+    const key = want.key ?? app.cursorOf(want.pane);
+    if (!key) return; // the conversation without a message asked for keeps itself where it is
+    app.rowEl(want.pane, key)?.scrollIntoView({ block: want.block });
+  });
+
+  // Presence: what this device shows and whether Alan is using it (when frames go: model/presence.ts).
+  const shown = (app.wide || app.pane === "conv") && app.convId && !app.convId.includes(":") ? app.convId : null;
+  useEffect(() => {
+    const { send, touch } = presenceTracker(shown, {
+      now: () => Date.now(),
+      visible: () => document.visibilityState === "visible",
+      focused: () => document.hasFocus(),
+      send: (frame) => app.sync.setPresence({ device_id: deviceId(), ...frame }),
+    });
+    send();
+    const timer = setInterval(send, 60000);
+    window.addEventListener("keydown", touch);
+    window.addEventListener("pointerdown", touch);
+    window.addEventListener("focus", touch);
+    window.addEventListener("blur", send);
+    document.addEventListener("visibilitychange", send);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("keydown", touch);
+      window.removeEventListener("pointerdown", touch);
+      window.removeEventListener("focus", touch);
+      window.removeEventListener("blur", send);
+      document.removeEventListener("visibilitychange", send);
+    };
+  }, [app, shown]);
+
+  // A call ringing in this tab rings out loud (when the browser allows it) and in the title.
+  const ringer = useRef<Ringer | null>(null);
+  const ringing = app.calls.view?.phase === "ringing" ? app.calls.view : null;
+  useEffect(() => {
+    if (!ringing) return;
+    const r = (ringer.current ??= new Ringer());
+    r.start(ringing.title);
+    return () => r.stop();
+  }, [ringing?.callId]);
+
+  const conn = app.store.conn;
+  const typing = typeof document !== "undefined" && isTyping(document.activeElement as HTMLElement | null);
+  const pending = [app.keyState.count !== null ? String(app.keyState.count) : "", ...app.keyState.pending.map(showKey)].filter(Boolean).join(" ");
+  return (
+    <div class={"shell " + (app.wide ? "wide" : "narrow") + ` at-${app.pane}` + (app.flash ? " flashing" : "") + (app.mode() !== "agents" ? " system" : "")}>
+      {/* On a phone the status line is easy to miss: signed out (Access's session ended) is a bar along the top.
+          Only a page load lets Access sign in again, so it reloads. */}
+      {!app.wide && conn === "signed_out" && (
+        <button class="signedout" data-signed-out onClick={() => location.reload()}>Signed out. Tap to sign in again.</button>
+      )}
+      <CallBar />
+      <ModeTabs />
+      <main class="panes">
+        {(app.wide || app.pane === "home") && <Home />}
+        {(app.wide ? app.right === "topic" : app.pane === "topic") && <TopicPane />}
+        {(app.wide ? app.right === "conv" : app.pane === "conv") && <ConversationPane />}
+      </main>
+      <div class={"status " + conn} role="status">
+        <span class={"mode" + (typing ? " insert" : "")}>{app.flash ? "JUMP" : typing ? "INSERT" : "NORMAL"}</span>
+        {app.flash && <kbd class="pending flashprompt" title="The jump's search: type more, its label, Enter, Backspace or Esc">{app.flash.pattern}<i /></kbd>}
+        <span class={"conn " + conn}><i />{STATE[conn]}</span>
+        {conn === "signed_out" && <button class="link" onClick={() => location.reload()}>Sign in again</button>}
+        {conn === "too_old" && <button class="link" onClick={() => location.reload()}>Reload</button>}
+        {conn === "offline" && <button class="link" onClick={() => app.sync.reconnect()}>Try now</button>}
+        {app.store.outbox.length > 0 && <span class="meta">{app.store.outbox.length} to send</span>}
+        <span class="grow" />
+        {pending && <kbd class="pending">{pending}</kbd>}
+        <button class="link keys" onClick={() => app.pick("help")} title="Every key (Space f h)"><Keyboard size={14} /> keys</button>
+      </div>
+      <FlashLayer />
+      <WhichKey />
+      {app.overlay?.kind === "picker" && <Picker key={app.overlay.mode + (app.overlay.subject ?? "")} mode={app.overlay.mode} subject={app.overlay.subject} />}
+      <Overlays app={app} />
+      {app.toast && <div class="toast" role="status">{app.toast.text}</div>}
+    </div>
+  );
+}

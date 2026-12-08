@@ -1,0 +1,564 @@
+// The Conversation: its messages, the running turn's live activity and reply, the message box.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ActivityItem, Conversation, Message } from "@protocol";
+import { backgroundTasks, ranFor, taskKind } from "../model/background.ts";
+import { linkWhere, pinnedLinks, withoutLink } from "../model/pinned.ts";
+import { activityLine, elapsed, stamp } from "../model/fmt.ts";
+import { modelInfo } from "../model/modelinfo.ts";
+import type { App, ConvRow } from "./app.ts";
+import { useApp, useLiveReply, useTick } from "./hooks.ts";
+import { conversationMenu } from "./Home.tsx";
+import { Back, Chevron, ChevronUp, Fold, More, Paperclip, Phone, Pin, Send } from "./icons.tsx";
+import { pastesFiles, sizeText } from "../model/attaching.ts";
+import { DictatingRow, DictationBar, MicButton } from "./Dictation.tsx";
+import { LiveThrottle, renderMarkdown } from "./markdown.ts";
+import { SecretDock, SecretLine } from "./Secret.tsx";
+import { inlineSteers, turnSteers, withSteers } from "../model/steps.ts";
+import { FilterLine, IconButton, PathText, RowShell, numbering, type Numbering } from "./parts.tsx";
+
+function Markdown(props: { text: string }) {
+  return <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(props.text) }} />;
+}
+
+/**
+ * A reply as it is written. Rendering parses and sanitises the whole text, so it is done at most every
+ * `LIVE_RENDER_MS` however fast the deltas come (a timer draws the newest text after the last one), and
+ * not cached, since no prefix is shown again.
+ */
+function LiveMarkdown(props: { text: string }) {
+  const throttle = useRef<LiveThrottle | null>(null);
+  throttle.current ??= new LiveThrottle();
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [, set] = useState(0);
+  const { text, wait } = throttle.current.take(props.text, performance.now());
+  useEffect(() => {
+    if (wait > 0 && timer.current === null) {
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        set((n) => n + 1);
+      }, wait);
+    }
+  });
+  useEffect(() => () => { if (timer.current !== null) clearTimeout(timer.current); }, []);
+  const html = useMemo(() => renderMarkdown(text, { live: true }), [text]);
+  return <div class="md" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+/** How many of a running turn's latest steps show before the rest fold into "N earlier steps". */
+const LIVE_STEPS = 12;
+
+/**
+ * A turn's steps in order, the way a terminal shows them: each narration as readable text (the
+ * latest one in full text colour, earlier ones gray), and the tool calls that followed it as quiet
+ * rows under it. `running` marks the last step as the one under way; a click on a tool row shows all of it.
+ * `steers` are messages Alan sent into the turn while it ran: each is drawn where it came in.
+ */
+function TurnSteps(props: { items: ActivityItem[]; running?: boolean; steers?: Message[] }) {
+  const { items, running } = props;
+  let latest = -1;
+  items.forEach((item, i) => { if (item.kind === "narration") latest = i; });
+  return (
+    <div class="steps">
+      {withSteers(items, props.steers ?? []).map((entry) => {
+        if (entry.kind === "steer") {
+          const m = entry.message;
+          return <div class="step-steer" key={"s:" + m.id} data-steer><div class="bubble">{m.text}</div><div class="sendstate">joined the running turn</div></div>;
+        }
+        const { item, index: i } = entry;
+        return item.kind === "narration"
+          ? <div class={"step-narration" + (i === latest ? " latest" : "")} key={item.id}><Markdown text={(item.text ?? "").trim()} /></div>
+          : <ToolStep key={item.id} item={item} now={!!running && i === items.length - 1} />;
+      })}
+    </div>
+  );
+}
+
+function ToolStep(props: { item: ActivityItem; now: boolean }) {
+  const [whole, setWhole] = useState(false);
+  const { item, now } = props;
+  const line = activityLine(item);
+  return (
+    <div class={"liveitem" + (item.subagent ? " sub" : "") + (whole ? " whole" : "") + (now ? " now" : item.changing ? " changing" : "")}
+      title={whole ? "Shorten" : "Show all of it"} onClick={(e) => { e.stopPropagation(); setWhole(!whole); }}>
+      <b>{line.label}</b>{line.detail}
+    </div>
+  );
+}
+
+/** A finished turn's tool activity: one folded line, unfolding to its steps. */
+function ActivityFold(props: { app: App; message: Message }) {
+  const [open, setOpen] = useState(false);
+  const a = props.message.activity;
+  const summary = a?.summary || props.message.text;
+  return (
+    <div class="activity">
+      <button class="fold" onClick={(e) => { e.stopPropagation(); setOpen(!open); }} aria-expanded={open}>
+        <Chevron open={open} size={12} /> {summary}
+      </button>
+      {open && a && <TurnSteps items={a.items} steers={turnSteers(props.app.store.messages.get(props.message.conversation_id) ?? [], props.message.turn_id)} />}
+    </div>
+  );
+}
+
+/** An agent's reply with a summary: the summary, and the full report folded under it. */
+function SummarisedReply(props: { app: App; message: Message }) {
+  const { app, message } = props;
+  const open = app.reportOpen(message.id);
+  return (
+    <div class={"summarised" + (open ? " open" : "")} data-summarised>
+      <div class="summary" onClick={(e) => { e.stopPropagation(); app.setReportOpen(message.id); }}>
+        <Markdown text={message.summary!} />
+      </div>
+      <button class="fold report-fold" onClick={(e) => { e.stopPropagation(); app.setReportOpen(message.id); }}
+        aria-expanded={open} title={open ? "Hide the full report (za)" : "Show the full report (za)"}>
+        <Chevron open={open} size={12} /> {open ? "Hide the full report" : "Full report"}
+      </button>
+      {open && <div class="report"><Markdown text={message.text} /></div>}
+    </div>
+  );
+}
+
+function MessageRow(props: { app: App; row: ConvRow; n: Numbering }) {
+  const { app, row, n } = props;
+  const now = app.store.serverNow();
+  if (row.kind === "earlier") {
+    return <RowShell app={app} pane="conv" rowKey={row.key} n={n} class="earlier"><span class="title">Earlier messages…</span></RowShell>;
+  }
+  if (row.kind === "dictating") return <DictatingRow text={row.text} />;
+  if (row.kind === "outgoing") {
+    const o = row.out;
+    return (
+      <RowShell app={app} pane="conv" rowKey={row.key} n={n} class={"msg user pending" + (o.state === "failed" ? " failed" : "")} onClick={() => undefined}>
+        <div class="bubblewrap">
+          {o.text && <div class="bubble">{o.text}</div>}
+          {!!o.attachments?.length && <div class="attachments">{o.attachments.map((a) => <span key={a.id} class="file">{a.name}</span>)}</div>}
+          {o.state === "failed" ? (
+            <div class="sendstate danger">
+              Not sent: {o.error}
+              <button class="link" onClick={() => app.sync.retrySend(o.client_id)}>Retry</button>
+              <button class="link" onClick={() => app.sync.discardSend(o.client_id)}>Discard</button>
+            </div>
+          ) : <div class="sendstate">{app.store.conn === "online" ? "sending…" : "waiting for a connection"}</div>}
+        </div>
+      </RowShell>
+    );
+  }
+  const m = row.message;
+  const when = <span class="when meta">{stamp(m.at, now, app.store.skew)}</span>;
+  let body;
+  if (m.role === "user") {
+    body = <div class="bubblewrap">{(m.text || !m.attachments.length) && <div class="bubble">{m.text}</div>}{m.steered && <div class="sendstate">joined the running turn</div>}</div>;
+  } else if (m.kind === "activity") {
+    body = <ActivityFold app={app} message={m} />;
+  } else if (m.kind === "failure") {
+    body = <div class="notice danger">{m.text}</div>;
+  } else if (m.kind === "compaction") {
+    body = (
+      <div class="compaction" title="Claub compacted the context here: from this line on, the agent sees a summary of what came before.">
+        <span class="rule" /><span class="label"><Fold size={13} />{m.text}</span><span class="rule" />
+      </div>
+    );
+  } else if (m.kind === "secret") {
+    body = <SecretLine app={app} message={m} />;
+  } else if (m.role === "notice") {
+    body = <div class="notice">{m.text}</div>;
+  } else {
+    const text = m.summary ? <SummarisedReply app={app} message={m} /> : <Markdown text={m.text} />;
+    body = <div class="agent">{text}{row.activity && <ActivityFold app={app} message={row.activity} />}</div>;
+  }
+  return (
+    <RowShell app={app} pane="conv" rowKey={row.key} n={n} class={`msg ${m.role} kind-${m.kind}${row.run ? " run" : ""}`} onClick={() => undefined}>
+      {body}
+      {m.attachments.length > 0 && (
+        <div class="attachments">
+          {m.attachments.map((a) => <a key={a.id} href={app.sync.api.url(`/attachments/${a.id}`)} target="_blank" rel="noopener">{a.name}</a>)}
+        </div>
+      )}
+      {when}
+    </RowShell>
+  );
+}
+
+/** While a turn runs: the live line, "working · 42s", the latest activity, then the reply as it is written, until the stored reply replaces it. */
+function LiveTurn(props: { app: App; convId: string }) {
+  const { app } = props;
+  useTick(1000);
+  useLiveReply(app, props.convId);
+  const conv = app.conversation(props.convId);
+  const turn = app.store.liveTurn(props.convId);
+  const [all, setAll] = useState(false);
+  if (!conv || (conv.run === "idle" && !turn?.text)) return null;
+  const steps = turn?.items ?? [];
+  const steers = inlineSteers(app.store.messages.get(props.convId) ?? [], conv, turn);
+  const hidden = all ? 0 : Math.max(0, steps.length - LIVE_STEPS);
+  const writing = !!turn?.text;
+  const since = conv.run_started_at;
+  return (
+    <div class="liveturn" data-live>
+      <div class="shimmer" />
+      <span class="chip live">{conv.run === "queued" ? "queued" : writing ? "writing" : `working${since !== null ? " · " + elapsed(app.store.serverNow() - since) : ""}`}</span>
+      {(steps.length > 0 || steers.length > 0) && (
+        <div class="livesteps">
+          {hidden > 0 && <button class="earlier" onClick={(e) => { e.stopPropagation(); setAll(true); }}>{hidden} earlier step{hidden === 1 ? "" : "s"}</button>}
+          <TurnSteps items={steps.slice(hidden)} steers={steers} running={conv.run === "running" && !writing} />
+        </div>
+      )}
+      {writing && <div class="agent provisional" aria-live="polite"><LiveMarkdown text={turn!.text} /><span class="caretblink" /></div>}
+    </div>
+  );
+}
+
+/** "sent to Investing › Research": where Ask's router put a message, why, and Move to correct it. */
+function RoutedLine(props: { app: App; convId: string }) {
+  const { app, convId } = props;
+  const note = app.store.routed.get(convId);
+  const conv = app.conversation(convId);
+  if (!note || !conv) return null;
+  const path = app.pathOf(conv.topic_id);
+  const moved = conv.topic_id !== note.routed.topic_id;
+  return (
+    <div class="routed" role="status" data-routed>
+      <span class="meta">{moved ? "moved to" : "sent to"}</span>
+      <PathText path={path.length ? path : conv.topic_path} onOpen={(t) => app.goToTopic(t)} />
+      {!moved && <span class="reason">{note.routed.continued ? "continues this conversation" : "a new conversation"} · {note.routed.reason}</span>}
+      <span class="grow" />
+      <button class="pill small" title="Move to another topic (Space c m)" onClick={() => app.act("conversation-move", null, { convId })}>Move</button>
+      <button class="link" aria-label="Dismiss" title="Dismiss" onClick={() => { app.store.routed.delete(convId); app.redraw(); }}>×</button>
+    </div>
+  );
+}
+
+/** The model the last turn ran on and how full its context is (2.17); nothing before a first turn. */
+function ModelInfo({ conv }: { conv: Conversation }) {
+  const { model, pct, level } = modelInfo(conv);
+  if (model === null && pct === null) return null;
+  return (
+    <span class="modelinfo" data-testid="model-info"
+      title={`${conv.model ?? "Model unknown"}${pct === null ? "" : ` · ${pct}% of the context window in use`} (as of the last turn)`}>
+      {model !== null && <span class="m">{model}</span>}
+      {pct !== null && <span class={"pct " + level}>{pct}%</span>}
+    </span>
+  );
+}
+
+/** The links its agent pinned (2.13) under the title: each opens in a new tab; × unpins it. */
+function PinnedLinks(props: { app: App; conv: Conversation }) {
+  const { app, conv } = props;
+  const links = pinnedLinks(conv);
+  if (links.length === 0) return null;
+  const unpin = (url: string) => app.run(() => app.sync.patchConversation(conv.id, { pinned_links: withoutLink(links, url) }));
+  return (
+    <nav class="pinnedlinks" aria-label="Pinned links">
+      {links.map((l) => (
+        <span key={l.url} class="pinlink">
+          <a href={l.url} target="_blank" rel="noopener noreferrer" title={`${l.title} · ${linkWhere(l.url, location.origin)}`}>
+            <Pin size={11} /><span class="t">{l.title}</span>
+          </a>
+          <button class="x" aria-label={`Unpin ${l.title}`} title="Unpin" onClick={() => unpin(l.url)}>×</button>
+        </span>
+      ))}
+    </nav>
+  );
+}
+
+/** Files dragged over a conversation with a message box (not a closed one). */
+function canDrop(app: App, id: string, e: DragEvent): boolean {
+  if (!e.dataTransfer?.types.includes("Files")) return false;
+  return !app.conversation(id)?.closed;
+}
+
+function MessageBox(props: { app: App; convId: string }) {
+  const { app, convId } = props;
+  const conv = app.conversation(convId);
+  const [text, setText] = useState(app.store.drafts.get(convId) ?? "");
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => setText(app.store.drafts.get(convId) ?? ""), [convId]);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, 220) + "px";
+  }, [text, convId]);
+  useLayoutEffect(() => {
+    if (!app.wantBox || !box.current) return;
+    app.wantBox = false;
+    box.current.focus();
+  });
+  const running = !!conv && conv.run !== "idle";
+  const files = useRef<HTMLInputElement>(null);
+  const picked = app.attaching.of(convId);
+  const sendable = app.canSend(convId, text);
+  const send = () => {
+    if (!sendable) return;
+    app.sendFromBox(text);
+    setText("");
+  };
+  if (conv?.closed) {
+    return (
+      <div class="composer closed">
+        <span>Its topic is closed.</span>
+        <button class="pill" onClick={() => app.act("topic-close", null, { topicId: conv.topic_id })}>Reopen the topic</button>
+      </div>
+    );
+  }
+  const stop = running && !text.trim() && picked.length === 0;
+  const dictating = app.dictations.of(convId);
+  if (dictating?.state.phase === "listening") return <div class="composerwrap"><DictationBar app={app} box={convId} /></div>;
+  // The mic takes send's place while the box is empty (beside Stop while a turn runs), and stands beside
+  // send while only files are picked: the dictated words go with them.
+  const mic = !text.trim() && app.can("dictate");
+  return (
+    <div class="composerwrap">
+    {picked.length > 0 && (
+      <div class="picked" aria-label="Files to send">
+        {picked.map((p) => (
+          <span key={p.key} class={"pickedfile " + p.state} title={p.error ?? `${p.name} · ${sizeText(p.size)}`}>
+            <Paperclip size={11} /><span class="t">{p.name}</span>
+            <span class="meta">{p.state === "uploading" ? "uploading…" : p.state === "failed" ? `not uploaded: ${p.error}` : sizeText(p.size)}</span>
+            <button class="x" aria-label={`Remove ${p.name}`} title="Remove" onClick={() => app.attaching.remove(convId, p.key)}>×</button>
+          </span>
+        ))}
+      </div>
+    )}
+    <div class="composer">
+      <input ref={files} type="file" multiple hidden data-testid="attach-input"
+        onChange={(e) => {
+          const el = e.target as HTMLInputElement;
+          if (el.files?.length) app.attaching.add(convId, el.files);
+          el.value = "";
+          box.current?.focus();
+        }} />
+      <button class="attachbtn" aria-label="Attach files" title="Attach files (or paste, or drop them here)" onClick={() => files.current?.click()}>
+        <Paperclip size={16} />
+      </button>
+      <textarea
+        id="message-box" ref={box} rows={1} value={text} placeholder="Message" aria-label="Message"
+        onInput={(e) => {
+          const v = (e.target as HTMLTextAreaElement).value;
+          setText(v);
+          app.store.setDraft(convId, v);
+        }}
+        onFocus={() => { if (app.pane !== "conv") { app.pane = "conv"; app.redraw(); } else app.redraw(); }}
+        onBlur={() => app.redraw()}
+        onPaste={(e) => {
+          const data = e.clipboardData;
+          const list = data?.files;
+          if (!list?.length || !pastesFiles(data!.getData("text/plain"), [...list].map((f) => f.name))) return;
+          e.preventDefault();
+          app.attaching.add(convId, list);
+        }}
+        onKeyDown={(e) => {
+          if (e.isComposing) return;
+          // On a touch screen without a keyboard's Shift, Return is a new line and the send button sends.
+          if (e.key === "Enter" && !e.shiftKey && !touchTyping(app)) {
+            e.preventDefault();
+            send();
+          } else if (e.key === "Escape" || (e.ctrlKey && (e.key === "[" || e.key === "k"))) {
+            e.preventDefault();
+            e.stopPropagation();
+            box.current?.blur();
+          } else if (e.ctrlKey && e.key === "c" && box.current?.selectionStart === box.current?.selectionEnd) {
+            e.preventDefault();
+            app.act("stop");
+          }
+        }}
+      />
+      {(stop || !mic || picked.length > 0) && (
+        <button class={"sendbtn" + (stop ? " stop" : "")} aria-label={stop ? "Stop" : "Send"} title={stop ? "Stop (Ctrl-c)" : "Send (Enter)"}
+          disabled={!stop && !sendable} onClick={() => (stop ? app.act("stop") : send())}>
+          {stop ? <span class="square" /> : <Send size={16} />}
+        </button>
+      )}
+      {mic && <MicButton app={app} box={convId} />}
+    </div>
+    </div>
+  );
+}
+
+/** A narrow window on a touch screen (a phone): typing there is on the on-screen keyboard. */
+function touchTyping(app: App): boolean {
+  return !app.wide && typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+}
+
+/** What the agent runs in the background (2.12), above the message box: each task's kind, words and time so far. */
+function BackgroundStrip(props: { app: App; conv: Conversation | undefined }) {
+  const tasks = backgroundTasks(props.conv);
+  useTick(1000, tasks.length > 0);
+  if (tasks.length === 0) return null;
+  const now = props.app.store.serverNow();
+  return (
+    <div class="bgtasks" role="status" aria-label="Running in the background">
+      <div class="bghead"><span class="mark running" /><span class="meta">In the background</span></div>
+      {tasks.map((t) => (
+        <div key={t.id} class="bgtask">
+          <span class="chip">{taskKind(t.kind)}</span>
+          <span class="desc" title={t.description}>{t.description}</span>
+          <span class="meta">{ranFor(now - t.started_at)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Where a draft conversation starts: its topic's `start_dir` (or the server's default) unless it names its own. */
+function StartsIn(props: { app: App; draftId: string }) {
+  const { app, draftId } = props;
+  const inherited = app.store.topics.get(draftId.slice(6))?.resolved.start_dir?.value;
+  return (
+    <label class="startsin">
+      <span class="meta">Starts in</span>
+      <input key={draftId} defaultValue={app.startDirs.get(draftId) ?? ""} aria-label="Starts in" spellcheck={false}
+        placeholder={typeof inherited === "string" ? inherited : "default"}
+        onInput={(e) => app.startDirs.set(draftId, (e.target as HTMLInputElement).value)} />
+    </label>
+  );
+}
+
+/**
+ * Alan's message that the reply at the top of [scroller] answers, when it is above the top edge or cut off by it;
+ * null when there is none or it already starts in view.
+ */
+export function askedAbove(scroller: HTMLElement): HTMLElement | null {
+  const top = scroller.getBoundingClientRect().top;
+  const rows = Array.from(scroller.querySelectorAll<HTMLElement>(".thread > .row"));
+  // The row at the top: the last one starting above the top edge, or just under it (the jump leaves a small gap).
+  let at = -1;
+  for (let i = 0; i < rows.length && rows[i].getBoundingClientRect().top <= top + 16; i++) at = i;
+  for (let i = at; i >= 0; i--) {
+    if (rows[i].classList.contains("user")) return rows[i].getBoundingClientRect().top < top - 1 ? rows[i] : null;
+  }
+  return null;
+}
+
+export function ConversationPane() {
+  const app = useApp();
+  const id = app.convId;
+  const scroller = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const lastId = useRef<string | null>(null);
+
+  const thread = useRef<HTMLDivElement>(null);
+  // A long reply's start, with Alan's message above it, is a tap away (mostly for the phone's small screen).
+  const [toStart, setToStart] = useState(false);
+  const checkStart = () => { const el = scroller.current; setToStart(!!el && askedAbove(el) !== null); };
+  // Like a chat app: at the end, the view stays glued to it as messages, steps and the reply grow; scrolled up
+  // (more than 40 px from the end), it stays put until Alan scrolls back down or sends a message.
+  const follow = () => !app.seek && !app.convHeld;
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    if (lastId.current !== id || app.wantBottom) {
+      lastId.current = id;
+      app.wantBottom = false;
+      stick.current = true;
+    }
+    if (stick.current && follow()) el.scrollTop = el.scrollHeight;
+    checkStart();
+  });
+  // Growth that comes without a redraw (an image loading, a step unfolding) keeps the end in view too.
+  useEffect(() => {
+    const el = scroller.current, inner = thread.current;
+    if (!el || !inner || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => { if (stick.current && follow()) el.scrollTop = el.scrollHeight; checkStart(); });
+    ro.observe(inner);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [id]);
+  useEffect(() => {
+    app.sawConversation();
+  });
+  useEffect(() => {
+    const saw = () => app.sawConversation();
+    window.addEventListener("focus", saw);
+    document.addEventListener("visibilitychange", saw);
+    return () => {
+      window.removeEventListener("focus", saw);
+      document.removeEventListener("visibilitychange", saw);
+    };
+  }, [app]);
+
+  if (!id) {
+    return (
+      <section class="pane conv empty" data-pane="conv" aria-label="Conversation">
+        <div class="placeholder">
+          <p>No conversation open.</p>
+          <p class="meta">Enter opens the row under the cursor · Space shows every key</p>
+        </div>
+      </section>
+    );
+  }
+  const conv = app.conversation(id);
+  const rows = app.convRows();
+  const n = numbering(app, "conv");
+  const topicId = app.convTopicId();
+  const path = conv?.topic_path.length ? conv.topic_path : app.pathOf(topicId);
+  const pending = id.startsWith("new:") ? app.store.outbox.find((o) => o.client_id === id.slice(4)) : undefined;
+  const routing = pending?.kind === "route";
+  const title = conv ? conv.title : id.startsWith("draft:") ? "New conversation" : pending?.text.slice(0, 60) ?? "New conversation";
+
+  return (
+    <section class={"pane conv" + (app.pane === "conv" ? " focused" : "")} data-pane="conv" aria-label="Conversation"
+      onDragOver={(e) => { if (canDrop(app, id, e)) e.preventDefault(); }}
+      onDrop={(e) => {
+        if (!canDrop(app, id, e) || !e.dataTransfer?.files.length) return;
+        e.preventDefault();
+        app.attaching.add(id, e.dataTransfer.files);
+        app.wantBox = true;
+      }}>
+      <header class="panehead convhead">
+        {!app.wide && <IconButton label="Back" onClick={() => app.goBack()}><Back /></IconButton>}
+        <div class="convtitle">
+          <div class="pathline">{routing && !path.length
+            ? <span class="meta">{app.store.conn === "online" ? "Ask · finding where it belongs…" : "Ask · routed when there is a connection"}</span>
+            : <PathText path={path} onOpen={(t) => app.goToTopic(t)} />}</div>
+          <div class="titleline">
+            <h2>{title}</h2>
+            {conv?.closed && <span class="chip">closed</span>}
+            {conv && conv.trashed_at !== null && <span class="chip">trash</span>}
+          </div>
+        </div>
+        <span class="grow" />
+        {conv && <ModelInfo conv={conv} />}
+        {conv && app.canCall({ conversationId: conv.id }) && (
+          <IconButton label="Call (Space v v)" onClick={() => app.act("call", null, { convId: conv.id })}><Phone size={16} /></IconButton>
+        )}
+        {conv && <IconButton label="Conversation menu" onClick={(e) => conversationMenu(app, e, conv.id)}><More size={16} /></IconButton>}
+      </header>
+      {conv && <RoutedLine app={app} convId={conv.id} />}
+      {conv && <PinnedLinks app={app} conv={conv} />}
+      <div class="scroller messages" data-scroller ref={scroller} role="listbox" aria-label="Messages"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+          if (stick.current) app.convHeld = false; // back at the end: follow it again
+          checkStart();
+        }}
+        onWheel={() => app.stopGlide()} onTouchStart={() => app.stopGlide()}>
+        <div class="thread" ref={thread}>
+          {rows.length === 0 && !(conv && conv.run !== "idle") && !pending && <div class="empty">{id.startsWith("draft:") ? "Write the first message." : conv ? "No messages here yet." : "Loading…"}</div>}
+          {rows.map((row) => <MessageRow key={row.key} app={app} row={row} n={n} />)}
+          {conv && <LiveTurn app={app} convId={conv.id} />}
+        </div>
+        {toStart && (
+          <div class="tostart">
+            <button class="iconbtn" title="To the start of the reply" aria-label="To the start of the reply" data-testid="to-start"
+              onClick={() => {
+                const el = scroller.current, at = el && askedAbove(el);
+                if (!el || !at) return;
+                stick.current = false;
+                app.convHeld = true;
+                el.scrollTo({ top: el.scrollTop + at.getBoundingClientRect().top - el.getBoundingClientRect().top - 8, behavior: "smooth" });
+              }}><ChevronUp size={16} /></button>
+          </div>
+        )}
+      </div>
+      <FilterLine app={app} pane="conv" />
+      <div class="thread boxwrap">
+        {id.startsWith("draft:") && <StartsIn app={app} draftId={id} />}
+        <BackgroundStrip app={app} conv={conv} />
+        <SecretDock app={app} convId={id} />
+        <MessageBox app={app} convId={id} />
+      </div>
+    </section>
+  );
+}

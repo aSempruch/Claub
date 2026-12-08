@@ -1,0 +1,10 @@
+{
+  "kind": "fcm",
+  "token": "fcm-token-abc",
+  "name": "Pixel 9",
+  "capabilities": [
+    "calls",
+    "bubbles",
+    "silent_push"
+  ]
+}

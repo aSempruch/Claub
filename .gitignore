@@ -1,0 +1,39 @@
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.envrc
+.home/
+.superpowers/
+test_scripts/
+.playwright-mcp/
+# This repo is public. .claude/ is ignored by default and project-documentation
+# skills are allowlisted one by one — local settings and personal deployment
+# notes stay untracked, and new skills stay private until explicitly added here.
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/add-claub-agent/
+!.claude/skills/build-mcp-server/
+!.claude/skills/claub-logs/
+!.claude/skills/claub-mcp-servers/
+!.claude/skills/claub-playwright/
+!.claude/skills/claub-schedules/
+
+CLAUDE.local.md
+.mcp.json
+
+token.json
+client_secret.json
+# Keep newly written docs private by default; these reviewed guides are public.
+/docs/*
+!/docs/README.md
+!/docs/voice.md
+
+# Host-specific compose additions (absolute paths, per-agent data mounts).
+docker-compose.override.yml
+
+# Raw container logs — these embed full agent system prompts and whatever the
+# agents were working on at the time. Never commit them.
+incident-logs/
+

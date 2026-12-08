@@ -1,0 +1,20 @@
+[project]
+name = "claub-conformance-v2"
+version = "0.1.0"
+description = "Conformance suite for Claub's app protocol v2, run against the fake or the server"
+requires-python = ">=3.12"
+dependencies = [
+    "pytest>=8.0",
+    "pytest-timeout>=2.3",
+    "httpx>=0.27",
+    "websockets>=13",
+    "jsonschema>=4.20",
+    "aiohttp>=3.9,<4",  # runs protocol/v2/fake for --target fake
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["cases"]
+timeout = 60

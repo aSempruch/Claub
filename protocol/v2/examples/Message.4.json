@@ -1,0 +1,19 @@
+{
+  "id": "m_40320",
+  "order": 40320,
+  "conversation_id": "c_01JD0000ROTH",
+  "turn_id": "u_8813",
+  "role": "notice",
+  "kind": "failure",
+  "text": "Agent stalled: no output for 10 minutes",
+  "activity": null,
+  "attachments": [],
+  "reminder_id": null,
+  "client_id": null,
+  "steered": false,
+  "source": null,
+  "at": 1794078030.0,
+  "seq": 5150,
+  "summary": null,
+  "secret": null
+}

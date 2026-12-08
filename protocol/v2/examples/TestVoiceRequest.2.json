@@ -1,0 +1,5 @@
+{
+  "recognition": "error",
+  "max_speech_s": 2,
+  "lost_grace_s": 0.5
+}

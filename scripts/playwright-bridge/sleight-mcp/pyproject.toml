@@ -1,0 +1,15 @@
+[project]
+name = "sleight-mcp-env"
+version = "0"
+description = "The browser server the Playwright bridge spawns: sleight's sleight-mcp at a pinned tag"
+requires-python = ">=3.11"
+dependencies = [
+    "sleight[mcp]",
+    "patchright==1.62.3",  # tested build; bump + `patchright install chromium` together
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+sleight = { git = "https://github.com/aSempruch/sleight", tag = "v0.4.0" }

@@ -1,0 +1,6 @@
+{
+  "topic_id": "t_01JC00INVEST",
+  "kind": "cron",
+  "cron": "30 9 * * 1-5",
+  "prompt": "Market open check"
+}

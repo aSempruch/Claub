@@ -1,0 +1,16 @@
+{
+  "id": "r_51c0e3",
+  "topic_id": "t_01JD00RESRCH",
+  "conversation_id": "c_01JD0000FUND",
+  "text": "Rebalance before the end of the quarter?",
+  "reminder": false,
+  "step": "bubble",
+  "top_step": "nag",
+  "state": "snoozed",
+  "snoozed_until": 1794079800.0,
+  "next_escalation_at": null,
+  "created_at": 1794078000.0,
+  "updated_at": 1794078000.0,
+  "outcomes": [],
+  "seq": 5099
+}

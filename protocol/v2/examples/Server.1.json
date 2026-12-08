@@ -1,0 +1,21 @@
+{
+  "protocol": {
+    "major": 2,
+    "minor": 0
+  },
+  "instance": "home",
+  "capabilities": [
+    "calls",
+    "ask",
+    "webpush"
+  ],
+  "push": {
+    "fcm": "ok",
+    "webpush": "none"
+  },
+  "limits": {
+    "upload_bytes": 20971520,
+    "message_files": 8,
+    "message_bytes": 33554432
+  }
+}

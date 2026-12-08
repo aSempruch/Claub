@@ -1,0 +1,14 @@
+--- a/deploy.sh
++++ b/deploy.sh
+@@ -157,6 +157,11 @@
+   fi
+   git -C "$SRC" fetch -q origin main
+   git -C "$SRC" merge -q --ff-only origin/main || fail "$SRC main has diverged from origin/main"
++  # personal/ is the optional submodule (the private claub-personal repo) whose mcps/ the image copies
++  # into /app/mcps/. Check it out at the commit main pins; the GitHub credential must reach that repo.
++  git -C "$SRC" submodule sync -q --recursive
++  git -C "$SRC" submodule update -q --init --recursive \
++    || fail "$SRC: git submodule update failed (does the GitHub token have access to claub-personal?)"
+   sha=$(git -C "$SRC" rev-parse --short HEAD)
+   step "build $IMAGE from main at $sha"
+   docker build -q -t "$IMAGE" -t "claub:$sha" "$SRC" >/dev/null || fail "docker build $IMAGE"

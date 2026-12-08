@@ -1,0 +1,8 @@
+{
+  "connect_delay_s": 0,
+  "fail_calls": false,
+  "recognition": "ok",
+  "max_speech_s": 90,
+  "transcript": "hello there",
+  "lost_grace_s": 20
+}
