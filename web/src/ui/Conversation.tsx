@@ -179,7 +179,7 @@ function MessageRow(props: { app: App; row: ConvRow; n: Numbering }) {
   );
 }
 
-/** While a turn runs: the live line, "working · 42s", the latest activity, then the reply as it is written, until the stored reply replaces it. */
+/** While a turn runs: the latest activity, the reply as it is written (until the stored reply replaces it), then, anchored at the bottom, the live line and "working · 42s". */
 function LiveTurn(props: { app: App; convId: string }) {
   const { app } = props;
   useTick(1000);
@@ -195,8 +195,6 @@ function LiveTurn(props: { app: App; convId: string }) {
   const since = conv.run_started_at;
   return (
     <div class="liveturn" data-live>
-      <div class="shimmer" />
-      <span class="chip live">{conv.run === "queued" ? "queued" : writing ? "writing" : `working${since !== null ? " · " + elapsed(app.store.serverNow() - since) : ""}`}</span>
       {(steps.length > 0 || steers.length > 0) && (
         <div class="livesteps">
           {hidden > 0 && <button class="earlier" onClick={(e) => { e.stopPropagation(); setAll(true); }}>{hidden} earlier step{hidden === 1 ? "" : "s"}</button>}
@@ -204,6 +202,8 @@ function LiveTurn(props: { app: App; convId: string }) {
         </div>
       )}
       {writing && <div class="agent provisional" aria-live="polite"><LiveMarkdown text={turn!.text} /><span class="caretblink" /></div>}
+      <div class="shimmer" />
+      <span class="chip live">{conv.run === "queued" ? "queued" : writing ? "writing" : `working${since !== null ? " · " + elapsed(app.store.serverNow() - since) : ""}`}</span>
     </div>
   );
 }

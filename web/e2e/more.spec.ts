@@ -93,6 +93,8 @@ test("a running turn shows its activity and can be stopped; a reply is drawn as 
   // narration reads as plain text, no bullet; only the latest is in full text colour
   await expect(live.locator(".step-narration")).toHaveText(["Searching first.", "Checking your notes."]);
   await expect(live.locator(".step-narration.latest")).toHaveText("Checking your notes.");
+  // the running indicator sits at the bottom, under the steps
+  await expect(live.locator(":scope > *").last()).toHaveClass(/chip live/);
   await expect(page.locator(".convhead .chip.live")).toHaveCount(0); // the running turn shows at the end of the thread, not in the title
   await expect(page.locator('[data-pane="home"] .row[data-key^="rec:"] .meta', { hasText: "working" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
