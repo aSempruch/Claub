@@ -651,12 +651,24 @@ button.seg:hover { text-decoration: underline; }
 .pane.home { container: home / inline-size; }
 .pane.home .panehead > * { flex: none; }
 .pane.home .panehead > .grow { flex: 1 1 0; }
-.pane.home .panehead > h1 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pane.home .panehead h1.systemtitle .link { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane.home .titlecol > h1 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A machine's title too long for its room wraps onto a second line; only past two does it end in an ellipsis
+   (2026-12-09: "sMedia Fa…" on a phone). On a narrow Home the title sits above the usage meter, which goes to one
+   row, so the title has the width the meter took. */
+.pane.home .panehead > .titlecol { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.pane.home .panehead h1.systemtitle { white-space: normal; }
+.pane.home .panehead h1.systemtitle .link { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  max-width: 100%; overflow: hidden; white-space: normal; overflow-wrap: break-word; text-align: left; line-height: 1.25; }
 @container home (max-width: 420px) {
   :is(.shell.system, .shell.narrow) .pane.home .askbtn .asklabel { display: none; }
   :is(.shell.system, .shell.narrow) .pane.home .askbtn { width: 32px; padding: 0; justify-content: center; border-radius: 50%; }
   .shell.narrow .pane.home .askbtn { width: 44px; height: 44px; }
+  .shell.system .pane.home .titlecol { flex-direction: column; align-items: flex-start; gap: 3px; }
+  .shell.system .pane.home .titlecol > h1 { max-width: 100%; }
+  .shell.system .pane.home .panehead h1.systemtitle { font-size: 22px; }
+  .shell.system .pane.home .panehead h1.systemtitle .link { line-height: 28px; }
+  .shell.system .pane.home .titlecol .usage { flex-direction: row; gap: 10px; margin-left: 0; }
+  .shell.system .pane.home .titlecol .usagelabel { min-width: 0; }
 }
 
 /* The subscription's usage beside the title (2.10): the two windows stacked, so the header keeps its buttons. */

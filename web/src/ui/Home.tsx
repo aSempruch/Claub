@@ -311,10 +311,14 @@ export function Home() {
   return (
     <section class={"pane home" + (app.pane === "home" ? " focused" : "")} data-pane="home" aria-label="Home">
       <header class="panehead">
-        {system ? (
-          <h1 class="systemtitle"><button class="link" title={`Open ${system.title}`} onClick={() => app.showTopic(system.id, { focus: true })}>{system.title}</button></h1>
-        ) : <h1>Claub</h1>}
-        <UsageMeter app={app} />
+        {/* The title and the usage meter share a column: side by side, or on a narrow Home the title (up to
+            two lines) above the meter (styles.css, "titlecol"). */}
+        <div class="titlecol">
+          {system ? (
+            <h1 class="systemtitle"><button class="link" title={`Open ${system.title}`} onClick={() => app.showTopic(system.id, { focus: true })}>{system.title}</button></h1>
+          ) : <h1>Claub</h1>}
+          <UsageMeter app={app} />
+        </div>
         <span class="grow" />
         {/* The label hides when Home is too narrow for it (styles.css, "home" container); aria-label keeps the name. */}
         {system ? <button class="pill askbtn" aria-label="New" title={`New conversation in ${system.title} (Space a)`} onClick={() => app.act("ask")}><Compose size={14} /> <span class="asklabel">New</span></button>
