@@ -128,7 +128,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   `WS /app/v2/dictate` like the Android app (`dictate/DictationSession` there): 20 ms frames of 16 kHz
   s16le from the call's worklet up, Claub's whole transcript so far down (`partial`), `{"type":"end"}`
   at Stop and send and the whole of it back (`final`). While it listens the box is a bar: Cancel, a
-  pulsing dot, "Listening" (or "Connecting · your words are kept"), a waveform of the mic, the words heard
+  pulsing dot, "Listening" (or "Connecting · your words are kept"), a waveform of the mic (thin bars of one size; a wider bar reaches further back), the words heard
   so far, and Stop and send. From that tap the box is back and the words wait in the thread, dimmed,
   "Transcribing…", until Claub has them all; then they go through the outbox as a typed message would
   (Ask's dialog closes and the pane follows the routed message if it is still where it was). The

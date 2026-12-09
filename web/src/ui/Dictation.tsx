@@ -8,16 +8,20 @@ import { Mic, Send } from "./icons.tsx";
 
 /** The words shown are the newest this many characters. */
 const MAX_SHOWN = 400;
-const BARS = 40;
+/** Each bar is this wide with this gap, in CSS pixels, whatever the width: a wider bar shows more of the past. */
+const BAR_W = 3, BAR_GAP = 3;
+/** Levels kept, enough for the widest bar (about 15 s at one level per 50 ms). */
+const HISTORY = 300;
 
 /**
- * The mic's level over the last couple of seconds, newest at the right. It reads the level on each
+ * The mic's level over the last few seconds, newest at the right. It reads the level on each
  * animation frame (about every 50 ms) and draws on a canvas itself, so nothing else redraws.
+ * The bars keep one size on any screen; how many fit sets how far back the waveform reaches.
  */
 function Waveform(props: { app: App }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const levels: number[] = new Array(BARS).fill(0);
+    const levels: number[] = new Array(HISTORY).fill(0);
     let raf = 0, last = 0;
     const draw = (t: number) => {
       raf = requestAnimationFrame(draw);
@@ -35,11 +39,18 @@ function Waveform(props: { app: App }) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       ctx.fillStyle = getComputedStyle(c).color;
-      const step = w / BARS, bw = Math.max(1.5, step * 0.55);
-      levels.forEach((v, i) => {
-        const bh = Math.max(2, v * h);
-        ctx.fillRect(i * step + (step - bw) / 2, (h - bh) / 2, bw, bh);
-      });
+      const pitch = BAR_W + BAR_GAP;
+      const n = Math.min(HISTORY, Math.max(1, Math.floor((w + BAR_GAP) / pitch)));
+      const x0 = w - (n * pitch - BAR_GAP);
+      for (let i = 0; i < n; i++) {
+        const v = levels[HISTORY - n + i];
+        const bh = Math.max(BAR_W, v * h);
+        const x = x0 + i * pitch, y = (h - bh) / 2;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(x, y, BAR_W, bh, BAR_W / 2);
+        else ctx.rect(x, y, BAR_W, bh);
+        ctx.fill();
+      }
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
