@@ -125,6 +125,13 @@ def test_patch_a_conversations_title_and_model(client: Client) -> None:
     assert c["model_override"] is None
 
 
+def test_a_new_conversation_starts_on_the_model_it_was_given(client: Client) -> None:
+    """2.21: ``model_override`` on ``POST /conversations``, before its first turn."""
+    topic = open_topic(client.sync())["id"]
+    assert client.start("hello", topic, model_override="opus")["conversation"]["model_override"] == "opus"
+    assert client.start("hello", topic)["conversation"]["model_override"] is None
+
+
 @pytest.mark.needs("conversations.patch")
 def test_a_conversations_voice_model_is_set_and_cleared_apart_from_its_model(client: Client) -> None:
     """2.4: the model its calls run on."""

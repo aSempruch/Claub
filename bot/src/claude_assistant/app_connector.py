@@ -550,13 +550,14 @@ class AppConnector:
     def _new_conversation(
         self, agent: str, kind: str, title_source: str, *, conversation_id: str | None = None,
         topic_id: str | None = None, title: str | None = None, start_dir: str | None = None,
+        model_override: str | None = None,
     ) -> str:
         """A new app conversation under a provisional title; returns its id.
 
         It is *conversation_id* when given (a conversation the core started),
         else a new core conversation, in *topic_id* (default the agent's
         topic). Its real title follows in the background, unless *title* is
-        given (``POST /conversations``), starting in *start_dir* when given.
+        given (``POST /conversations``), starting in *start_dir* and on *model_override* when given.
         """
         store = self.store
         shown = title or provisional_title(title_source)
@@ -566,6 +567,8 @@ class AppConnector:
                     topic_id or store.topics.id_of(agent), kind, link=(self.name, None),
                     title=shown, title_provisional=title is None, start_dir=start_dir,
                 ).id
+                if model_override is not None:
+                    store.conversations.set_model_override(conversation_id, model_override)
             else:
                 store.conversations.link(conversation_id, self.name, conversation_id)
                 store.conversations.set_title(conversation_id, shown, provisional=True)

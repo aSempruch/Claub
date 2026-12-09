@@ -421,17 +421,30 @@ function BackgroundStrip(props: { app: App; conv: Conversation | undefined }) {
   );
 }
 
-/** Where a draft conversation starts: its topic's `start_dir` (or the server's default) unless it names its own. */
-function StartsIn(props: { app: App; draftId: string }) {
+/**
+ * Where a draft conversation starts and the model it runs on: its topic's `start_dir` and `model` (or the
+ * server's defaults) unless it names its own.
+ */
+function DraftOwn(props: { app: App; draftId: string }) {
   const { app, draftId } = props;
-  const inherited = app.store.topics.get(draftId.slice(6))?.resolved.start_dir?.value;
+  const resolved = app.store.topics.get(draftId.slice(6))?.resolved;
+  const startDir = resolved?.start_dir?.value;
+  const model = resolved?.model?.value;
   return (
-    <label class="startsin">
-      <span class="meta">Starts in</span>
-      <input key={draftId} defaultValue={app.startDirs.get(draftId) ?? ""} aria-label="Starts in" spellcheck={false}
-        placeholder={typeof inherited === "string" ? inherited : "default"}
-        onInput={(e) => app.startDirs.set(draftId, (e.target as HTMLInputElement).value)} />
-    </label>
+    <>
+      <label class="startsin">
+        <span class="meta">Starts in</span>
+        <input key={draftId} defaultValue={app.startDirs.get(draftId) ?? ""} aria-label="Starts in" spellcheck={false}
+          placeholder={typeof startDir === "string" ? startDir : "default"}
+          onInput={(e) => app.startDirs.set(draftId, (e.target as HTMLInputElement).value)} />
+      </label>
+      <label class="startsin">
+        <span class="meta">Model</span>
+        <input value={app.draftModels.get(draftId) ?? ""} aria-label="Model" spellcheck={false}
+          placeholder={typeof model === "string" ? model : "default"}
+          onInput={(e) => app.draftModels.set(draftId, (e.target as HTMLInputElement).value)} />
+      </label>
+    </>
   );
 }
 
@@ -576,7 +589,7 @@ export function ConversationPane() {
       {conv && <Aurora app={app} convId={conv.id} />}
       <FilterLine app={app} pane="conv" />
       <div class="thread boxwrap">
-        {id.startsWith("draft:") && <StartsIn app={app} draftId={id} />}
+        {id.startsWith("draft:") && <DraftOwn app={app} draftId={id} />}
         <BackgroundStrip app={app} conv={conv} />
         <SecretDock app={app} convId={id} />
         <MessageBox app={app} convId={id} />

@@ -180,6 +180,21 @@ def test_a_new_conversation_keeps_its_start_dir(h, tmp_path) -> None:
     assert h.store.conversations.get(_start(h, "and here")["conversation"]["id"]).start_dir is None
 
 
+def test_a_new_conversation_can_start_on_its_own_model(h) -> None:
+    """``model_override`` on ``POST /conversations`` (2.21): set before its first turn, so that turn runs on it."""
+    first = _start(h, "on opus", model_override="opus")
+    assert first["conversation"]["model_override"] == "opus"
+    assert h.store.conversations.get(first["conversation"]["id"]).model_override == "opus"
+    assert _start(h, "on the topic's")["conversation"]["model_override"] is None
+
+
+def test_a_bad_model_override_is_refused_before_anything_is_made(h) -> None:
+    for bad in ("", "   ", 5, None):
+        r = h.post("/conversations", {"topic_id": h.topic(), "client_id": _cid(), "text": "x", "model_override": bad})
+        assert r.status_code == 400 and r.json()["error"] == "bad_request", bad
+    assert h.get("/conversations", params={"scope": "all"}).json()["conversations"] == []
+
+
 def test_a_relative_or_missing_start_dir_is_refused(h, tmp_path) -> None:
     for bad in ("repo", str(tmp_path / "nowhere"), str(tmp_path / ".." / "x"), 5):
         r = h.post("/conversations", {"topic_id": h.topic(), "client_id": _cid(), "text": "x", "start_dir": bad})

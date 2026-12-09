@@ -1208,6 +1208,7 @@ class AppV2:
             return self._created_again(prior, topic_id, text, ids)
         topic = self._topic_or_404(topic_id)
         start_dir = self._start_dir(body, topic.id)  # a new conversation's: a replay answers with what was made
+        model = self._model_override(body)
         if topic.parent_id is None:
             raise Refusal(400, "bad_request", "The root takes no conversations; send without a topic to POST /route.")
         if topic.state != "open":
@@ -1219,7 +1220,7 @@ class AppV2:
         kind = "quick" if mode == "quick" else "chat"
         made = self.connector._new_conversation(
             agent, kind, text or " ".join(att.name for att, _ in uploads), topic_id=topic.id,
-            title=title.strip() if title and title.strip() else None, start_dir=start_dir)
+            title=title.strip() if title and title.strip() else None, start_dir=start_dir, model_override=model)
         self._begin_send(client_id)
         try:
             accepted = await self.connector._accept(
@@ -1240,6 +1241,16 @@ class AppV2:
         return JSONResponse({"conversation": self.conversation_json(message.conversation_id),
                              "message": self.wire.message_json(message), "disposition": message.disposition},
                             status_code=201)
+
+    def _model_override(self, body: dict) -> str | None:
+        """A new conversation's own model (2.21), checked as the ``model`` setting is; None: its topic's."""
+        model = self._want(body, "model_override", str, optional=True)
+        if model is not None:
+            try:
+                check_setting("model", model)
+            except BadSetting as exc:
+                raise Refusal(400, "bad_request", str(exc)) from None
+        return model
 
     def _start_dir(self, body: dict, topic_id: str) -> str | None:
         """A new conversation's own ``start_dir``: absolute, and a directory on this server now (on its machine, not
