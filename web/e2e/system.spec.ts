@@ -128,3 +128,24 @@ test("a long machine title is shown whole: above the meter on a phone, on two li
     expect(await shape(), `Faculty Staging Server at ${width}px`).toEqual({ clipped: cut, lines: 2 });
   }
 });
+
+// 2026-12-09: the Agents tab lays its header out as a machine's does, so switching tabs does not move it.
+test("on a narrow Home every tab stacks its title over the meter, with the header the same height", async ({ page }) => {
+  await seedSmall();
+  await control.machine("smedia-faculty", "sMedia Faculty");
+  for (const [width, height] of [[1500, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await open(page, "/");
+    const heads: Record<string, number> = {};
+    for (const tab of ["Agents", "sMedia Faculty"]) {
+      await page.getByRole("tab", { name: tab }).click();
+      await page.evaluate(() => document.fonts.ready);
+      const col = page.locator(".pane.home .panehead .titlecol");
+      const [title, meter] = await Promise.all([col.locator("h1").boundingBox(), col.locator(".usage").boundingBox()]);
+      expect(meter!.y, `${tab} at ${width}px: meter under the title`).toBeGreaterThanOrEqual(title!.y + title!.height - 0.5);
+      expect(Math.abs(title!.x - meter!.x), `${tab} at ${width}px: one left edge`).toBeLessThan(1);
+      heads[tab] = (await page.locator(".pane.home .panehead").boundingBox())!.height;
+    }
+    expect(heads["Agents"], `header heights at ${width}px`).toBeCloseTo(heads["sMedia Faculty"], 0);
+  }
+});
