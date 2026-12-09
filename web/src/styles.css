@@ -336,17 +336,18 @@ button.seg:hover { text-decoration: underline; }
 .aurora.idle { visibility: hidden; transition: opacity 0.9s ease, visibility 0s linear 0.9s; } /* not painted at all once faded */
 .aurora.working, .aurora.writing { opacity: 1; }
 .aurora.queued { opacity: 0.55; }
-.aurora i { position: absolute; bottom: -75px; width: 46%; height: 150px; border-radius: 50%; filter: blur(34px); opacity: 0.55; }
-.aurora i:nth-child(1) { left: -8%; background: #7c83ff; animation: aur-a 9s ease-in-out infinite alternate; }
-.aurora i:nth-child(2) { left: 22%; background: #b57cff; animation: aur-b 11s ease-in-out infinite alternate; }
-.aurora i:nth-child(3) { left: 50%; background: #ff7cc8; animation: aur-c 8s ease-in-out infinite alternate; }
-.aurora i:nth-child(4) { left: 68%; background: #7cc8ff; animation: aur-d 12.5s ease-in-out infinite alternate; }
+/* Sources far below the pane: only the edge of their light reaches up, never a bright core (Alan, 2026-12-09). */
+.aurora i { position: absolute; bottom: -300px; width: 80%; height: 380px; border-radius: 50%; filter: blur(44px); opacity: 0.55; }
+.aurora i:nth-child(1) { left: -30%; background: #7c83ff; animation: aur-a 9s ease-in-out infinite alternate; }
+.aurora i:nth-child(2) { left: 0%; background: #b57cff; animation: aur-b 11s ease-in-out infinite alternate; }
+.aurora i:nth-child(3) { left: 28%; background: #ff7cc8; animation: aur-c 8s ease-in-out infinite alternate; }
+.aurora i:nth-child(4) { left: 50%; background: #7cc8ff; animation: aur-d 12.5s ease-in-out infinite alternate; }
 .aurora.queued i { background: #8a8a94; animation-duration: 18s; }
 .aurora.idle i { animation-play-state: paused; }
-@keyframes aur-a { 0% { translate: 0 0; scale: 1 0.8; } 50% { translate: 30% -10px; scale: 1.2 1.1; } 100% { translate: 55% 6px; scale: 0.9 0.9; } }
-@keyframes aur-b { 0% { translate: 0 10px; scale: 1.1 1; } 50% { translate: -35% -8px; scale: 0.85 1.25; } 100% { translate: 40% 0; scale: 1.2 0.85; } }
-@keyframes aur-c { 0% { translate: 0 0; scale: 0.9 1.1; } 50% { translate: 28% -12px; scale: 1.25 0.9; } 100% { translate: -45% 4px; scale: 1 1.15; } }
-@keyframes aur-d { 0% { translate: 0 -6px; scale: 1 1; } 50% { translate: -50% 8px; scale: 1.2 1.2; } 100% { translate: -15% -10px; scale: 0.85 0.95; } }
+@keyframes aur-a { 0% { translate: 0 0; scale: 1 0.8; } 50% { translate: 18% -10px; scale: 1.2 1.1; } 100% { translate: 30% 6px; scale: 0.9 0.9; } }
+@keyframes aur-b { 0% { translate: 0 10px; scale: 1.1 1; } 50% { translate: -20% -8px; scale: 0.85 1.25; } 100% { translate: 22% 0; scale: 1.2 0.85; } }
+@keyframes aur-c { 0% { translate: 0 0; scale: 0.9 1.1; } 50% { translate: 16% -12px; scale: 1.25 0.9; } 100% { translate: -25% 4px; scale: 1 1.15; } }
+@keyframes aur-d { 0% { translate: 0 -6px; scale: 1 1; } 50% { translate: -28% 8px; scale: 1.2 1.2; } 100% { translate: -8% -10px; scale: 0.85 0.95; } }
 .pane.conv > .scroller, .pane.conv > .boxwrap, .pane.conv > .filterline { position: relative; z-index: 1; }
 .provisional { opacity: 0.85; width: 100%; }
 
