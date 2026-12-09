@@ -185,7 +185,7 @@ function MessageRow(props: { app: App; row: ConvRow; n: Numbering }) {
   );
 }
 
-/** While a turn runs: the latest activity, the reply as it is written (until the stored reply replaces it), then, anchored at the bottom, the orb: a glowing swirl while it works, grey and breathing while queued; no words ("working · 42s" is its label and tooltip; Alan, 2026-12-09). */
+/** While a turn runs: the latest activity and the reply as it is written (until the stored reply replaces it). That it runs shows as the pane's Aurora. */
 function LiveTurn(props: { app: App; convId: string }) {
   const { app } = props;
   useTick(1000);
@@ -198,9 +198,6 @@ function LiveTurn(props: { app: App; convId: string }) {
   const steers = inlineSteers(app.store.messages.get(props.convId) ?? [], conv, turn);
   const hidden = all ? 0 : Math.max(0, steps.length - LIVE_STEPS);
   const writing = !!turn?.text;
-  const since = conv.run_started_at;
-  const state = conv.run === "queued" ? "queued" : writing ? "writing" : "working";
-  const label = state === "working" && since !== null ? `working · ${elapsed(app.store.serverNow() - since)}` : state;
   return (
     <div class="liveturn" data-live>
       {(steps.length > 0 || steers.length > 0) && (
@@ -210,7 +207,24 @@ function LiveTurn(props: { app: App; convId: string }) {
         </div>
       )}
       {writing && <div class="agent provisional" aria-live="polite"><LiveMarkdown text={turn!.text} /><span class="caretblink" /></div>}
-      <span class={`orb ${state}`} role="status" aria-label={label} title={label} data-run={state}><i /></span>
+    </div>
+  );
+}
+
+/** A running turn as light from the bottom of the pane: blurred colours drifting under the message box (Alan, 2026-12-09:
+ *  no words, no blob). Grey and slow while queued; fades out when the turn ends. "working · 42s" is its status label. */
+function Aurora(props: { app: App; convId: string }) {
+  const { app } = props;
+  const conv = app.conversation(props.convId);
+  const turn = app.store.liveTurn(props.convId);
+  const run = conv?.run ?? "idle";
+  useTick(1000, run === "running");
+  const state = run === "idle" ? "idle" : run === "queued" ? "queued" : turn?.text ? "writing" : "working";
+  const since = conv?.run_started_at ?? null;
+  const label = state === "working" && since !== null ? `working · ${elapsed(app.store.serverNow() - since)}` : state;
+  return (
+    <div class={`aurora ${state}`} data-run={state} aria-hidden={state === "idle"} {...(state !== "idle" ? { role: "status", "aria-label": label } : {})}>
+      <i /><i /><i /><i />
     </div>
   );
 }
@@ -559,6 +573,7 @@ export function ConversationPane() {
           </div>
         )}
       </div>
+      {conv && <Aurora app={app} convId={conv.id} />}
       <FilterLine app={app} pane="conv" />
       <div class="thread boxwrap">
         {id.startsWith("draft:") && <StartsIn app={app} draftId={id} />}

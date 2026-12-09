@@ -88,20 +88,24 @@ test("a running turn shows its activity and can be stopped; a reply is drawn as 
   await page.keyboard.type("find me a dentist");
   await keys(page, "Enter", "Escape");
   const live = page.locator("[data-live]");
-  await expect(live.locator(".orb")).toHaveAttribute("aria-label", /^working/);
+  const aurora = page.locator('[data-pane="conv"] .aurora');
+  await expect(aurora).toHaveAttribute("aria-label", /^working/);
   await expect(live.locator(".liveitem")).toHaveText(["WebSearchdentists near me", "Readnotes/health.md"]);
   // narration reads as plain text, no bullet; only the latest is in full text colour
   await expect(live.locator(".step-narration")).toHaveText(["Searching first.", "Checking your notes."]);
   await expect(live.locator(".step-narration.latest")).toHaveText("Checking your notes.");
-  // the running indicator is the orb, with no words, at the bottom under the steps
-  await expect(live.locator(":scope > *").last()).toHaveClass(/orb working/);
+  // the running indicator is the aurora under the message box, no words in the thread or the title
+  await expect(aurora).toHaveClass(/aurora working/);
+  await expect(aurora).toHaveCSS("opacity", "1");
   await expect(live.locator(".chip")).toHaveCount(0);
-  await expect(page.locator(".convhead .orb")).toHaveCount(0); // the running turn shows at the end of the thread, not in the title
+  await expect(page.locator(".convhead .chip")).toHaveCount(0);
   await expect(page.locator('[data-pane="home"] .row[data-key^="rec:"] .meta', { hasText: "working" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
 
   await keys(page, "Control+c");
   await expect(live).toHaveCount(0);
+  await expect(aurora).toHaveClass(/aurora idle/);
+  await expect(aurora).not.toHaveAttribute("role", "status");
   await expect(page.locator('[data-pane="home"] .row[data-key^="rec:"] .meta', { hasText: "working" })).toHaveCount(0);
   await expect(row(page, "conv", "never said")).toHaveCount(0);
 
@@ -201,7 +205,9 @@ test("messages keep their size: the time is always shown, the cursor and the mou
     const sizes = () => messages.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
     await expect(messages.locator(".when")).toHaveCount(2);
     for (const w of await messages.locator(".when").all()) await expect(w).toBeVisible();
-    const before = await sizes();
+    // Settled first: the reload's layout can still be landing.
+    let before = await sizes();
+    await expect.poll(async () => { const now = await sizes(); const same = JSON.stringify(now) === JSON.stringify(before); before = now; return same; }).toBe(true);
     await messages.first().hover();
     expect(await sizes()).toEqual(before);
     await messages.last().hover();
@@ -392,9 +398,12 @@ test("a turn Claub started after a restart opens with a wake divider", async ({ 
   await expect(divider.locator("svg")).toHaveCount(1);
   // On a phone the label wraps inside the pane instead of running off it.
   await page.setViewportSize({ width: 360, height: 780 });
-  const label = await divider.locator(".label").boundingBox();
-  const row = await page.locator('[data-pane="conv"] .row.kind-wake').boundingBox();
-  expect(label!.x + label!.width).toBeLessThanOrEqual(row!.x + row!.width + 0.5);
+  // Polled: the narrow layout lands a frame or more after the resize.
+  await expect.poll(async () => {
+    const label = (await divider.locator(".label").boundingBox())!;
+    const row = (await page.locator('[data-pane="conv"] .row.kind-wake').boundingBox())!;
+    return label.x + label.width <= row.x + row.width + 0.5;
+  }).toBe(true);
 });
 
 test("the agent's messages over a minute apart are divided, ones close together are not", async ({ page }) => {
