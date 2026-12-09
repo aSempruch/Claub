@@ -88,14 +88,15 @@ test("a running turn shows its activity and can be stopped; a reply is drawn as 
   await page.keyboard.type("find me a dentist");
   await keys(page, "Enter", "Escape");
   const live = page.locator("[data-live]");
-  await expect(live.locator(".chip")).toContainText("working");
+  await expect(live.locator(".orb")).toHaveAttribute("aria-label", /^working/);
   await expect(live.locator(".liveitem")).toHaveText(["WebSearchdentists near me", "Readnotes/health.md"]);
   // narration reads as plain text, no bullet; only the latest is in full text colour
   await expect(live.locator(".step-narration")).toHaveText(["Searching first.", "Checking your notes."]);
   await expect(live.locator(".step-narration.latest")).toHaveText("Checking your notes.");
-  // the running indicator sits at the bottom, under the steps
-  await expect(live.locator(":scope > *").last()).toHaveClass(/chip live/);
-  await expect(page.locator(".convhead .chip.live")).toHaveCount(0); // the running turn shows at the end of the thread, not in the title
+  // the running indicator is the orb, with no words, at the bottom under the steps
+  await expect(live.locator(":scope > *").last()).toHaveClass(/orb working/);
+  await expect(live.locator(".chip")).toHaveCount(0);
+  await expect(page.locator(".convhead .orb")).toHaveCount(0); // the running turn shows at the end of the thread, not in the title
   await expect(page.locator('[data-pane="home"] .row[data-key^="rec:"] .meta', { hasText: "working" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
 
