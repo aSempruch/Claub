@@ -1231,6 +1231,8 @@ data class CreateConversationRequest(
     val title: String? = null,
     /** The absolute directory on the server its process starts in, in place of the topic's `start_dir`; 400 `bad_request` when it is not an existing directory. Added in 2.3. */
     @SerialName("start_dir") val startDir: String? = null,
+    /** The model it runs on from its first turn, ahead of its topic's `model`, as `PATCH /conversations/{id}` sets it later; 400 `bad_request` when it is empty. Added in 2.21. */
+    @SerialName("model_override") val modelOverride: String? = null,
 )
 
 @Serializable

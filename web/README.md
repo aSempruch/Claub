@@ -370,6 +370,10 @@ Where it differs from section 8:
 - **A wake is a divider** (protocol 2.19, Alan 2026-12-09): a `wake` notice, which Claub posts before a turn it
   started itself after a restart (a continuation, or background tasks the restart ended), is a quiet solid rule
   with its label ("Woke after Claub restarted · continuation set 1:04 AM") in a grey pill that wraps on a phone.
+- **A new conversation picks its model before its first message** (protocol 2.21, Alan 2026-12-09): a draft
+  shows a Model field under "Starts in" (placeholder: the topic's model), and the Model command (`<leader>co`)
+  on a draft sets it; it goes as `model_override` on `POST /conversations`, so the first turn already runs on
+  it (`DraftOwn` in `src/ui/Conversation.tsx`; test `e2e/ops.spec.ts`).
 - **Messages from different times are divided** (Alan, 2026-12-01): an agent-side message after the
   agent's own message from another turn, or more than a minute after it, gets a hairline and room
   above (`startsRun` in `src/model/runs.ts`, the row's `run` class), as the Android app does

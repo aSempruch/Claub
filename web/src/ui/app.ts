@@ -152,6 +152,8 @@ export class App {
   wantBottom = false;
   /** The directory a draft conversation (`draft:<topic id>`) starts in, when it names its own. */
   startDirs = new Map<string, string>();
+  /** The model a draft conversation (`draft:<topic id>`) starts on, when it names its own (protocol 2.21). */
+  draftModels = new Map<string, string>();
   /** On a narrow window: the pane the conversation was opened from, where Back returns. */
   convBack: Pane = "home";
 
@@ -1061,6 +1063,16 @@ export class App {
       }
       case "conversation-model": {
         const conv = this.targetConv(ctx);
+        const draft = !conv && !ctx?.convId && this.pane === "conv" && this.convId?.startsWith("draft:") ? this.convId : null;
+        if (draft) {
+          // Not sent yet: the model goes with its first message.
+          const inherited = this.tree.topic(draft.slice(6))?.resolved.model?.value;
+          return this.prompt("Model for this conversation", this.draftModels.get(draft) ?? "", "Set", (model) => {
+            const own = model.trim() === "-" ? "" : model.trim();
+            if (own) this.draftModels.set(draft, own); else this.draftModels.delete(draft);
+            this.redraw();
+          }, { placeholder: `The topic's: ${typeof inherited === "string" ? inherited : "the default"}. A dash clears it.` });
+        }
         if (!conv) return;
         const inherited = this.tree.topic(conv.topic_id)?.resolved.model?.value;
         return this.prompt("Model for this conversation", conv.model_override ?? "", "Set", (model) => this.run(async () => {
@@ -1606,7 +1618,16 @@ export class App {
   // ------------------------------------------------------------ sending and reading
 
   startConversation(topicId: string, text: string, startDir?: string): void {
-    this.showPending(this.sync.startConversation(topicId, text, startDir));
+    this.showPending(this.sync.startConversation(topicId, text, { startDir }));
+  }
+
+  /** What a draft (`draft:<topic id>`) names of its own, taken from it as its first message goes. */
+  private takeDraftOwn(draftId: string): { startDir?: string; model?: string } {
+    const startDir = this.startDirs.get(draftId)?.trim() || undefined;
+    const model = this.draftModels.get(draftId)?.trim() || undefined;
+    this.startDirs.delete(draftId);
+    this.draftModels.delete(draftId);
+    return { startDir, model };
   }
 
   /** Starts dictating into the message box `box` (a conversation id, `draft:<topic>`, or `ask`). From the tap itself. */
@@ -1646,9 +1667,7 @@ export class App {
         this.scroll = { pane: "conv", block: "end" };
       }
     } else if (target.kind === "new") {
-      const startDir = this.startDirs.get(box)?.trim();
-      this.startDirs.delete(box);
-      const clientId = this.sync.startConversation(target.topicId, text, startDir || undefined, files);
+      const clientId = this.sync.startConversation(target.topicId, text, this.takeDraftOwn(box), files);
       if (this.convId === box) this.showPending(clientId);
     } else {
       const clientId = this.sync.route(text);
@@ -1684,10 +1703,9 @@ export class App {
     this.wantBottom = true;
     if (id.startsWith("draft:")) {
       const topicId = id.slice(6);
-      const startDir = this.startDirs.get(id)?.trim();
+      const own = this.takeDraftOwn(id);
       this.store.setDraft(id, "");
-      this.startDirs.delete(id);
-      this.showPending(this.sync.startConversation(topicId, text.trim(), startDir || undefined, files));
+      this.showPending(this.sync.startConversation(topicId, text.trim(), own, files));
     } else {
       this.sync.send(id, text.trim(), files);
       this.store.setDraft(id, "");

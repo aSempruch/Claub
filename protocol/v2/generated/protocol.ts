@@ -962,6 +962,8 @@ export interface CreateConversationRequest {
   title?: string;
   /** The absolute directory on the server its process starts in, in place of the topic's `start_dir`; 400 `bad_request` when it is not an existing directory. Added in 2.3. */
   start_dir?: string;
+  /** The model it runs on from its first turn, ahead of its topic's `model`, as `PATCH /conversations/{id}` sets it later; 400 `bad_request` when it is empty. Added in 2.21. */
+  model_override?: string;
 }
 
 export interface CreateConversationResponse {
@@ -1710,7 +1712,7 @@ const DEFS: Record<string, D> = {
   DeleteTopicRequest: {"k":"o","p":{"confirm":{"t":"s"}},"r":["confirm"]},
   TopicLogResponse: {"k":"o","p":{"entries":{"t":"l","i":{"t":"r","r":"LogEntry"}}},"r":["entries"]},
   ConversationsResponse: {"k":"o","p":{"conversations":{"t":"l","i":{"t":"r","r":"Conversation"}},"next":{"t":"s","n":1}},"r":["conversations","next"]},
-  CreateConversationRequest: {"k":"o","p":{"topic_id":{"t":"s"},"client_id":{"t":"s"},"text":{"t":"s"},"attachments":{"t":"l","i":{"t":"s"}},"mode":{"t":"r","r":"SendMode"},"title":{"t":"s"},"start_dir":{"t":"s"}},"r":["topic_id","client_id","text"]},
+  CreateConversationRequest: {"k":"o","p":{"topic_id":{"t":"s"},"client_id":{"t":"s"},"text":{"t":"s"},"attachments":{"t":"l","i":{"t":"s"}},"mode":{"t":"r","r":"SendMode"},"title":{"t":"s"},"start_dir":{"t":"s"},"model_override":{"t":"s"}},"r":["topic_id","client_id","text"]},
   CreateConversationResponse: {"k":"o","p":{"conversation":{"t":"r","r":"Conversation"},"message":{"t":"r","r":"Message"},"disposition":{"t":"r","r":"Disposition"}},"r":["conversation","message","disposition"]},
   RouteRequest: {"k":"o","p":{"client_id":{"t":"s"},"text":{"t":"s"},"attachments":{"t":"l","i":{"t":"s"}},"mode":{"t":"r","r":"SendMode"}},"r":["client_id","text"]},
   Routed: {"k":"o","p":{"topic_id":{"t":"s"},"conversation_id":{"t":"s"},"continued":{"t":"b"},"reason":{"t":"s"}},"r":["topic_id","conversation_id","continued","reason"]},

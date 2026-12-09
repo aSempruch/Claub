@@ -303,7 +303,7 @@ describe("sync", () => {
     expect(r.store.outbox).toHaveLength(0);
   });
 
-  it("startConversation sends start_dir only when given", async () => {
+  it("startConversation sends start_dir and model_override only when given", async () => {
     let made = 0;
     const r = rig((url, init) => {
       if (init.method !== "POST") return { body: syncResponse() };
@@ -312,13 +312,13 @@ describe("sync", () => {
       return { status: 201, body: { conversation: conversation(`c${made}`, "main"), message: message(`m${made}`, `c${made}`, made, { role: "user", client_id: body.client_id }), disposition: "started" } };
     });
     r.store.bootstrap(syncResponse());
-    r.sync.startConversation("main", "here", "/srv/repo");
+    r.sync.startConversation("main", "here", { startDir: "/srv/repo", model: "opus" });
     await settle();
     r.sync.startConversation("main", "anywhere");
     await settle();
     const bodies = r.calls.filter((c) => c.method === "POST").map((c) => c.body);
-    expect(bodies[0].start_dir).toBe("/srv/repo");
-    expect("start_dir" in bodies[1]).toBe(false);
+    expect([bodies[0].start_dir, bodies[0].model_override]).toEqual(["/srv/repo", "opus"]);
+    expect("start_dir" in bodies[1] || "model_override" in bodies[1]).toBe(false);
   });
 
   it("routes a message without a topic once: a lost answer is retried with the same client id and says where it went", async () => {

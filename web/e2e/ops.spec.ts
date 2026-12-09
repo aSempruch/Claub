@@ -191,6 +191,34 @@ test("topic operations with the mouse: the row menu, the settings panel's own bu
   await expect.poll(async () => (await topicByTitle("Allotment")).state).toBe("open");
 });
 
+test("a draft conversation starts on the model it names, typed or by the Model command (2.21)", async ({ page }) => {
+  await seedSmall();
+  await open(page);
+  const start = async (text: string, pick: () => Promise<void>) => {
+    await row(page, "home", "Research").getByRole("button", { name: "New conversation in Research" }).click();
+    await expect(page.getByRole("textbox", { name: "Model", exact: true })).toHaveValue("");
+    await pick();
+    const request = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/app/v2/conversations"));
+    await page.locator("#message-box").fill(text);
+    await page.locator("#message-box").press("Enter");
+    const sent = await request;
+    const made = (await (await sent.response())!.json()).conversation;
+    await expect(page.locator(".convhead h2")).not.toHaveText("New conversation");
+    await expect(page.locator('[data-pane="home"] [data-key^="rec:"]', { hasText: text })).toBeVisible();
+    expect((await conversation(made.id)).model_override).toBe(sent.postDataJSON().model_override ?? null);
+    return sent.postDataJSON();
+  };
+  const field = page.getByRole("textbox", { name: "Model", exact: true });
+  expect((await start("Plan it first", () => field.fill("opus"))).model_override).toBe("opus");
+  expect((await start("Then do it", async () => {
+    await page.locator("#message-box").press("Escape");
+    await leader(page, "c", "o");
+    await answer(page, "sonnet");
+    await expect(field).toHaveValue("sonnet");
+  })).model_override).toBe("sonnet");
+  expect("model_override" in (await start("And the rest", async () => {}))).toBe(false);
+});
+
 test("conversation operations by keyboard: rename, model, start over, trash and restore, move, make a topic", async ({ page }) => {
   const s = await seedSmall();
   await open(page, `/#/c/${s.plan.id}`);

@@ -1580,10 +1580,13 @@ async def create_conversation(request: web.Request) -> web.Response:
     mode = want(body, "mode", str, optional=True) or "chat"
     title = want(body, "title", str, optional=True)
     start_dir = want(body, "start_dir", str, optional=True)
+    model = want(body, "model_override", str, optional=True)
     if mode not in ("chat", "quick"):
         raise Refusal(400, "bad_request", "mode is chat or quick")
     if start_dir is not None and not absolute_dir(start_dir):
         raise Refusal(400, "bad_request", "start_dir must be an absolute directory")
+    if model is not None and not model.strip():
+        raise Refusal(400, "bad_request", "model_override must be a model name")
     if (prior := by_client_id(s, client_id)) is not None:
         conv = s.conversations.get(prior["conversation_id"])
         first = conv and s.conv_messages(conv["id"])[0]["id"] == prior["id"]
@@ -1600,6 +1603,7 @@ async def create_conversation(request: web.Request) -> web.Response:
     conv = s.new_conversation(topic["id"], title or text, "quick" if mode == "quick" else "chat",
                               provisional=title is None)
     conv["_start_dir"] = start_dir  # kept, never on the wire (as the server keeps it)
+    conv["model_override"] = model
     msg = user_send(s, conv, text, metas, client_id, source_of(request))
     return ok({"conversation": s.conversation_json(conv), "message": dict_message(msg),
                "disposition": msg["_answer"]["disposition"]}, 201)
