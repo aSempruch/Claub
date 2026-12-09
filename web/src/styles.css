@@ -248,6 +248,12 @@ button.seg:hover { text-decoration: underline; }
 /* A compaction: a dashed accent rule across the conversation, the agent sees only a summary above it. */
 .compaction { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px; margin: 10px 0; color: var(--accent); }
 .compaction .rule { flex: 1 1 0; border-top: 1px dashed var(--accent); opacity: 0.55; }
+/* A turn Claub started after a restart (2.19): quieter than a compaction, and its label may wrap on a phone. */
+.wake { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px; margin: 10px 0; color: var(--text-2); }
+.wake .rule { flex: 1 1 16px; border-top: 1px solid var(--hairline); }
+.wake .label { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; font: 500 12px/18px var(--mono);
+  padding: 2px 10px; border-radius: 999px; background: var(--hairline); text-align: center; }
+.wake .label svg { flex: none; }
 .compaction .label { display: inline-flex; align-items: center; gap: 6px; font: 500 12px/18px var(--mono); white-space: nowrap; padding: 2px 10px; border-radius: 999px; background: var(--accent-tint); }
 .row.msg.kind-compaction .when { align-self: center; padding-top: 0; }
 /* A secret request (2.18): while it waits, a card with a masked field docked above the message box (the list

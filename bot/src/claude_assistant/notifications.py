@@ -50,7 +50,7 @@ log = logging.getLogger(__name__)
 
 NEEDS_YOU, UNREAD = "needs_you", "unread"
 # Notices that are never a notification: a turn's tool activity, Claub's own remark, a call's marker.
-_QUIET_NOTICES = ("activity", "note", "call", "compaction")
+_QUIET_NOTICES = ("activity", "note", "call", "compaction", "wake")
 
 Payload = tuple[dict[str, str], int]  # (data, ttl_s)
 

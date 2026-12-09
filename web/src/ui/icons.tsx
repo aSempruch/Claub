@@ -22,6 +22,10 @@ export const Sliders = (p: { size?: number }) => (
 export const Pin = (p: { size?: number }) => <Svg size={p.size ?? 12}><path d="M12 17v5M9 3h6l-1 6 3 4H7l3-4z" /></Svg>;
 export const Lock = (p: { size?: number }) => <Svg size={p.size ?? 12}><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></Svg>;
 export const Clock = (p: { size?: number }) => <Svg size={p.size ?? 12}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></Svg>;
+/** Woken after a restart (Lucide rotate-cw). */
+export const Restart = (p: { size?: number }) => (
+  <Svg size={p.size ?? 13}><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></Svg>
+);
 /** Context compacted (Lucide fold-vertical's arrows). */
 export const Fold = (p: { size?: number }) => (
   <Svg size={p.size ?? 14}><path d="M12 22v-6M12 8V2" /><path d="m15 19-3-3-3 3" /><path d="m15 5-3 3-3-3" /></Svg>

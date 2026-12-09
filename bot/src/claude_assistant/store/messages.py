@@ -30,7 +30,7 @@ from claude_assistant.store.db import Database
 ROLES = ("user", "agent", "notice")
 # A notice's kind (``messages.notice``): a failed turn, Claub's own remark, a turn's activity, a call,
 # a compaction of the conversation's context, a secret its agent asks the user for (``secret_requests``).
-NOTICES = ("failure", "note", "activity", "call", "compaction", "secret")
+NOTICES = ("failure", "note", "activity", "call", "compaction", "secret", "wake")
 # What a client's send did (``messages.disposition``).
 DISPOSITIONS = ("started", "queued", "steered")
 # Turn states, in the order a turn goes through them.

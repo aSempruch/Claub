@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 18
+    "minor": 19
   },
   "$defs": {
     "Step": {
@@ -131,7 +131,7 @@
       "x-unknown": "notice"
     },
     "MessageKind": {
-      "description": "`text` for user and agent messages; a notice is `activity`, `failure`, `note`, `call`, `compaction` (Claub compacted the conversation's context, since 2.16) or `secret` (its agent asks the user for a password or token, since 2.18; the message's `secret` says which).",
+      "description": "`text` for user and agent messages; a notice is `activity`, `failure`, `note`, `call`, `compaction` (Claub compacted the conversation's context, since 2.16) `secret` (its agent asks the user for a password or token, since 2.18; the message's `secret` says which) or `wake` (Claub started a turn of its own after a restart: a continuation the agent set before a deploy, or a restart that ended its background tasks; the text says why, since 2.19).",
       "type": "string",
       "enum": [
         "text",
@@ -140,7 +140,8 @@
         "note",
         "call",
         "compaction",
-        "secret"
+        "secret",
+        "wake"
       ],
       "x-unknown": "note"
     },

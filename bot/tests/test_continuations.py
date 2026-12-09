@@ -14,7 +14,10 @@ from claude_assistant.claub_core import ClaubCore
 from claude_assistant.claude_process import AuthenticationError
 from claude_assistant.config import AssistantConfig
 from claude_assistant.connector import Notice
-from claude_assistant.continuations import ContinuationLane, continuation_prompt, restart_wake_prompt
+from claude_assistant.connector import Notice
+from claude_assistant.continuations import (
+    ContinuationLane, continuation_prompt, continuation_wake, restart_wake, restart_wake_prompt,
+)
 from claude_assistant.health import Health
 from claude_assistant.mcp_server import create_mcp_server
 from claude_assistant.scheduler import Scheduler
@@ -65,6 +68,18 @@ def test_the_prompt_at_the_deadline_says_no_restart_happened() -> None:
         "Check that the deploy worked.")
 
 
+# 2026-12-09, Alan: the app showed nothing when a deploy woke a conversation. The divider says why.
+def test_the_wake_divider_says_what_woke_the_conversation_and_when_it_was_set() -> None:
+    c = Continuation(id=1, conversation_id="c_1", message="verify", created_at=T0, due_at=T0 + 14400,
+                     state="done", fired_at=T0 + 300, fired_by="restart")
+    assert continuation_wake(c) == "Woke after Claub restarted · continuation set 2:00 PM"
+    late = Continuation(id=1, conversation_id="c_1", message="verify", created_at=T0, due_at=T0 + 1800,
+                        state="done", fired_at=T0 + 1800, fired_by="deadline")
+    assert continuation_wake(late) == "Woke after 30 min without a restart · continuation set 2:00 PM"
+    assert restart_wake([{"id": "b1"}]) == "Woke after Claub restarted · 1 background task stopped"
+    assert restart_wake([{"id": "b1"}, {"id": "b2"}]) == "Woke after Claub restarted · 2 background tasks stopped"
+
+
 # --- The lane ---
 
 
@@ -72,7 +87,8 @@ def _lane(store: Store, clock: Clock, started_at: float, health: Health | None =
     seen: list[tuple[str, str, str]] = []
 
     async def run(c: Continuation, prompt: str) -> None:
-        # Marked done before its turn runs.
+        # Marked done before its turn runs; the row it gets says what fired it.
+        assert c.fired_by in ("restart", "deadline")
         seen.append((c.conversation_id, store.continuations.get(c.id).state, prompt))
 
     lane = ContinuationLane(store, run, started_at=started_at, health=health or Health(), clock=clock)
@@ -285,6 +301,9 @@ async def test_the_turn_runs_in_its_own_conversation_and_posts_there(core) -> No
     assert (kwargs["conv"], kwargs["priority"], kwargs["kind"]) == (conv, "scheduled", "schedule")
     fake.post.assert_awaited_once_with("main", conv, "Deploy verified.", message_id=None)
     fake.post_new_conversation.assert_not_awaited()
+    # The divider comes first, so the user sees why the agent is back.
+    fake.note.assert_awaited_once_with(
+        "main", conv, Notice("wake", "Woke after Claub restarted · continuation set 2:00 PM", passing=True))
 
 
 @pytest.mark.asyncio
@@ -347,7 +366,8 @@ async def test_a_failed_turn_is_noted_in_the_conversation(core) -> None:
     core.runtime.run_turn = AsyncMock(side_effect=RuntimeError("agent crashed"))
     with pytest.raises(RuntimeError):
         await core.handle_continuation(_pending(core, conv), "go")
-    fake.note.assert_awaited_once_with("main", conv, Notice("failure", "Continuation failed: agent crashed"))
+    fake.note.assert_awaited_with("main", conv, Notice("failure", "Continuation failed: agent crashed"))
+    assert [c.args[2].kind for c in fake.note.await_args_list] == ["wake", "failure"]
 
 
 @pytest.mark.asyncio
@@ -357,7 +377,7 @@ async def test_an_authentication_failure_is_noted_in_the_conversation(core) -> N
     core.runtime.run_turn = AsyncMock(side_effect=AuthenticationError("logged out"))
     with pytest.raises(AuthenticationError):
         await core.handle_continuation(_pending(core, conv), "go")
-    fake.note.assert_awaited_once_with("main", conv, Notice("failure", core.runtime.authentication_message()))
+    fake.note.assert_awaited_with("main", conv, Notice("failure", core.runtime.authentication_message()))
 
 
 @pytest.mark.asyncio
@@ -425,6 +445,9 @@ async def test_start_wakes_the_conversations_whose_background_tasks_the_restart_
         assert set(by_conv) == {cut, continued}  # the continuation is its wake; nothing runs in *other*
         assert by_conv[cut].startswith("[Claub restarted at ") and "watch the GPU run" in by_conv[cut]
         assert by_conv[continued].startswith("[Continuation you set at ")
+        wakes = {c.args[1]: c.args[2] for c in fake.note.await_args_list if c.args[2].kind == "wake"}
+        assert wakes[cut] == Notice("wake", "Woke after Claub restarted · 1 background task stopped", passing=True)
+        assert wakes[continued].text.startswith("Woke after Claub restarted · continuation set ")
         assert store.conversations.get(cut).background == ()
         assert other not in by_conv
     finally:

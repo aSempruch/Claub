@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -47,6 +48,26 @@ def continuation_prompt(c: Continuation, fired_by: str, *, started_at: float) ->
     else:
         why = f"no restart happened within {round((c.due_at - c.created_at) / 60)} minutes"
     return f"[Continuation you set at {_stamp(c.created_at)}; {why}]\n{c.message}"
+
+
+def _clock_time(ts: float) -> str:
+    return datetime.fromtimestamp(ts).strftime("%I:%M %p").lstrip("0")
+
+
+def continuation_wake(c: Continuation) -> str:
+    """The divider the user sees above a continuation's turn (a ``wake`` notice, protocol 2.19): why the agent
+    is back without being asked, and when it asked for it."""
+    if c.fired_by == "deadline":
+        why = f"Woke after {round((c.due_at - c.created_at) / 60)} min without a restart"
+    else:
+        why = "Woke after Claub restarted"
+    return f"{why} · continuation set {_clock_time(c.created_at)}"
+
+
+def restart_wake(tasks: tuple[dict, ...] | list[dict]) -> str:
+    """The divider above a turn a restart started because it ended the conversation's background tasks."""
+    n = len(tasks)
+    return f"Woke after Claub restarted · {n} background task{'' if n == 1 else 's'} stopped"
 
 
 def restart_wake_prompt(tasks: tuple[dict, ...] | list[dict], *, started_at: float) -> str:
@@ -89,6 +110,7 @@ class ContinuationLane:
         if not self._store.continuations.claim(c.id, by, at=now):
             return None
         log.info("Continuation %d of conversation %s firing (%s)", c.id, c.conversation_id, by)
+        c = dataclasses.replace(c, state="done", fired_at=now, fired_by=by)
         task = asyncio.create_task(self._turn(c, continuation_prompt(c, by, started_at=self._started_at)))
         self._firings.add(task)
         task.add_done_callback(self._firings.discard)

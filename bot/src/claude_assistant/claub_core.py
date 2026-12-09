@@ -36,7 +36,7 @@ from claude_assistant.backup import BackupBusy, dated_directories, run_backup
 from claude_assistant.claude_process import AuthenticationError
 from claude_assistant.config import AssistantConfig, HeartbeatConfig, resolve_voice_name, validate_model
 from claude_assistant.connector import Connector, Notice, Request, TurnOutcome, VoiceCall
-from claude_assistant.continuations import ContinuationLane, restart_wake_prompt
+from claude_assistant.continuations import ContinuationLane, continuation_wake, restart_wake, restart_wake_prompt
 from claude_assistant.cron_compat import zone as cron_zone
 from claude_assistant.usage_limit import LIMIT_RETRY_S, RESUME_PROMPT
 from claude_assistant.embedded_mcp import combine_mcp_apps, create_voice_server, secret_endpoint
@@ -1794,7 +1794,8 @@ class ClaubCore:
         for conv, tasks in cut_off:
             log.info("Waking %s: the restart ended its %d background task(s)", conv, len(tasks))
             wakes.append(self.turn_in_conversation(conv, restart_wake_prompt(tasks, started_at=self._started_at),
-                                                   what="Restart wake", title_source="Background tasks stopped"))
+                                                   what="Restart wake", title_source="Background tasks stopped",
+                                                   wake=restart_wake(tasks)))
         for result in await asyncio.gather(*wakes, return_exceptions=True):
             if isinstance(result, Exception):
                 log.error("A restart wake failed: %s: %s", type(result).__name__, result)
@@ -1843,10 +1844,11 @@ class ClaubCore:
     async def handle_continuation(self, c: Continuation, prompt: str) -> str:
         """Run a continuation's turn in its own conversation and post the reply there (``turn_in_conversation``)."""
         return await self.turn_in_conversation(c.conversation_id, prompt, what=f"Continuation {c.id}",
-                                               title_source=c.message)
+                                               title_source=c.message, wake=continuation_wake(c))
 
     async def turn_in_conversation(
         self, conv_id: str, prompt: str, *, what: str, title_source: str, firing_id: int | None = None,
+        wake: str | None = None,
     ) -> str:
         """Run a turn Claub started (a continuation, a resume after the limit) in *conv_id*, its own session, and post
         the reply there, unless [NO_POST].
@@ -1855,7 +1857,9 @@ class ClaubCore:
         /clear), or, running nothing, ``gone`` (no such conversation),
         ``unreachable`` (its agent is not running here) or ``closed`` (it or
         its topic is closed). A conversation no connector shows gets a place
-        through ``outreach``, as a schedule's does. A failed turn is noted
+        through ``outreach``, as a schedule's does. *wake*, when given, is
+        posted first as a passing ``wake`` notice (a divider in the apps), so
+        the user sees why the agent is back without being asked. A failed turn is noted
         in the conversation and raised. *what* names it in the log and the
         failure note.
         """
@@ -1876,6 +1880,11 @@ class ClaubCore:
             connector: Connector | None = self.owner(conv.id)
         except KeyError:
             connector = None
+        if wake is not None and connector is not None:
+            try:
+                await connector.note(agent, conv.id, Notice("wake", wake, passing=True))
+            except Exception:
+                log.warning("%s: could not post its wake notice in %s", what, conv.id, exc_info=True)
         replies: list[int] = []
         try:
             result = (await self.runtime.run_turn(

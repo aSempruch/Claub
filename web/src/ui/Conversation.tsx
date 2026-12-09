@@ -8,7 +8,7 @@ import { modelInfo } from "../model/modelinfo.ts";
 import type { App, ConvRow } from "./app.ts";
 import { useApp, useLiveReply, useTick } from "./hooks.ts";
 import { conversationMenu } from "./Home.tsx";
-import { Back, Chevron, ChevronUp, Fold, More, Paperclip, Phone, Pin, Send } from "./icons.tsx";
+import { Back, Chevron, ChevronUp, Fold, More, Paperclip, Phone, Pin, Restart, Send } from "./icons.tsx";
 import { pastesFiles, sizeText } from "../model/attaching.ts";
 import { DictatingRow, DictationBar, MicButton } from "./Dictation.tsx";
 import { LiveThrottle, renderMarkdown } from "./markdown.ts";
@@ -156,6 +156,12 @@ function MessageRow(props: { app: App; row: ConvRow; n: Numbering }) {
     body = (
       <div class="compaction" title="Claub compacted the context here: from this line on, the agent sees a summary of what came before.">
         <span class="rule" /><span class="label"><Fold size={13} />{m.text}</span><span class="rule" />
+      </div>
+    );
+  } else if (m.kind === "wake") {
+    body = (
+      <div class="wake" title="Claub started this turn itself after a restart: a continuation the agent set before a deploy, or background tasks the restart ended.">
+        <span class="rule" /><span class="label"><Restart size={13} />{m.text}</span><span class="rule" />
       </div>
     );
   } else if (m.kind === "secret") {

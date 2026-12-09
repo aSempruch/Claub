@@ -376,6 +376,24 @@ test("an idle compaction is a divider across the conversation, not a quiet note"
   expect(width).toBeGreaterThan(pane * 0.6);
 });
 
+// 2026-12-09, Alan: a conversation a deploy woke looked like any other; the agent just started talking.
+test("a turn Claub started after a restart opens with a wake divider", async ({ page }) => {
+  const s = await seedSmall();
+  await control.post("/_test/agent_message", { conversation_id: s.plan.id, role: "notice", kind: "wake", text: "Woke after Claub restarted · continuation set 1:04 AM" });
+  await control.post("/_test/agent_message", { conversation_id: s.plan.id, text: "The deploy is live." });
+  await open(page, `/#/c/${s.plan.id}`);
+  const divider = page.locator('[data-pane="conv"] .row.kind-wake .wake');
+  await expect(divider).toBeVisible();
+  await expect(divider.locator(".label")).toHaveText("Woke after Claub restarted · continuation set 1:04 AM");
+  await expect(divider.locator(".rule")).toHaveCount(2);
+  await expect(divider.locator("svg")).toHaveCount(1);
+  // On a phone the label wraps inside the pane instead of running off it.
+  await page.setViewportSize({ width: 360, height: 780 });
+  const label = await divider.locator(".label").boundingBox();
+  const row = await page.locator('[data-pane="conv"] .row.kind-wake').boundingBox();
+  expect(label!.x + label!.width).toBeLessThanOrEqual(row!.x + row!.width + 0.5);
+});
+
 test("the agent's messages over a minute apart are divided, ones close together are not", async ({ page }) => {
   const s = await seedSmall();
   const say = (text: string) => control.post("/_test/agent_message", { conversation_id: s.plan.id, text });
