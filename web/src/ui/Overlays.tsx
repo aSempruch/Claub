@@ -35,8 +35,8 @@ export function WhichKey() {
   );
 }
 
-/** Clickable model pills from `GET /models` (Claude, Gemini, `agy/…`), shared by conversation prompt and topic settings. */
-function ModelChoices(props: { current: string | null; onPick: (value: string) => void; clearLabel?: string; onClear?: () => void }) {
+/** Clickable model pills from `GET /models` (Claude, Gemini, `agy/…`), shared by conversation prompt, draft and topic settings. */
+export function ModelChoices(props: { current: string | null; onPick: (value: string) => void; clearLabel?: string; onClear?: () => void }) {
   const app = useApp();
   const [models, setModels] = useState<ModelOption[] | null>(app.models);
   useEffect(() => {

@@ -1067,11 +1067,16 @@ export class App {
         if (draft) {
           // Not sent yet: the model goes with its first message.
           const inherited = this.tree.topic(draft.slice(6))?.resolved.model?.value;
-          return this.prompt("Model for this conversation", this.draftModels.get(draft) ?? "", "Set", (model) => {
+          const current = this.draftModels.get(draft) ?? "";
+          return this.prompt("Model for this conversation", current, "Set", (model) => {
             const own = model.trim() === "-" ? "" : model.trim();
             if (own) this.draftModels.set(draft, own); else this.draftModels.delete(draft);
             this.redraw();
-          }, { placeholder: `The topic's: ${typeof inherited === "string" ? inherited : "the default"}. A dash clears it.` });
+          }, {
+            placeholder: `The topic's: ${typeof inherited === "string" ? inherited : "the default"}. A dash clears it.`,
+            pickModel: true,
+            clearLabel: current ? "Use topic default" : undefined,
+          });
         }
         if (!conv) return;
         const inherited = this.tree.topic(conv.topic_id)?.resolved.model?.value;

@@ -13,6 +13,7 @@ import { pastesFiles, sizeText } from "../model/attaching.ts";
 import { DictatingRow, DictationBar, MicButton } from "./Dictation.tsx";
 import { LiveThrottle, renderMarkdown } from "./markdown.ts";
 import { SecretDock, SecretLine } from "./Secret.tsx";
+import { ModelChoices } from "./Overlays.tsx";
 import { inlineSteers, turnSteers, withSteers } from "../model/steps.ts";
 import { FilterLine, IconButton, PathText, RowShell, numbering, type Numbering } from "./parts.tsx";
 
@@ -430,6 +431,7 @@ function DraftOwn(props: { app: App; draftId: string }) {
   const resolved = app.store.topics.get(draftId.slice(6))?.resolved;
   const startDir = resolved?.start_dir?.value;
   const model = resolved?.model?.value;
+  const chosenModel = app.draftModels.get(draftId) ?? "";
   return (
     <>
       <label class="startsin">
@@ -440,10 +442,24 @@ function DraftOwn(props: { app: App; draftId: string }) {
       </label>
       <label class="startsin">
         <span class="meta">Model</span>
-        <input value={app.draftModels.get(draftId) ?? ""} aria-label="Model" spellcheck={false}
+        <input value={chosenModel} aria-label="Model" spellcheck={false}
           placeholder={typeof model === "string" ? model : "default"}
-          onInput={(e) => app.draftModels.set(draftId, (e.target as HTMLInputElement).value)} />
+          onInput={(e) => {
+            const v = (e.target as HTMLInputElement).value;
+            if (v) app.draftModels.set(draftId, v); else app.draftModels.delete(draftId);
+            app.redraw();
+          }} />
       </label>
+      <div class="draft-models">
+        <ModelChoices
+          current={chosenModel.trim() || null}
+          onPick={(v) => {
+            if (chosenModel.trim() === v) app.draftModels.delete(draftId);
+            else app.draftModels.set(draftId, v);
+            app.redraw();
+          }}
+        />
+      </div>
     </>
   );
 }

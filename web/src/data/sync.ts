@@ -587,7 +587,7 @@ export class Sync {
     return (await this.api.get(`/topics/${id}/log`, "TopicLogResponse", { limit: 100 })).entries;
   }
 
-  /** Models offered by Claub's configured CLI backends (protocol 2.21); empty on older servers. */
+  /** Models offered by Claub's configured CLI backends (protocol 2.22); empty on older servers. */
   async models(): Promise<ModelOption[]> {
     try {
       return (await this.api.get("/models", "ModelsResponse")).models;

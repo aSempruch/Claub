@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 21}
+PROTOCOL = {"major": 2, "minor": 22}
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
 FEATURES = [

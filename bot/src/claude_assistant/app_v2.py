@@ -1508,7 +1508,7 @@ class AppV2:
         return JSONResponse({"devices": [self._device_json(d) for d in self.store.devices.all()]})
 
     async def _models(self, request: Request) -> Response:
-        """``GET /models``: selectable models across Claub's configured CLI backends (protocol 2.21)."""
+        """``GET /models``: selectable models across Claub's configured CLI backends (protocol 2.22)."""
         from claude_assistant import model_catalog
 
         refresh = request.query_params.get("refresh") in ("1", "true", "yes")
