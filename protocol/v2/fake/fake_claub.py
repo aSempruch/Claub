@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 20}
+PROTOCOL = {"major": 2, "minor": 21}
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
 FEATURES = [
@@ -2978,6 +2978,18 @@ async def on_cleanup(app: web.Application) -> None:
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
+async def list_models(req: web.Request) -> web.Response:
+    return web.json_response({"models": [
+        {"value": "opus", "label": "Opus 5.5 — For complex work and everyday tasks", "backend": "claude"},
+        {"value": "sonnet", "label": "Sonnet 5 — Efficient for routine tasks", "backend": "claude"},
+        {"value": "haiku", "label": "Haiku 4.5 — Fastest for quick answers", "backend": "claude"},
+        {"value": "gemini-4-neon", "label": "Gemini 4 Neon", "backend": "agy"},
+        {"value": "gemini-4-carbon", "label": "Gemini 4 Carbon", "backend": "agy"},
+        {"value": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen", "backend": "agy"},
+        {"value": "agy/claude-opus-5-5", "label": "Claude Opus 5.5 (agy)", "backend": "agy"},
+    ]})
+
+
 def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Application:
     app = web.Application(middlewares=[middleware], client_max_size=LIMITS["upload_bytes"] + 1024 * 1024)
     app[TOKEN] = token
@@ -3016,6 +3028,7 @@ def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Appli
         web.delete(f"{a}/pins/{{kind}}/{{id}}", delete_pin),
         web.get(f"{a}/settings", get_settings), web.patch(f"{a}/settings", patch_settings),
         web.get(f"{a}/status", get_status),
+        web.get(f"{a}/models", list_models),
         web.get(f"{a}/devices", list_devices), web.put(f"{a}/devices/{{id}}", put_device),
         web.delete(f"{a}/devices/{{id}}", delete_device), web.get(f"{a}/push/webpush-key", webpush_key),
         web.get(f"{a}/android/release", android_release), web.put(f"{a}/android/release", publish_android_release),

@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 20
+    "minor": 21
   },
   "$defs": {
     "Step": {
@@ -3780,6 +3780,46 @@
       },
       "required": [
         "devices"
+      ],
+      "additionalProperties": false
+    },
+    "ModelOption": {
+      "description": "One selectable model offered by Claub's configured CLI backends (added in 2.21).",
+      "type": "object",
+      "properties": {
+        "value": {
+          "description": "Model id or alias to send in topic settings (`model`) or conversation `model_override`.",
+          "type": "string"
+        },
+        "label": {
+          "description": "Human-readable name (and short description, if any).",
+          "type": "string"
+        },
+        "backend": {
+          "description": "Which CLI backend runs this model (`claude` or `agy`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "label",
+        "backend"
+      ],
+      "additionalProperties": false
+    },
+    "ModelsResponse": {
+      "description": "`GET /models`: models available across Claub's configured backends (added in 2.21).",
+      "type": "object",
+      "properties": {
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModelOption"
+          }
+        }
+      },
+      "required": [
+        "models"
       ],
       "additionalProperties": false
     },

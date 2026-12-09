@@ -1,9 +1,10 @@
 // What is drawn over the panes: the which-key menu, one-line prompts, the row menu, topic
 // settings and Settings.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Device, Json, LogEntry } from "@protocol";
+import type { Device, Json, LogEntry, ModelOption } from "@protocol";
 import { ApiError, NetworkError } from "../data/api.ts";
 import { stamp } from "../model/fmt.ts";
+import { shortModelLabel } from "../model/modelinfo.ts";
 import { GROUPS, keyDef, showKey } from "../keys/keymap.ts";
 import type { App, Overlay } from "./app.ts";
 import { useApp } from "./hooks.ts";
@@ -34,6 +35,37 @@ export function WhichKey() {
   );
 }
 
+/** Clickable model pills from `GET /models` (Claude, Gemini, `agy/…`), shared by conversation prompt and topic settings. */
+function ModelChoices(props: { current: string | null; onPick: (value: string) => void; clearLabel?: string; onClear?: () => void }) {
+  const app = useApp();
+  const [models, setModels] = useState<ModelOption[] | null>(app.models);
+  useEffect(() => {
+    let alive = true;
+    app.loadModels().then((list) => { if (alive) setModels(list); });
+    return () => { alive = false; };
+  }, []);
+  const list = models ?? [];
+  if (!list.length && !props.clearLabel) return null;
+  return (
+    <span class="choices model-choices">
+      {props.clearLabel && props.onClear && (
+        <button class="pill small" onClick={props.onClear}>{props.clearLabel}</button>
+      )}
+      {list.map((m) => (
+        <button
+          key={m.value}
+          class={"pill small" + (props.current === m.value ? " primary" : "")}
+          title={`${m.label} (${m.value})`}
+          aria-pressed={props.current === m.value}
+          onClick={() => props.onPick(m.value)}
+        >
+          {shortModelLabel(m)}
+        </button>
+      ))}
+    </span>
+  );
+}
+
 function Prompt(props: { overlay: Extract<Overlay, { kind: "prompt" }> }) {
   const app = useApp();
   const o = props.overlay;
@@ -44,12 +76,13 @@ function Prompt(props: { overlay: Extract<Overlay, { kind: "prompt" }> }) {
     input.current?.select();
   }, []);
   const dictating = !!o.dictate && app.dictations.of(o.dictate)?.state.phase === "listening";
-  const submit = () => {
-    if (!text.trim()) return;
+  const submitValue = (val: string) => {
+    if (!val.trim()) return;
     app.overlay = null;
-    o.submit(text.trim());
+    o.submit(val.trim());
     app.redraw();
   };
+  const submit = () => submitValue(text);
   const keys = (e: KeyboardEvent) => {
     if (e.isComposing) return;
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
@@ -59,6 +92,14 @@ function Prompt(props: { overlay: Extract<Overlay, { kind: "prompt" }> }) {
     <div class="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) app.closeOverlay(); }}>
       <div class="dialog prompt-dialog" role="dialog" aria-label={o.title}>
         <div class="pickertitle">{o.title}</div>
+        {o.pickModel && (
+          <ModelChoices
+            current={o.value || null}
+            onPick={(v) => submitValue(v)}
+            clearLabel={o.clearLabel}
+            onClear={o.clearLabel ? () => submitValue("-") : undefined}
+          />
+        )}
         {dictating ? <DictationBar app={app} box={o.dictate!} /> : o.multiline
           ? <textarea ref={input} rows={3} value={text} placeholder={o.placeholder} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} onKeyDown={keys} />
           : <input ref={input} value={text} placeholder={o.placeholder} spellcheck={false} onInput={(e) => setText((e.target as HTMLInputElement).value)} onKeyDown={keys} />}
@@ -225,7 +266,18 @@ function TopicSettings(props: { topicId: string }) {
                     </span>
                   ) : key === "grants" ? (
                     <Connections grantable={t.grantable} tools={t.tools ?? {}} value={value} set={(v) => set("grants", v)} />
-                  ) : key === "model" || key === "effort" || key === "start_dir" || key === "emoji" ? (
+                  ) : key === "model" ? (
+                    <div class="model-field">
+                      <ModelChoices current={typeof value === "string" ? value : null} onPick={(v) => set("model", v)} />
+                      <input key={`model:${show(value)}`} defaultValue={typeof value === "string" ? value : ""} aria-label={NAMES[key]} spellcheck={false}
+                        placeholder="custom model id"
+                        onKeyDown={(e) => {
+                          if (e.key !== "Enter") return;
+                          const v = (e.target as HTMLInputElement).value.trim();
+                          set("model", v ? v : null);
+                        }} />
+                    </div>
+                  ) : key === "effort" || key === "start_dir" || key === "emoji" ? (
                     <input key={`${key}:${show(value)}`} defaultValue={typeof value === "string" ? value : ""} aria-label={NAMES[key]} spellcheck={false}
                       placeholder={key === "start_dir" ? "default" : "none"}
                       onKeyDown={(e) => {

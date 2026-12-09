@@ -101,14 +101,14 @@ def test_policy_blocks_shell_git_machines_deny_and_ungranted_mcp(tmp_path: Path)
 
 
 def test_hook_script_passthrough_without_env_and_enforces_with_env(tmp_path: Path) -> None:
-    # Without CLAUB_AGY_POLICY_FILE: no-op `{}` so interactive agy is untouched
+    # Without CLAUB_AGY_POLICY_FILE: explicit allow so host-config / interactive agy is untouched
     env = {k: v for k, v in os.environ.items() if k != POLICY_ENV_VAR}
     res = subprocess.run(
         [sys.executable, str(HOOK_SCRIPT)],
         input=json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "id"}}}),
         capture_output=True, text=True, env=env, check=True,
     )
-    assert json.loads(res.stdout) == {}
+    assert json.loads(res.stdout) == {"decision": "allow"}
 
     # With CLAUB_AGY_POLICY_FILE: enforces deny/allow cleanly
     ws, policy = _make_policy(tmp_path)

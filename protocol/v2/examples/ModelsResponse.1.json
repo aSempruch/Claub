@@ -1,0 +1,19 @@
+{
+  "models": [
+    {
+      "value": "opus",
+      "label": "Opus 5.5 — For complex work and everyday tasks",
+      "backend": "claude"
+    },
+    {
+      "value": "sonnet",
+      "label": "Sonnet 5 — Efficient for routine tasks",
+      "backend": "claude"
+    },
+    {
+      "value": "gemini-4-neon",
+      "label": "Gemini 4 Neon",
+      "backend": "agy"
+    }
+  ]
+}

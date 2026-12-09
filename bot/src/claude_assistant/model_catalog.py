@@ -16,9 +16,13 @@ import re
 import shutil
 import signal
 import tempfile
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+
+from .backends import backend_of
 
 log = logging.getLogger(__name__)
 
@@ -28,12 +32,60 @@ _LABEL_LIMIT = 100
 _EFFORT_SLUG_SUFFIX = re.compile(r"-(?:low|medium|high|xhigh|max)$", re.IGNORECASE)
 _EFFORT_LABEL_SUFFIX = re.compile(r"\s*\((?:Low|Medium|High|XHigh|Max)\)\s*$", re.IGNORECASE)
 _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_COLUMN_SPLIT = re.compile(r"\t+|\s{2,}")
+
+# Cached catalog for HTTP /models callers (coalesced per refresh, invalidated on agy sign-in).
+_CACHE_TTL_S = 300.0
+_cache: tuple[float, float | None, list[ModelOption]] | None = None
+_cache_lock: asyncio.Lock | None = None
+
+
+def _agy_token_mtime() -> float | None:
+    token = Path.home() / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+    try:
+        return token.stat().st_mtime
+    except OSError:
+        return None
+
+
+def clear_cache() -> None:
+    """Clear the cached ``get_models()`` result (for tests)."""
+    global _cache, _cache_lock
+    _cache = None
+    _cache_lock = None
 
 
 @dataclass(frozen=True)
 class ModelOption:
     value: str  # what /model receives and Claub's backend router accepts
     label: str  # what the autocomplete menu shows
+
+    @property
+    def backend(self) -> str:
+        return backend_of(self.value)
+
+
+async def get_models(*, force: bool = False, timeout: float = 30, ttl: float = _CACHE_TTL_S) -> list[ModelOption]:
+    """Cached ``list_models()`` for API callers; refreshes after *ttl* or when ``agy`` auth changes."""
+    global _cache, _cache_lock
+    now = time.monotonic()
+    token_mtime = _agy_token_mtime()
+    if not force and _cache is not None:
+        cached_at, cached_mtime, cached_models = _cache
+        if (now - cached_at) < ttl and cached_mtime == token_mtime:
+            return list(cached_models)
+    if _cache_lock is None:
+        _cache_lock = asyncio.Lock()
+    async with _cache_lock:
+        now = time.monotonic()
+        token_mtime = _agy_token_mtime()
+        if not force and _cache is not None:
+            cached_at, cached_mtime, cached_models = _cache
+            if (now - cached_at) < ttl and cached_mtime == token_mtime:
+                return list(cached_models)
+        models = await list_models(timeout=timeout)
+        _cache = (time.monotonic(), token_mtime, list(models))
+        return models
 
 
 async def list_models(timeout: float = 30) -> list[ModelOption]:
@@ -96,9 +148,9 @@ def parse_agy_models(output: str) -> list[ModelOption]:
     for raw_line in output.splitlines():
         # Strip carriage-return spinner updates and ANSI escape codes.
         line = _ANSI_ESCAPE.sub("", raw_line.rsplit("\r", 1)[-1]).strip()
-        if not line or line.startswith("Fetching ") or "  " not in line:
+        if not line or line.startswith("Fetching ") or ("\t" not in line and "  " not in line):
             continue
-        slug, display = re.split(r"\s{2,}", line, maxsplit=1)
+        slug, display = _COLUMN_SPLIT.split(line, maxsplit=1)
         slug = slug.strip()
         display = display.strip()
         if not slug or " " in slug:

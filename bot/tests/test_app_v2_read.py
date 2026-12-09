@@ -112,9 +112,29 @@ def test_a_too_old_client_gets_426_with_the_minimum(h) -> None:
 
 def test_sync_names_the_protocol_and_the_capabilities(h) -> None:
     server = h.get("/sync").json()["server"]
-    assert server["protocol"] == {"major": 2, "minor": 20}
+    assert server["protocol"] == {"major": 2, "minor": 21}
     assert server["capabilities"] == ["instructions", "route", "top_level"]
     assert server["push"] == {"fcm": "ok", "webpush": "none"}
+
+
+def test_models_returns_catalog(h, monkeypatch) -> None:
+    from claude_assistant import model_catalog
+
+    async def fake_get_models(*, force: bool = False):
+        return [
+            model_catalog.ModelOption("opus", "Opus 5.5"),
+            model_catalog.ModelOption("gemini-4-neon", "Gemini 4 Neon"),
+        ]
+
+    monkeypatch.setattr(model_catalog, "get_models", fake_get_models)
+    body = h.get("/models").json()
+    v2_valid("ModelsResponse", body)
+    assert body == {
+        "models": [
+            {"value": "opus", "label": "Opus 5.5", "backend": "claude"},
+            {"value": "gemini-4-neon", "label": "Gemini 4 Neon", "backend": "agy"},
+        ],
+    }
 
 
 def test_without_app_access_v2_refuses_every_request(tmp_path, monkeypatch) -> None:

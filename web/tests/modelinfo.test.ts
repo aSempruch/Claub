@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { modelInfo, modelName } from "../src/model/modelinfo.ts";
+import { modelInfo, modelName, shortModelLabel } from "../src/model/modelinfo.ts";
 import { conversation } from "./fixtures.ts";
 
 describe("the model and context in a conversation's top bar", () => {
@@ -27,5 +27,11 @@ describe("the model and context in a conversation's top bar", () => {
       .toEqual({ model: "Opus 5.5", pct: 42, level: "" });
     expect(modelInfo(conversation("c", "t", { context_pct: 80 })).level).toBe("warn");
     expect(modelInfo(conversation("c", "t", { context_pct: 93 })).level).toBe("high");
+  });
+
+  it("formats short pill labels from catalog options", () => {
+    expect(shortModelLabel({ value: "opus", label: "Opus 5.5 — For complex work and everyday tasks" })).toBe("Opus 5.5");
+    expect(shortModelLabel({ value: "gemini-4-neon", label: "Gemini 4 Neon" })).toBe("Gemini 4 Neon");
+    expect(shortModelLabel({ value: "gemini-4-carbon", label: "" })).toBe("Gemini 4 Carbon");
   });
 });

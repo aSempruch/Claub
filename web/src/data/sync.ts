@@ -2,7 +2,7 @@
 // (`/changes`), then the events socket. Also the outbox (sends with client ids, repeated until the
 // server answers, never duplicated), the read marks, and the requests the screens make.
 import {
-  decode, type Attachment, type Call, type Conversation, type LogEntry, type Message, type PatchConversationRequest, type Pin, type PinKind, type ReminderAction,
+  decode, type Attachment, type Call, type Conversation, type LogEntry, type Message, type ModelOption, type PatchConversationRequest, type Pin, type PinKind, type ReminderAction,
   type SecretRequest, type Topic, type TopicSettings,
 } from "@protocol";
 import { Api, ApiError, NetworkError, uuid, type TextAnswer } from "./api.ts";
@@ -582,6 +582,16 @@ export class Sync {
 
   async topicLog(id: string): Promise<LogEntry[]> {
     return (await this.api.get(`/topics/${id}/log`, "TopicLogResponse", { limit: 100 })).entries;
+  }
+
+  /** Models offered by Claub's configured CLI backends (protocol 2.21); empty on older servers. */
+  async models(): Promise<ModelOption[]> {
+    try {
+      return (await this.api.get("/models", "ModelsResponse")).models;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return [];
+      throw e;
+    }
   }
 
   /** A topic's `TOPIC.md` and its etag. */

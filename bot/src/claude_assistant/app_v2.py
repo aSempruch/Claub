@@ -281,6 +281,7 @@ class AppV2:
             route("/settings", self._settings, ["GET"]),
             route("/settings", self._patch_settings, ["PATCH"]),
             route("/status", self._status, ["GET"]),
+            route("/models", self._models, ["GET"]),
             route("/conversations", self._create_conversation, ["POST"]),
             route("/route", self._route, ["POST"]),
             route("/conversations/{id}/messages", self._send, ["POST"]),
@@ -1494,6 +1495,18 @@ class AppV2:
     async def _devices(self, request: Request) -> Response:
         """``GET /devices``: every registered device."""
         return JSONResponse({"devices": [self._device_json(d) for d in self.store.devices.all()]})
+
+    async def _models(self, request: Request) -> Response:
+        """``GET /models``: selectable models across Claub's configured CLI backends (protocol 2.21)."""
+        from claude_assistant import model_catalog
+
+        refresh = request.query_params.get("refresh") in ("1", "true", "yes")
+        try:
+            options = await model_catalog.get_models(force=refresh)
+        except Exception:
+            log.warning("GET /models failed", exc_info=True)
+            options = []
+        return JSONResponse({"models": [{"value": m.value, "label": m.label, "backend": m.backend} for m in options]})
 
     async def _put_device(self, request: Request) -> Response:
         """``PUT /devices/{id}``: register this client for pushes, or replace what it registered before."""

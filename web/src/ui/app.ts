@@ -1,7 +1,7 @@
 // The app's own state (which pane has the keys, where each pane's cursor is, what is open, what
 // is folded) and every action, by the ids of `keys/keymap.ts`. The components draw this and call
 // `act`; the key engine calls `act` too, so the mouse and the keyboard do the same things.
-import type { Conversation, Message, PathSegment, PinKind, Topic } from "@protocol";
+import type { Conversation, Message, ModelOption, PathSegment, PinKind, Topic } from "@protocol";
 import { startsRun } from "../model/runs.ts";
 import { inlineSteers } from "../model/steps.ts";
 import { BrowserCallAudio } from "../call/audio.ts";
@@ -49,7 +49,9 @@ export type PickerMode =
 export type Overlay =
   | { kind: "picker"; mode: PickerMode; subject?: string }
   | { kind: "prompt"; title: string; value: string; placeholder: string; action: string; multiline?: boolean; submit: (text: string) => void;
-      /** The dictation box this prompt offers the mic for (Ask: `ask`). */ dictate?: string }
+      /** The dictation box this prompt offers the mic for (Ask: `ask`). */ dictate?: string;
+      /** Show clickable model choices from `GET /models` above the input. */ pickModel?: boolean;
+      /** Optional button that submits `"-"` to clear an override back to inherited. */ clearLabel?: string }
   | { kind: "topic-settings"; topicId: string }
   | { kind: "topic-log"; topicId: string }
   | { kind: "instructions"; topicId: string }
@@ -98,6 +100,8 @@ function loadSaved(): Saved {
 export class App {
   store: Store;
   sync: Sync;
+  models: ModelOption[] | null = null;
+  private modelsRequest: Promise<ModelOption[]> | null = null;
   calls: CallManager;
   keys: KeyEngine;
   keyState: KeyState = { pending: [], count: null, menu: false };
@@ -1062,7 +1066,11 @@ export class App {
         return this.prompt("Model for this conversation", conv.model_override ?? "", "Set", (model) => this.run(async () => {
           await sync.patchConversation(conv.id, { model_override: model === "-" ? null : model });
           this.say(model === "-" ? "It uses its topic's model again." : `Model: ${model}.`);
-        }), { placeholder: `The topic's: ${typeof inherited === "string" ? inherited : "the default"}. A dash clears it.` });
+        }), {
+          placeholder: `The topic's: ${typeof inherited === "string" ? inherited : "the default"}. A dash clears it.`,
+          pickModel: true,
+          clearLabel: conv.model_override ? "Use topic default" : undefined,
+        });
       }
       case "conversation-voice-model": {
         const conv = this.targetConv(ctx);
@@ -1072,7 +1080,11 @@ export class App {
         return this.prompt("Model for this conversation's calls", conv.voice_model_override ?? "", "Set", (model) => this.run(async () => {
           await sync.patchConversation(conv.id, { voice_model_override: model === "-" ? null : model });
           this.say(model === "-" ? "Its calls use its topic's voice model again." : `Voice model: ${model}.`);
-        }), { placeholder: `The topic's: ${typeof inherited === "string" ? inherited : "the instance's voice model"}. A dash clears it.` });
+        }), {
+          placeholder: `The topic's: ${typeof inherited === "string" ? inherited : "the instance's voice model"}. A dash clears it.`,
+          pickModel: true,
+          clearLabel: conv.voice_model_override ? "Use topic default" : undefined,
+        });
       }
       case "conversation-rename": {
         const conv = this.targetConv(ctx);
@@ -1269,8 +1281,39 @@ export class App {
     this.redraw();
   }
 
-  private prompt(title: string, value: string, action: string, submit: (text: string) => void, opts: { placeholder?: string } = {}): void {
-    this.overlay = { kind: "prompt", title, value, placeholder: opts.placeholder ?? "", action, submit };
+  loadModels(): Promise<ModelOption[]> {
+    if (this.modelsRequest) return this.modelsRequest;
+    const req = this.sync.models()
+      .then((list) => {
+        this.models = list;
+        this.redraw();
+        return list;
+      })
+      .catch(() => this.models ?? [])
+      .finally(() => {
+        if (this.modelsRequest === req) this.modelsRequest = null;
+      });
+    this.modelsRequest = req;
+    return req;
+  }
+
+  private prompt(
+    title: string,
+    value: string,
+    action: string,
+    submit: (text: string) => void,
+    opts: { placeholder?: string; pickModel?: boolean; clearLabel?: string } = {},
+  ): void {
+    this.overlay = {
+      kind: "prompt",
+      title,
+      value,
+      placeholder: opts.placeholder ?? "",
+      action,
+      submit,
+      pickModel: opts.pickModel,
+      clearLabel: opts.clearLabel,
+    };
     this.redraw();
   }
 

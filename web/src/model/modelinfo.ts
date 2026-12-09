@@ -50,6 +50,12 @@ export function modelName(id: string): string {
   return id;
 }
 
+/** Short pill label for a `ModelOption` from `GET /models`. */
+export function shortModelLabel(option: { value: string; label: string }): string {
+  const head = option.label.split(" — ")[0]?.trim();
+  return head || modelName(option.value);
+}
+
 /** What the conversation's top bar says about its last turn (2.17): the model and how full the context is. */
 export function modelInfo(c: Conversation): { model: string | null; pct: number | null; level: "" | "warn" | "high" } {
   const model = c.model ? modelName(c.model) : null;

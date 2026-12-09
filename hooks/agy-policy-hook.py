@@ -2,9 +2,10 @@
 """PreToolUse hook for Antigravity CLI (``agy``) enforcing Claub's generated policy.
 
 Wired into ``~/.gemini/config/hooks.json`` inside the Claub container. When
-``CLAUB_AGY_POLICY_FILE`` is unset (ordinary interactive ``agy`` use), it exits 0 with
-``{}`` immediately. When set, it loads that process's private policy JSON and emits
-``{"decision": "deny", "reason": "..."}`` for any disallowed tool call so the model
+``CLAUB_AGY_POLICY_FILE`` is unset (host-config or ordinary interactive ``agy`` use), it
+exits 0 with ``{"decision": "allow"}`` immediately (``agy`` treats a missing ``decision``
+on ``PreToolUse`` as a denial). When set, it loads that process's private policy JSON and
+emits ``{"decision": "deny", "reason": "..."}`` for any disallowed tool call so the model
 receives a clean policy error without aborting its turn.
 
 Standard library only so it runs cleanly under system ``python3`` without the bot venv.
@@ -197,7 +198,7 @@ def evaluate(policy: dict[str, Any], name: str, args: dict[str, Any]) -> tuple[b
 def main() -> None:
     policy_file = os.environ.get(POLICY_ENV_VAR)
     if not policy_file:
-        print("{}")
+        print(json.dumps({"decision": "allow"}))
         return
     try:
         policy = json.loads(Path(policy_file).read_text())
