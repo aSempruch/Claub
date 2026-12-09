@@ -141,7 +141,7 @@ button.arrow:not(:disabled):hover { background: var(--surface-2); }
 .mark.running { width: 10px; height: 10px; border-radius: 50%; background: conic-gradient(#7c83ff, #b57cff, #ff7cc8, #7c83ff); -webkit-mask: radial-gradient(circle, transparent 2.6px, #000 3.1px); mask: radial-gradient(circle, transparent 2.6px, #000 3.1px); animation: spin 1.6s linear infinite; }
 .mark.waiting { color: var(--text-3); display: inline-flex; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .mark.running, .shimmer::after { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .mark.running, .orb::before, .orb::after, .orb i { animation: none !important; } }
 
 .row.two { align-items: flex-start; padding-top: 6px; padding-bottom: 6px; gap: 0; }
 .row.two > .mark, .row.two > .lead { margin: 6px 10px 0 2px; }
@@ -157,7 +157,7 @@ button.seg:hover { text-decoration: underline; }
 .chip { font: 500 10.5px/14px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); flex: none; white-space: nowrap; }
 .chip.step-nag { background: var(--warning-tint); color: var(--warning); }
 .chip.step-call, .chip.danger { background: var(--danger-tint); color: var(--danger); }
-.chip.step-bubble, .chip.live { background: var(--accent-tint); color: var(--accent); }
+.chip.step-bubble { background: var(--accent-tint); color: var(--accent); }
 
 .row.card { margin: 4px 12px 6px calc(var(--gutter) - 4px); padding: 0; border: 1px solid var(--hairline); border-radius: 12px; background: var(--surface); overflow: hidden; }
 .row.card .num { display: none; }
@@ -322,9 +322,23 @@ button.seg:hover { text-decoration: underline; }
 
 /* minmax(0, 1fr): an auto track would grow to a nowrap tool line's full length and widen the pane. */
 .liveturn { margin: 8px 0 12px var(--gutter); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: start; }
-.shimmer { width: min(320px, 60%); height: 2px; border-radius: 2px; background: var(--hairline); position: relative; overflow: hidden; }
-.shimmer::after { content: ""; position: absolute; inset: 0; width: 45%; background: var(--live); border-radius: 2px; animation: sweep 1.4s ease-in-out infinite; }
-@keyframes sweep { from { transform: translateX(-110%); } to { transform: translateX(240%); } }
+/* The running turn's orb (Alan, 2026-12-09: no words, "something Apple would design"): a blurred conic swirl that turns and
+   gently changes shape, a soft glow that breathes behind it, a glass highlight on top. Queued: grey, only breathing. */
+.orb { position: relative; width: 18px; height: 18px; margin: 6px 0 4px 1px; isolation: isolate; }
+.orb::before, .orb::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 0deg, #7c83ff, #b57cff, #ff7cc8, #7cc8ff, #7c83ff); }
+.orb::before { filter: blur(8px); opacity: 0.7; animation: orb-spin 2.6s linear infinite, orb-glow 2.2s ease-in-out infinite alternate; }
+.orb::after { filter: blur(2.5px) saturate(1.3); animation: orb-spin 2.6s linear infinite, orb-morph 3.4s ease-in-out infinite alternate; }
+.orb i { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 34% 30%, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0) 38%); animation: orb-morph 3.4s ease-in-out infinite alternate; }
+.orb.queued::before, .orb.queued::after { background: radial-gradient(circle, #9a9aa3, #5a5a63); animation: orb-glow 2.6s ease-in-out infinite alternate; }
+.orb.queued::before { opacity: 0.25; filter: blur(6px); }
+@keyframes orb-spin { to { rotate: 360deg; } }
+@keyframes orb-glow { from { scale: 0.8; opacity: 0.45; } to { scale: 1.35; opacity: 0.85; } }
+@keyframes orb-morph {
+  0% { border-radius: 50%; scale: 1; }
+  33% { border-radius: 58% 42% 52% 48% / 45% 55% 45% 55%; scale: 1.06; }
+  66% { border-radius: 44% 56% 47% 53% / 56% 46% 54% 44%; scale: 0.94; }
+  100% { border-radius: 52% 48% 58% 42% / 48% 58% 42% 52%; scale: 1.03; }
+}
 .provisional { opacity: 0.85; width: 100%; }
 
 .md { font-size: 14.5px; line-height: 22px; overflow-wrap: anywhere; }
