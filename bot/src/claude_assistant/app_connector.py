@@ -273,6 +273,28 @@ class AppConnector:
         await self._store_reply(agent, conversation_id, clean, files, reminder_id=reminder_id, message_id=message_id)
         return True
 
+    @contextlib.asynccontextmanager
+    async def showing_turn(self, agent: str, conversation_id: str, turn_id: int | None):
+        """Show a turn the agent's process began on its own as a live turn, like ``_turn``'s: its items and reply
+        stream to the sockets, Stop stops it, and its activity is kept before ``post`` stores its reply."""
+        if not await self.has_conversation(agent, conversation_id):
+            yield None
+            return
+        token = object()
+        live = LiveTurn(self.v2.events, conversation_id, self._topic_folder(conversation_id))
+        live.turn(turn_id)
+        self._running[conversation_id] = token
+        self.v2.live_turns[conversation_id] = live
+        try:
+            yield live.show
+        finally:
+            self._keep_activity(conversation_id, live)
+            self._stopped.discard(token)
+            if self._running.get(conversation_id) is token:
+                del self._running[conversation_id]
+            if self.v2.live_turns.get(conversation_id) is live:
+                del self.v2.live_turns[conversation_id]
+
     async def note(self, agent: str, conversation_id: str, notice: Notice) -> bool:
         """Store Claub's own *notice* in an existing conversation; False when there is none.
 

@@ -7,6 +7,7 @@ unit test ever starts a real CLI.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -58,6 +59,8 @@ class FakeConnector:
         self.post_new_conversation = AsyncMock(side_effect=self._open)
         self.post = AsyncMock()
         self.note = AsyncMock()
+        self.shown_turns: list[tuple] = []  # (agent, conversation, turn id) of each turn shown with ``showing_turn``
+        self.turn_events: list = []
         self.has_conversation = AsyncMock()
         self.notify = AsyncMock()
         self.prepare_voice_call = AsyncMock()
@@ -65,6 +68,11 @@ class FakeConnector:
         self.wait_until_connected = AsyncMock()
         self.run = AsyncMock()
         self.close = AsyncMock()
+
+    @contextlib.asynccontextmanager
+    async def showing_turn(self, agent: str, conversation_id: str, turn_id: int | None):
+        self.shown_turns.append((agent, conversation_id, turn_id))
+        yield self.turn_events.append
 
     async def _open(self, agent: str, conversation_id: str, text: str, **kwargs: Any) -> str | None:
         if self.store is None:

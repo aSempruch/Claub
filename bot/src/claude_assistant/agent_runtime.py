@@ -376,6 +376,11 @@ class AgentRuntime:
         # its own (``AgentProcess.on_unprompted``: a message from another Claude Code session), so its conversation
         # shows it (``ClaubCore``).
         self.on_unprompted: Callable[[str, str, str, int | None], Awaitable[None]] | None = None
+        # Given (agent, conversation, its ``turns`` id) as such a turn starts, it returns a context that yields the
+        # turn's event consumer and is left as the turn ends, before its reply is posted: so the conversation's
+        # clients see it run live like a turn they sent (``ClaubCore.showing_turn``).
+        self.showing_own_turn: Callable[
+            [str, str, int | None], contextlib.AbstractAsyncContextManager[OnEvent | None]] | None = None
         # Each conversation's state when its last turn ended (Claude only).
         self._idle_convs: dict[str, IdleConversation] = {}
         # The remote ports (``REMOTE_PORTS``) of remote processes, by port: the process holding it (None while it
@@ -782,11 +787,11 @@ class AgentRuntime:
             slot.last_activity = time.monotonic()
             slot.idle_deadline = slot.last_activity + slot.process.reap_threshold
 
-    async def _unprompted(self, agent: str, conv: str, result: TurnResult) -> None:
+    async def _unprompted(self, agent: str, conv: str, result: TurnResult, turn: int | None = None) -> None:
         """A turn *conv*'s process ran on its own ended: record its reply and have the conversation show it."""
         log.info("Conversation %s (%s) ran a turn on its own", conv, agent)
         self._touch(agent, conv)
-        message = self.record(agent, conv, "chat", "assistant", result.said)
+        message = self.record(agent, conv, "chat", "assistant", result.said, turn_id=turn)
         if self.on_unprompted is not None:
             await self.on_unprompted(agent, conv, result.text, message)
 
@@ -805,7 +810,8 @@ class AgentRuntime:
         It takes the conversation's lock and slot like a turn Claub sent, so the
         conversation shows as running, Stop interrupts it (or kills its process),
         a message meanwhile waits behind it, and its end restarts the idle clock,
-        keeps its session and context reading. It has no row in ``turns``. Its
+        keeps its session and context reading. It is logged in ``turns`` (kind
+        ``own``) and shown live through ``showing_own_turn``, like a sent turn. Its
         reply, or what it wrote before its process ended, is recorded and posted
         (``_unprompted``); after a timeout its process is stopped, its rest unread.
         A turn Claub sent may have read it first (``_read_until_result``); then
@@ -813,39 +819,77 @@ class AgentRuntime:
         """
         agent, conv = slot.agent, slot.conv
         result: TurnResult | None = None
+        turn: int | None = None
         async with self._holding(conv):
             if self._slots.get(conv) is not slot or slot.process is not process or not process.own_turn_waiting:
                 if self._slots.get(conv) is slot and slot.running is None and slot.process is not None:
                     slot.idle_deadline = slot.last_activity + slot.process.reap_threshold
                 return
             generation = self.clear_count(conv)
+            # Logged before the conversation shows as running, so its clients see this turn's id with that.
+            turn = self._turn_logged(conv, "own")
+            if turn is not None:
+                self._store_quietly(self.store.turns.start, turn)
             self._grant(slot, "chat")
             self._touch(agent, conv)
+            ended, error = "dropped", None
             try:
-                try:
-                    result = await process.read_own_turn()
-                except OwnTurnFailed as exc:
-                    if slot.stopped or slot.cleared:
-                        log.info("Stop ended the turn %s (%s) ran on its own", conv, agent)
+                async with self._showing(agent, conv, turn) as on_event:
+                    try:
+                        result = await process.read_own_turn(on_event)
+                    except OwnTurnFailed as exc:
+                        error = str(exc)
+                        if slot.stopped or slot.cleared:
+                            log.info("Stop ended the turn %s (%s) ran on its own", conv, agent)
+                        else:
+                            log.warning("Conversation %s (%s): %s", conv, agent, exc)
+                            result = exc.partial
+                            ended = "failed"
+                            if exc.timed_out and slot.process is process:
+                                log.warning("Stopping the process of %s (%s): it went silent mid-turn", conv, agent)
+                                slot.process = None
+                                await process.stop()
                     else:
-                        log.warning("Conversation %s (%s): %s", conv, agent, exc)
-                        result = exc.partial
-                        if exc.timed_out and slot.process is process:
-                            log.warning("Stopping the process of %s (%s): it went silent mid-turn", conv, agent)
-                            slot.process = None
-                            await process.stop()
-                else:
-                    if result is not None:
-                        self._turn_done(slot, process, generation)
+                        if result is not None:
+                            ended = "replied"
+                            self._turn_done(slot, process, generation)
+            except Exception as exc:
+                ended, error = "failed", f"{type(exc).__name__}: {exc}"
+                raise
             finally:
+                self._turn_ended(turn, ended, error)
                 self._touch(agent, conv)
                 self._release(slot)
         if result is None or not result.text.strip():
             return
         try:
-            await self._unprompted(agent, conv, result)
+            await self._unprompted(agent, conv, result, turn)
         except Exception:
             log.exception("Delivering the turn %s (%s) ran on its own failed", conv, agent)
+
+    @contextlib.asynccontextmanager
+    async def _showing(self, agent: str, conv: str, turn: int | None):
+        """Yield the event consumer of the turn *conv*'s process began on its own (``showing_own_turn``), else None.
+
+        Showing it is never worth the turn: a failure to show it, on entry or on exit, is logged and the turn runs
+        on unseen."""
+        shown: contextlib.AbstractAsyncContextManager[OnEvent | None] | None = None
+        on_event: OnEvent | None = None
+        if self.showing_own_turn is not None:
+            try:
+                shown = self.showing_own_turn(agent, conv, turn)
+                on_event = await shown.__aenter__()
+            except Exception:
+                log.exception("Could not show the turn %s (%s) ran on its own", conv, agent)
+                shown = None
+        try:
+            yield on_event
+        finally:
+            if shown is not None:
+                try:
+                    await shown.__aexit__(None, None, None)
+                except Exception:
+                    log.exception("Could not end showing the turn %s (%s) ran on its own", conv, agent)
 
     def fingerprint(self, agent: str, conv: str) -> tuple:
         """What a process of *conv* is started with that a change must restart it for.

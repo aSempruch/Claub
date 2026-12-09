@@ -13,12 +13,14 @@ conversation the core starts itself goes to a connector that is
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 from claude_assistant.reach import Reminder
+from claude_assistant.turn_events import OnEvent
 from claude_assistant.voice import VoiceEndpoint
 
 
@@ -116,6 +118,14 @@ class Connector(Protocol):
 
     async def note(self, agent: str, conversation_id: str, notice: Notice) -> bool:
         """Show Claub's own *notice* in an existing conversation, without notifying; False when it has no place here."""
+        ...
+
+    def showing_turn(
+        self, agent: str, conversation_id: str, turn_id: int | None,
+    ) -> contextlib.AbstractAsyncContextManager[OnEvent | None]:
+        """A context for a turn nobody sent here (the agent's process began it on its own, on a background task's
+        notification): it yields the turn's event consumer, which shows the turn as it runs like a sent one, and is
+        left when the turn ends, before its reply is ``post``-ed. None when the conversation has no place here."""
         ...
 
     async def has_conversation(self, agent: str, conversation_id: str) -> bool: ...

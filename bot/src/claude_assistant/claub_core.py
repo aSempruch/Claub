@@ -170,6 +170,7 @@ class ClaubCore:
         runtime.mcp_port = mcp_port
         runtime.on_released = self._release_browser
         runtime.on_unprompted = self.post_unprompted
+        runtime.showing_own_turn = self.showing_turn
         self._browser_releases: set[asyncio.Task] = set()
         # Calls being ended outside a turn (nobody was in the channel at the join).
         self._voice_ends: set[asyncio.Task] = set()
@@ -1914,6 +1915,20 @@ class ClaubCore:
             log.error("%s reply for %s not posted: conversation %s has no place in %s",
                       what, agent, conv.id, connector.name)
         return "replied"
+
+    @contextlib.asynccontextmanager
+    async def showing_turn(self, agent: str, conv_id: str, turn_id: int | None):
+        """Yield the event consumer that shows the turn *conv_id*'s process began on its own where the conversation
+        is (its connector's ``showing_turn``); None when no connector shows it."""
+        try:
+            connector: Connector | None = self.owner(conv_id)
+        except KeyError:
+            connector = None
+        if connector is None:
+            yield None
+            return
+        async with connector.showing_turn(agent, conv_id, turn_id) as on_event:
+            yield on_event
 
     async def post_unprompted(self, agent: str, conv_id: str, text: str, message_id: int | None) -> None:
         """Post the reply of a turn conversation *conv_id*'s process ran on its own (a message from another Claude

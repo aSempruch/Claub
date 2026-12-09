@@ -1105,3 +1105,14 @@ async def test_following_the_topics_runs_every_minute_and_reports_a_failed_pass(
     monkeypatch.setattr(asyncio, "sleep", _ticks(2))
     await core._follow_topics()
     assert len(calls) == 2 and core.health.snapshot()["heartbeats"]["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_turn_a_process_began_shows_where_its_conversation_is(core, fake, thread) -> None:
+    from claude_assistant.turn_events import Narration
+    assert core.runtime.showing_own_turn == core.showing_turn
+    async with core.showing_turn("main", thread, 7) as on_event:
+        on_event(Narration("checking"))
+    assert fake.shown_turns == [("main", thread, 7)] and fake.turn_events == [Narration("checking")]
+    async with core.showing_turn("main", core.runtime.new_conversation("main", "chat"), 8) as on_event:
+        assert on_event is None  # no connector shows it
