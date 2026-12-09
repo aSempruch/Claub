@@ -331,13 +331,13 @@ button.seg:hover { text-decoration: underline; }
 /* The running turn's aurora (Alan, 2026-12-09): light rising from the bottom of the conversation, under the message box.
    Four heavily blurred colour blobs drift and swell on their own periods, so the light never repeats the same shape.
    It dies out just above the message box, never under the reply's text (Alan, 2026-12-09). It sits behind the scroller and the box (they come later in the pane and are position: relative). Queued: grey and slow. */
-.aurora { position: absolute; left: 0; right: 0; bottom: 0; height: 128px; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity 0.9s ease; z-index: 0;
+.aurora { position: absolute; left: 0; right: 0; bottom: 0; height: 72px; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity 0.9s ease; z-index: 0;
   -webkit-mask: linear-gradient(to top, #000 45%, transparent); mask: linear-gradient(to top, #000 45%, transparent); }
 .aurora.idle { visibility: hidden; transition: opacity 0.9s ease, visibility 0s linear 0.9s; } /* not painted at all once faded */
 .aurora.working, .aurora.writing { opacity: 1; }
 .aurora.queued { opacity: 0.55; }
 /* Sources far below the pane: only the edge of their light reaches up, never a bright core (Alan, 2026-12-09). */
-.aurora i { position: absolute; bottom: -300px; width: 80%; height: 380px; border-radius: 50%; filter: blur(44px); opacity: 0.55; }
+.aurora i { position: absolute; bottom: -330px; width: 80%; height: 380px; border-radius: 50%; filter: blur(28px); opacity: 0.55; }
 .aurora i:nth-child(1) { left: -30%; background: #7c83ff; animation: aur-a 9s ease-in-out infinite alternate; }
 .aurora i:nth-child(2) { left: 0%; background: #b57cff; animation: aur-b 11s ease-in-out infinite alternate; }
 .aurora i:nth-child(3) { left: 28%; background: #ff7cc8; animation: aur-c 8s ease-in-out infinite alternate; }
