@@ -106,7 +106,7 @@ def test_version_14_turns_the_system_topic_into_a_machine(tmp_path: Path) -> Non
     db.close()
     store = Store(Database(path))
     try:
-        assert store.db.schema_version == 17
+        assert store.db.schema_version == 18
         assert store.topics.get("t_play").machine == "playground" and store.topics.get("t_main").machine is None
         assert store.topics.get("t_play").settings == {}
         assert store.topics.get("t_kid").settings == {"model": "opus"}

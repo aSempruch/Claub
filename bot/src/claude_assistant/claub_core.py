@@ -658,9 +658,9 @@ class ClaubCore:
         except Cleared:
             log.info("Dropped %s %s queued before /clear", agent, label or "message")
             return TurnOutcome(status="dropped")
-        except AuthenticationError:
-            log.error("Claude authentication failed for %s", agent)
-            return TurnOutcome(status="failed", text=self.runtime.authentication_message())
+        except AuthenticationError as exc:
+            log.error("Backend %s authentication failed for %s", exc.backend, agent)
+            return TurnOutcome(status="failed", text=self.runtime.authentication_message(exc.backend))
         except RuntimeError as e:
             if label is not None:
                 log.exception("%s for %s failed after restart-and-retry", label, agent)
@@ -1768,9 +1768,9 @@ class ClaubCore:
         except Cleared:
             log.info("Scheduled task for %s was dropped (Stop or /clear)", agent_name)
             return "dropped"
-        except AuthenticationError:
-            log.error("Claude authentication failed for scheduled agent %s", agent_name)
-            await self.notify(agent_name, self.runtime.authentication_message())
+        except AuthenticationError as exc:
+            log.error("Backend %s authentication failed for scheduled agent %s", exc.backend, agent_name)
+            await self.notify(agent_name, self.runtime.authentication_message(exc.backend))
             return "failed"
         except RuntimeError as e:
             log.exception("Scheduled task failed for %s", agent_name)
@@ -1895,9 +1895,9 @@ class ClaubCore:
         except Cleared:
             log.info("%s in %s was dropped (Stop or /clear)", what, conv.id)
             return "dropped"
-        except AuthenticationError:
-            log.error("Claude authentication failed for the %s turn in %s", what, conv.id)
-            await self._note_failure(connector, agent, conv.id, self.runtime.authentication_message())
+        except AuthenticationError as exc:
+            log.error("Backend %s authentication failed for the %s turn in %s", exc.backend, what, conv.id)
+            await self._note_failure(connector, agent, conv.id, self.runtime.authentication_message(exc.backend))
             raise
         except RuntimeError as e:
             await self._note_failure(connector, agent, conv.id, f"{what.split()[0]} failed: {e}")

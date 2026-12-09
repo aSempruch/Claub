@@ -1,15 +1,53 @@
 import type { Conversation } from "@protocol";
 
-/** A model's id as people say it: `claude-opus-5-5` → "Opus 5.5", `claude-sonnet-4-5-20250929` → "Sonnet 4.5",
- *  `claude-3-5-haiku-20241022` → "Haiku 3.5"; anything else is shown as it is. */
+const EFFORT_WORDS = new Set(["low", "medium", "high", "xhigh", "max"]);
+
+function cap(word: string): string {
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/** A model's id as people say it:
+ *  - `claude-opus-5-5` → "Opus 5.5", `claude-sonnet-4-5-20250929` → "Sonnet 4.5"
+ *  - `gemini-4-neon` → "Gemini 4 Neon", `gemini-4-hydrogen-low` → "Gemini 4 Hydrogen"
+ *  - `agy/claude-opus-5-5` → "Opus 5.5 (agy)"
+ *  Anything else is shown as it is. */
 export function modelName(id: string): string {
+  if (id.startsWith("agy/")) {
+    const inner = id.slice(4);
+    if (!inner) return id;
+    const named = modelName(inner);
+    return inner.startsWith("gemini-") ? named : `${named} (agy)`;
+  }
   const parts = id.replace(/\[.*\]$/, "").split("-").filter((p) => !/^\d{8}$/.test(p));
-  if (parts[0] !== "claude" || parts.length < 2) return id;
-  const words = parts.slice(1).filter((p) => !/^\d+$/.test(p));
-  const nums = parts.slice(1).filter((p) => /^\d+$/.test(p));
-  if (words.length !== 1) return id;
-  const family = words[0].charAt(0).toUpperCase() + words[0].slice(1);
-  return nums.length ? `${family} ${nums.join(".")}` : family;
+  if (parts[0] === "claude" && parts.length >= 2) {
+    const trimmed = parts.slice(1).filter((p, i, arr) => !(i === arr.length - 1 && EFFORT_WORDS.has(p)));
+    const words = trimmed.filter((p) => !/^\d+$/.test(p));
+    const nums = trimmed.filter((p) => /^\d+$/.test(p));
+    if (words.length !== 1) return id;
+    const family = cap(words[0]);
+    return nums.length ? `${family} ${nums.join(".")}` : family;
+  }
+  if (parts[0] === "gemini" && parts.length >= 2) {
+    const rest = parts.slice(1);
+    if (rest.length > 1 && EFFORT_WORDS.has(rest[rest.length - 1])) rest.pop();
+    if (rest[0] === "pro" && rest[1] === "orchestrator") {
+      const tier = rest[2] ? ` (${cap(rest[2])})` : "";
+      return `Orchestrator${tier}`;
+    }
+    const out: string[] = ["Gemini"];
+    for (let i = 0; i < rest.length; i++) {
+      if (/^\d+$/.test(rest[i]) && i + 1 < rest.length && /^\d+$/.test(rest[i + 1])) {
+        out.push(`${rest[i]}.${rest[i + 1]}`);
+        i++;
+      } else if (/^\d+$/.test(rest[i])) {
+        out.push(rest[i]);
+      } else {
+        out.push(cap(rest[i]));
+      }
+    }
+    return out.join(" ");
+  }
+  return id;
 }
 
 /** What the conversation's top bar says about its last turn (2.17): the model and how full the context is. */

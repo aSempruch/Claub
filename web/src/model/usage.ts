@@ -1,6 +1,6 @@
-// The subscription's usage (protocol 2.10, the `usage` frame): what the meter beside the title shows.
+// The subscription's usage (protocol 2.10, multi-provider in 2.20): what the meter beside the title shows.
 // Both clients follow the same rules (claub-android's UsageMeter mirrors this).
-import type { UsageFrame, UsageWindow } from "@protocol";
+import type { ProviderUsage, UsageFrame, UsageWindow } from "@protocol";
 
 export type Level = "ok" | "warn" | "high";
 
@@ -19,6 +19,14 @@ export interface WindowView {
   resetsAt: number;
 }
 
+export interface ProviderView {
+  key: string;
+  label: string;
+  badge: string;
+  observedAt: number;
+  windows: WindowView[];
+}
+
 /** Amber from 80 %, red from 95 %. */
 export function levelOf(pct: number): Level {
   return pct >= 95 ? "high" : pct >= 80 ? "warn" : "ok";
@@ -32,11 +40,36 @@ function view(short: string, long: string, w: UsageWindow | null, now: number): 
   return { short, long, left: resetsIn === null ? "—" : leftText(resetsIn), pct, level: levelOf(pct), resetsIn, resetsAt: w.resets_at };
 }
 
+function windowsOf(five: UsageWindow | null, seven: UsageWindow | null, now: number): WindowView[] {
+  return [view("5h", "5-hour window", five, now), view("wk", "Week", seven, now)]
+    .filter((v): v is WindowView => v !== null);
+}
+
 /** The windows to show, five-hour first; empty when nothing is known. `now` is on the server's clock. */
 export function usageView(frame: UsageFrame | null, now: number): WindowView[] {
   if (!frame) return [];
-  return [view("5h", "5-hour window", frame.five_hour, now), view("wk", "Week", frame.seven_day, now)]
-    .filter((v): v is WindowView => v !== null);
+  return windowsOf(frame.five_hour, frame.seven_day, now);
+}
+
+/** Per-provider usage views (2.20). Falls back to a single unnamed group for older servers without `providers`. */
+export function providerUsageViews(frame: UsageFrame | null, now: number): ProviderView[] {
+  if (!frame) return [];
+  if (frame.providers && Object.keys(frame.providers).length > 0) {
+    const order = (k: string) => (k === "claude" ? 0 : k === "gemini" ? 1 : 2);
+    return Object.entries(frame.providers)
+      .sort(([a], [b]) => order(a) - order(b) || a.localeCompare(b))
+      .map(([key, p]: [string, ProviderUsage]) => ({
+        key,
+        label: p.label,
+        badge: p.label.slice(0, 1).toUpperCase(),
+        observedAt: p.observed_at,
+        windows: windowsOf(p.five_hour, p.seven_day, now),
+      }))
+      .filter((p) => p.windows.length > 0);
+  }
+  const windows = windowsOf(frame.five_hour, frame.seven_day, now);
+  if (windows.length === 0) return [];
+  return [{ key: "claude", label: "Claude", badge: "C", observedAt: frame.observed_at, windows }];
 }
 
 /** How long until a reset: 42m, 3h 05m, 2d 4h. */

@@ -8,6 +8,27 @@ mkdir -p ~/.claude
 touch -a ~/.claude/claude-symlink.json
 ln -sf ~/.claude/claude-symlink.json ~/.claude.json
 
+# Persist Antigravity CLI (agy) login in its named volume and register Claub's
+# PreToolUse policy guard (a no-op unless CLAUB_AGY_POLICY_FILE is set).
+mkdir -p ~/.gemini/antigravity-cli ~/.gemini/config
+if [ -f /app/hooks/agy-policy-hook.py ]; then
+    python3 -c '
+import json
+from pathlib import Path
+p = Path.home() / ".gemini" / "config" / "hooks.json"
+try:
+    data = json.loads(p.read_text()) if p.is_file() else {}
+    if not isinstance(data, dict):
+        data = {}
+except ValueError:
+    data = {}
+data["claub-policy"] = {
+    "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "/app/hooks/agy-policy-hook.py"}]}]
+}
+p.write_text(json.dumps(data, indent=2) + "\n")
+'
+fi
+
 # --- directories ---
 # The old layout's parent of the agents' workspaces, unless the instance was
 # moved to the topics layout (workspace/): beside a moved instance it would

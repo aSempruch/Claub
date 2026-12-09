@@ -612,4 +612,10 @@ DELETE FROM changes WHERE kind != 'stamp.deleted';
 # expires_at}``, NULL on every other message. The value the user gives is never stored.
 _V17 = "ALTER TABLE messages ADD COLUMN secret TEXT;"
 
-MIGRATIONS: tuple[str, ...] = (_V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17)
+# 18 (2026-12-09): which backend owns each stored session (``claude``, ``agy``, ...), so switching a
+# conversation between backends starts fresh with a recap instead of passing an incompatible session id.
+_V18 = "ALTER TABLE sessions ADD COLUMN backend TEXT NOT NULL DEFAULT 'claude';"
+
+MIGRATIONS: tuple[str, ...] = (
+    _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18,
+)

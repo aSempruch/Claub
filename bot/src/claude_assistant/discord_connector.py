@@ -795,9 +795,9 @@ class DiscordConnector:
                 # raw=True: send the literal "/compact" slash command without the
                 # first-message time prefix that would otherwise corrupt it.
                 result = (await self.core.runtime.run_turn(agent_name, "/compact", raw=True, conv=conv)).text
-            except AuthenticationError:
-                log.error("Claude authentication failed for %s", agent_name)
-                await channel.send(self.core.runtime.authentication_message())
+            except AuthenticationError as exc:
+                log.error("Backend %s authentication failed for %s", exc.backend, agent_name)
+                await channel.send(self.core.runtime.authentication_message(exc.backend))
                 return
             except RuntimeError as e:
                 log.exception("Compaction failed for %s", agent_name)

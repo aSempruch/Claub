@@ -691,13 +691,17 @@ button.seg:hover { text-decoration: underline; }
   .pane.home .panehead > .titlecol { flex-direction: column; align-items: flex-start; gap: 3px; }
   .pane.home .titlecol > h1 { max-width: 100%; font-size: 22px; line-height: 28px; text-align: left; }
   .pane.home .panehead h1.systemtitle .link { line-height: 28px; }
-  .pane.home .titlecol .usage { flex-direction: row; gap: 10px; margin-left: 0; }
+  .pane.home .titlecol .usage { flex-direction: row; flex-wrap: wrap; gap: 10px; margin-left: 0; }
+  .pane.home .titlecol .usagewins { flex-direction: row; gap: 10px; }
   .pane.home .titlecol .usagelabel { min-width: 0; }
 }
 
-/* The subscription's usage beside the title (2.10): the two windows stacked, so the header keeps its buttons. */
-.usage { display: inline-flex; flex-direction: column; justify-content: center; gap: 2px; margin-left: 4px; flex: none;
+/* The subscription's usage beside the title (2.10; multi-provider in 2.20): windows stacked per provider. */
+.usage { display: inline-flex; flex-direction: row; align-items: center; gap: 10px; margin-left: 4px; flex: none;
   font: 500 10.5px/13px var(--mono); color: var(--text-3); white-space: nowrap; cursor: default; }
+.usagegroup { display: inline-flex; align-items: center; gap: 4px; }
+.usagebadge { font-weight: 700; color: var(--text-2); opacity: 0.75; }
+.usagewins { display: inline-flex; flex-direction: column; justify-content: center; gap: 2px; }
 .usagewin { display: inline-flex; align-items: center; gap: 5px; }
 .usagelabel { min-width: 5ch; text-align: right; }
 .usagebar { position: relative; width: 30px; height: 4px; border-radius: 999px; background: var(--hairline); overflow: hidden; }

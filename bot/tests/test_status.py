@@ -112,7 +112,7 @@ async def test_status_shape(config, tmp_path, monkeypatch) -> None:
     assert body["turns_queued"] == 0 and body["max_processes"] == 4
     assert body["schedules"]["count"] == 1 and body["schedules"]["next_run"]
     assert body["schedules"]["by_state"] == {"active": 1}
-    assert body["db"]["schema_version"] == 17 and body["db"]["size_bytes"] > 0
+    assert body["db"]["schema_version"] == 18 and body["db"]["size_bytes"] > 0
     assert body["backup"] == {"last": None, "dir": str(tmp_path / "backups")}
     assert body["health"]["scheduler"]["ok"] is True
 

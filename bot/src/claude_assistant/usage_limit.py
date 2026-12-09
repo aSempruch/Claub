@@ -34,8 +34,12 @@ RESUME_PROMPT = (
 # When the turn is tried again if the limit named no reset.
 LIMIT_RETRY_S = 30 * 60
 
-# "You've hit your session limit · resets 6pm (America/New_York)"; also weekly ("resets Dec 2, 5pm (…)").
-_NOTICE = re.compile(r"^You[’']ve hit your [^\n]*?limit\b(?P<rest>[^\n]*)", re.IGNORECASE)
+# "You've hit your session limit · resets 6pm (America/New_York)"; also weekly ("resets Dec 2, 5pm (…)"),
+# plus Antigravity/Gemini quota exhaustion notices.
+_NOTICE = re.compile(
+    r"^(?:You[’']ve hit your [^\n]*?limit\b|(?:quota|rate limit) exceeded\b|RESOURCE_EXHAUSTED\b)(?P<rest>[^\n]*)",
+    re.IGNORECASE,
+)
 _RESETS = re.compile(
     r"resets\s+(?:(?P<month>[A-Z][a-z]{2,8})\s+(?P<day>\d{1,2}),?\s+(?:at\s+)?)?"
     r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<ampm>am|pm)?\s*(?:\((?P<tz>[^)]+)\))?",

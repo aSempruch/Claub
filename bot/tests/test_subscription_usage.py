@@ -120,3 +120,55 @@ def test_a_socket_gets_the_usage_after_caught_up_and_each_change(h) -> None:
         ws.receive_json()
         _frames_until(ws, "caught_up")
         assert ws.receive_json() == usage.latest.to_json()
+
+
+AGY_USAGE_PAYLOAD = {
+    "status": "SUCCESS",
+    "command": {
+        "name": "usage",
+        "data": {
+            "groups": [
+                {
+                    "name": "Gemini Models",
+                    "buckets": [
+                        {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.93,
+                         "reset_time": "2026-12-16T20:35:27Z"},
+                        {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.80,
+                         "reset_time": "2026-12-10T01:35:27Z"},
+                    ],
+                },
+            ]
+        },
+    },
+}
+
+
+def test_agy_usage_parsing_and_multi_provider_tracker(tmp_path: Path) -> None:
+    from claude_assistant.subscription_usage import agy_quota_reset, from_agy_usage
+
+    prov = from_agy_usage(AGY_USAGE_PAYLOAD, 200.0)
+    assert prov is not None and prov.label == "Gemini"
+    assert prov.windows["five_hour"].utilization == pytest.approx(0.20)
+    assert prov.windows["seven_day"].utilization == pytest.approx(0.07)
+    assert agy_quota_reset(AGY_USAGE_PAYLOAD) is None
+
+    depleted = {
+        "command": {"data": {"groups": [{"name": "Gemini Models", "buckets": [
+            {"window": "5h", "remaining_fraction": 0.0, "reset_time": "2026-12-10T01:35:27Z"},
+        ]}]}}
+    }
+    assert agy_quota_reset(depleted) is not None
+
+    path = tmp_path / "data" / "usage.json"
+    tracker = UsageTracker(path, clock=lambda: 100.0)
+    tracker.observe(_event(0.16, 0.58))
+    tracker.observe({"type": "agy_usage", "payload": AGY_USAGE_PAYLOAD})
+    assert tracker.latest is not None
+    frame = tracker.latest.to_json()
+    v2_valid("ServerFrame", frame)
+    assert set(frame["providers"]) == {"claude", "gemini"}
+    assert frame["providers"]["gemini"]["five_hour"]["utilization"] == pytest.approx(0.20)
+
+    # Survives restart with both providers intact.
+    reloaded = UsageTracker(path)
+    assert reloaded.latest == tracker.latest

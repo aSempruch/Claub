@@ -17,16 +17,25 @@ from typing import Any
 
 # The longest ``ToolInfo.detail``.
 DETAIL_CHARS = 90
-# The argument that best says what a call is about, per built-in tool.
+# The argument that best says what a call is about, per built-in tool (Claude Code & Antigravity CLI).
 _DETAIL_KEYS = {
     "Read": "file_path", "Write": "file_path", "Edit": "file_path",
     "MultiEdit": "file_path", "NotebookEdit": "notebook_path",
     "Glob": "pattern", "Grep": "pattern", "WebSearch": "query", "WebFetch": "url",
     "Bash": "command", "Skill": "skill", "Task": "description", "Agent": "description",
+    # Antigravity CLI (agy) built-ins
+    "read_file": "Path", "view_file": "AbsolutePath", "write_file": "Path", "write_to_file": "TargetFile",
+    "edit_file": "Path", "replace_file_content": "TargetFile", "multi_replace_file_content": "TargetFile",
+    "list_dir": "DirectoryPath", "find_by_name": "Pattern", "grep_search": "Query",
+    "run_command": "CommandLine", "search_web": "query", "read_url": "Url", "read_url_content": "Url",
+    "invoke_subagent": "Role",
 }
-_PATH_KEYS = {"file_path", "notebook_path", "path"}
+_PATH_KEYS = {"file_path", "notebook_path", "path", "Path", "AbsolutePath", "TargetFile", "DirectoryPath"}
 # Tools that change a file.
-_CHANGING_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+_CHANGING_TOOLS = {
+    "Write", "Edit", "MultiEdit", "NotebookEdit",
+    "write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content",
+}
 
 
 @dataclass(frozen=True)

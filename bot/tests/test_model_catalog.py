@@ -42,5 +42,44 @@ async def test_list_models_asks_claude_code(monkeypatch):
                 {"value": "sonnet", "displayName": "Sonnet", "description": "Everyday"},
             ]}}})
 
+    async def no_agy(timeout):
+        return []
+
     monkeypatch.setattr(catalog, "_query", fake_query)
+    monkeypatch.setattr(catalog, "_agy_models_safe", no_agy)
     assert [(o.value, o.label) for o in await list_models()] == [("sonnet", "Sonnet — Everyday")]
+
+
+async def test_parse_agy_models_deduplicates_efforts_and_prefixes_non_gemini():
+    from claude_assistant.model_catalog import parse_agy_models
+
+    sample = (
+        "\r⠋ Fetching available models...\r"
+        "gemini-4-neon-high             Gemini 4 Neon (High)\n"
+        "gemini-4-neon-low              Gemini 4 Neon (Low)\n"
+        "gemini-4-hydrogen-medium       Gemini 4 Hydrogen (Medium)\n"
+        "gemini-pro-orchestrator-neon   Orchestrator (Neon)\n"
+        "claude-opus-5-5-high           Claude Opus 5.5 (High)\n"
+        "claude-opus-5-5-low            Claude Opus 5.5 (Low)\n"
+    )
+    assert [(o.value, o.label) for o in parse_agy_models(sample)] == [
+        ("gemini-4-neon", "Gemini 4 Neon"),
+        ("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+        ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"),
+        ("agy/claude-opus-5-5", "Claude Opus 5.5 (agy)"),
+    ]
+
+
+async def test_list_models_merges_claude_and_agy(monkeypatch):
+    import claude_assistant.model_catalog as catalog
+    from claude_assistant.model_catalog import ModelOption
+
+    async def fake_claude(timeout):
+        return [ModelOption("sonnet", "Sonnet")]
+
+    async def fake_agy(timeout):
+        return [ModelOption("gemini-4-neon", "Gemini 4 Neon"), ModelOption("agy/claude-opus-5-5", "Claude Opus 5.5 (agy)")]
+
+    monkeypatch.setattr(catalog, "_claude_models", fake_claude)
+    monkeypatch.setattr(catalog, "_agy_models_safe", fake_agy)
+    assert [o.value for o in await list_models()] == ["sonnet", "gemini-4-neon", "agy/claude-opus-5-5"]

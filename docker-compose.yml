@@ -36,6 +36,7 @@ services:
       # - CLAUB_BACKUP_DIR=/claub-backups
     volumes:
       - claude-home:/root/.claude
+      - gemini-home:/root/.gemini
       - ${CLAUB_DATA_PATH:?Set CLAUB_DATA_PATH in .env}:/claub
       # The backup directory, outside the instance data. Without this mount
       # the bot reports backup failures rather than writing into the container.
@@ -57,3 +58,5 @@ services:
 
 volumes:
   claude-home:
+  # Persists Antigravity CLI (agy) OAuth login for Gemini subscription models (`agy acp --login`).
+  gemini-home:

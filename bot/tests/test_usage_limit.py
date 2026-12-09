@@ -47,6 +47,8 @@ def _assistant(text: str, **extra: Any) -> dict:
 
 def test_the_clis_notice_is_recognised_and_its_reset_read() -> None:
     assert is_notice(NOTICE) and is_notice("You’ve hit your weekly limit · resets Dec 2, 5pm (America/New_York)")
+    assert is_notice("RESOURCE_EXHAUSTED: quota exceeded")
+    assert is_notice("Quota exceeded · resets 6pm (America/New_York)")
     assert not is_notice("Searching for projectors. You've hit your session limit")
     assert notice_reset(NOTICE, NOW) == SIX_PM
     assert notice_reset("You've hit your session limit · resets 6:30pm (America/New_York)", NOW) == SIX_PM + 1800

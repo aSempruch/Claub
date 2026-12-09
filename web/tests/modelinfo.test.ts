@@ -9,6 +9,12 @@ describe("the model and context in a conversation's top bar", () => {
     expect(modelName("claude-3-5-haiku-20241022")).toBe("Haiku 3.5");
     expect(modelName("claude-fable-5-2")).toBe("Fable 5.2");
     expect(modelName("claude-opus-4-6[1m]")).toBe("Opus 4.6");
+    expect(modelName("gemini-4-neon")).toBe("Gemini 4 Neon");
+    expect(modelName("gemini-4-hydrogen-low")).toBe("Gemini 4 Hydrogen");
+    expect(modelName("gemini-3-1-pro")).toBe("Gemini 3.1 Pro");
+    expect(modelName("gemini-pro-orchestrator-neon")).toBe("Orchestrator (Neon)");
+    expect(modelName("agy/claude-opus-5-5")).toBe("Opus 5.5 (agy)");
+    expect(modelName("agy/gemini-4-carbon")).toBe("Gemini 4 Carbon");
     expect(modelName("gpt-5")).toBe("gpt-5");
   });
 

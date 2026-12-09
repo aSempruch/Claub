@@ -20,6 +20,7 @@ class Session:
     cwd: str | None
     created_at: float
     last_used_at: float
+    backend: str = "claude"
 
 
 class Sessions:
@@ -38,6 +39,7 @@ class Sessions:
         return Session(
             conversation_id=row["conversation_id"], generation=row["generation"], session_id=row["session_id"],
             cwd=row["cwd"], created_at=row["created_at"], last_used_at=row["last_used_at"],
+            backend=row["backend"] if "backend" in row.keys() and row["backend"] else "claude",
         )
 
     def current_id(self, conversation_id: str) -> str | None:
@@ -45,7 +47,8 @@ class Sessions:
         return session.session_id if session else None
 
     def set(
-        self, conversation_id: str, session_id: str, cwd: str | None = None, *, generation: int | None = None,
+        self, conversation_id: str, session_id: str, cwd: str | None = None, *,
+        generation: int | None = None, backend: str = "claude",
     ) -> None:
         """Record *session_id* for the conversation's *generation* (default its current one).
 
@@ -60,12 +63,14 @@ class Sessions:
                     raise KeyError(conversation_id)
                 generation = row["generation"]
             self._db.execute(
-                "INSERT INTO sessions(conversation_id, generation, session_id, cwd, created_at, last_used_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)"
+                "INSERT INTO sessions(conversation_id, generation, session_id, cwd, created_at, last_used_at, backend)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(conversation_id, generation) DO UPDATE SET"
-                " created_at=CASE WHEN session_id=excluded.session_id THEN created_at ELSE excluded.created_at END,"
-                " session_id=excluded.session_id, cwd=COALESCE(excluded.cwd, cwd), last_used_at=excluded.last_used_at",
-                (conversation_id, generation, session_id, cwd, now, now),
+                " created_at=CASE WHEN session_id=excluded.session_id AND backend=excluded.backend"
+                " THEN created_at ELSE excluded.created_at END,"
+                " session_id=excluded.session_id, cwd=COALESCE(excluded.cwd, cwd),"
+                " last_used_at=excluded.last_used_at, backend=excluded.backend",
+                (conversation_id, generation, session_id, cwd, now, now, backend),
             )
 
     def clear(self, conversation_id: str) -> None:

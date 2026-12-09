@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { leftText, levelOf, untilText, usageView } from "../src/model/usage.ts";
+import { leftText, levelOf, providerUsageViews, untilText, usageView } from "../src/model/usage.ts";
 
 const frame = {
   type: "usage" as const,
@@ -32,5 +32,29 @@ describe("usage meter", () => {
   it("says how long until a reset", () => {
     expect([untilText(30), untilText(42 * 60), untilText(3 * 3600 + 5 * 60), untilText(2 * 86400 + 4 * 3600)])
       .toEqual(["1m", "42m", "3h 05m", "2d 4h"]);
+  });
+  it("groups multi-provider usage with Claude first and Gemini second", () => {
+    const multi = {
+      ...frame,
+      providers: {
+        gemini: {
+          label: "Gemini",
+          five_hour: { utilization: 0.2, resets_at: 1000 + 3600 },
+          seven_day: { utilization: 0.07, resets_at: 1000 + 5 * 86400 },
+          observed_at: 950,
+        },
+        claude: {
+          label: "Claude",
+          five_hour: frame.five_hour,
+          seven_day: frame.seven_day,
+          observed_at: 900,
+        },
+      },
+    };
+    const views = providerUsageViews(multi, 1000);
+    expect(views.map((v) => [v.key, v.badge, v.windows.map((w) => w.pct)])).toEqual([
+      ["claude", "C", [16, 83]],
+      ["gemini", "G", [20, 7]],
+    ]);
   });
 });

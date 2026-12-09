@@ -23,7 +23,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from claude_assistant.agy_process import AgyProcess
 from claude_assistant.archive import ArchiveRegistry
+from claude_assistant.backends import BACKEND_AGY, BACKEND_CLAUDE, backend_of
 from claude_assistant.call_transcript import RECAP_HEADING, RECAP_INTRO, call_transcript
 from claude_assistant.claude_process import (
     REMOTE_PERMISSION_MODE, REMOTE_PORTS, AgentProcess, AuthenticationError, BackgroundTask, ConfigurationError,
@@ -245,7 +247,8 @@ def build_agent_process(
     effort = effort_override or (settings.effort if settings else None) or config.effort
     compact_pct = None if default_compaction else (
         (settings.compact_pct if settings else None) or config.compact_pct)
-    return AgentProcess(
+    process_cls = AgyProcess if backend_of(model) == BACKEND_AGY else AgentProcess
+    return process_cls(
         config_dir=config_dir,
         host_config=remote is not None or not generated_config(config_dir),
         remote=remote,
@@ -516,7 +519,10 @@ class AgentRuntime:
         the user's own (``runtime.claude_config: host``) Claub passes no settings or environment of its own."""
         return generated_config(self.config_dir)
 
-    def authentication_message(self) -> str:
+    def authentication_message(self, backend: str | None = None) -> str:
+        if backend == BACKEND_AGY:
+            return ("Antigravity (Gemini) rejected this server's credentials (`agy acp --login` on the server). "
+                    "Renew them and retry.")
         return ("Claude rejected this server's credentials (`claude auth status` on the server says which). "
                 "Renew them and restart Claub.")
 
@@ -631,7 +637,10 @@ class AgentRuntime:
             mcp_configs=[],
             granted=given,
             disallowed_skills=disallowed_skills(self.config, settings, self.all_skills),
-            model_override=(resolve_voice_model(self.config, settings, self.conversation_voice_model(conv)) if voice
+            model_override=(resolve_voice_model(
+                                self.config, settings, self.conversation_voice_model(conv),
+                                backend=backend_of(self.effective_model(agent, conv)),
+                            ) if voice
                             else self.conversation_model(conv)),
             debug=quiet,
             hooks_enabled=not quiet,
@@ -678,9 +687,24 @@ class AgentRuntime:
                        known=self.store.topics.known_tools(), reported=self.reported_servers(definitions))
 
     async def _start_agent(self, name: str, conv: str, *, recap: bool = False) -> AgentProcess:
-        """Start a process for conversation *conv* of agent *name*, resuming its session (*recap*: ``build_process``)."""
+        """Start a process for conversation *conv* of agent *name*, resuming its session (*recap*: ``build_process``).
+
+        When the conversation's model switched to a different backend than the stored session
+        (e.g. Claude ↔ Gemini), the old backend's session id cannot be resumed: clear it and
+        start the new backend with a transcript recap instead.
+        """
+        stored = self.store.sessions.current(conv)
+        wanted_backend = backend_of(self.effective_model(name, conv))
+        session_id = stored.session_id if stored else None
+        if stored is not None and stored.backend != wanted_backend:
+            log.info(
+                "Conversation %s (%s) switched backend (%s → %s); starting fresh with a recap",
+                conv, name, stored.backend, wanted_backend,
+            )
+            self.store.sessions.clear(conv)
+            session_id = None
+            recap = True
         process = self.build_process(name, conv, recap=recap)
-        session_id = self.store.sessions.current_id(conv)
         try:
             await self._start_or_retry(process, name, conv, session_id)
         except Exception as exc:
@@ -1617,7 +1641,8 @@ class AgentRuntime:
     def _keep_session(self, conv: str, process: AgentProcess, generation: int) -> None:
         """Store the session *process* ran *conv*'s turn in, for the *generation* the turn began in."""
         if process.session_id:
-            self.store.sessions.set(conv, process.session_id, str(process.cwd), generation=generation)
+            backend = getattr(process, "backend", BACKEND_CLAUDE)
+            self.store.sessions.set(conv, process.session_id, str(process.cwd), generation=generation, backend=backend)
 
     def _turn_done(self, slot: _Slot, process: AgentProcess, generation: int) -> None:
         """A turn of *slot*'s conversation ended on *process*: keep its session, note its end and context reading, and
@@ -1705,7 +1730,7 @@ class AgentRuntime:
 
     def _track_idle(self, agent_name: str, conv: str, process: AgentProcess) -> None:
         """Note the end of a turn in *conv*, for compacting it once it is idle."""
-        if not process.session_id or process.context_pct is None:
+        if not getattr(process, "supports_idle_compaction", True) or not process.session_id or process.context_pct is None:
             self._idle_convs.pop(conv, None)
             return
         self._idle_convs[conv] = IdleConversation(
@@ -1783,7 +1808,8 @@ class AgentRuntime:
                 return None
             self.health.ok(f"idle_compaction:{agent_name}")
             if process.session_id:
-                self.store.sessions.set(conv, process.session_id, str(process.cwd))
+                backend = getattr(process, "backend", BACKEND_CLAUDE)
+                self.store.sessions.set(conv, process.session_id, str(process.cwd), backend=backend)
         if result.strip():
             log.info("Idle compaction of %s did nothing: %s", conv, result.strip())
             return None

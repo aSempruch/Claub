@@ -25,7 +25,7 @@ def test_a_new_database_is_created_and_migrated(tmp_path: Path) -> None:
     db = Database(path)
     try:
         assert path.exists()
-        assert db.schema_version == LATEST == 17
+        assert db.schema_version == LATEST == 18
         tables = {r["name"] for r in db.all("SELECT name FROM sqlite_master WHERE type='table'")}
         assert TABLES <= tables
     finally:
@@ -332,7 +332,7 @@ def test_version_10_adds_a_messages_summary(tmp_path: Path) -> None:
     db.close()
     store = Store(Database(path))
     try:
-        assert store.db.schema_version == 17
+        assert store.db.schema_version == 18
         old = store.messages.record("c_1", "agent", "chat", shown="Plain.", said="Plain.")
         assert store.messages.get(old.id).summary is None
         new = store.messages.record("c_1", "agent", "chat", shown="The report.", summary="Short.")
@@ -353,7 +353,7 @@ def test_version_11_adds_a_conversations_background(tmp_path: Path) -> None:
     db.close()
     store = Store(Database(path))
     try:
-        assert store.db.schema_version == 17
+        assert store.db.schema_version == 18
         assert store.conversations.get("c_1").background == ()
         seq = store.conversations.get("c_1").seq
         task = {"id": "b1", "description": "npm run dev", "kind": "local_bash", "started_at": 5.0}
@@ -397,7 +397,7 @@ def test_version_16_indexes_the_hot_lookups_and_clears_drawn_numbers(tmp_path: P
     db.close()
     db = Database(path)
     try:
-        assert db.schema_version == 17
+        assert db.schema_version == 18
         assert [tuple(r) for r in db.all("SELECT seq, kind FROM changes")] == [(deleted, "stamp.deleted")]
         assert db.next_seq("message") == deleted + 1
         plans = {

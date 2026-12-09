@@ -29,6 +29,7 @@ from pathlib import Path
 
 
 from claude_assistant.archive import ConversationArchive
+from claude_assistant.backends import BACKEND_AGY, parse_model
 from claude_assistant.firing_history import FiringHistory
 from claude_assistant.health import Health
 from claude_assistant.memory_tidy import tidy_due
@@ -186,9 +187,14 @@ async def run_triage(
     CLI refreshes.
     """
     workdir = cwd or Path(tempfile.gettempdir())
+    backend, cli_model = parse_model(model)
+    if backend == BACKEND_AGY:
+        argv = ["agy", "-p", "--output-format", "text", *(("--model", cli_model) if cli_model else ())]
+    else:
+        argv = ["claude", "-p", *(("--model", cli_model) if cli_model else ()), "--no-session-persistence", *extra_args]
     try:
         proc = await asyncio.create_subprocess_exec(
-            "claude", "-p", *(("--model", model) if model else ()), "--no-session-persistence", *extra_args,
+            *argv,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,

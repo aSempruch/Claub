@@ -3,7 +3,7 @@ import type { Row } from "../model/tree.ts";
 import type { Topic } from "@protocol";
 import { conversationMark, isWorking } from "../model/tree.ts";
 import { ago, due, elapsed } from "../model/fmt.ts";
-import { untilText, usageView } from "../model/usage.ts";
+import { providerUsageViews, untilText } from "../model/usage.ts";
 import { backgroundLine, backgroundTasks, ranFor, taskKind } from "../model/background.ts";
 import type { Conversation } from "@protocol";
 import type { App } from "./app.ts";
@@ -276,23 +276,33 @@ export function HomeRow(props: { app: App; row: Row; n: Numbering }) {
   }
 }
 
-/** The subscription's usage beside the title (2.10): the five-hour window and the week, as the last turn left them. */
+/** The subscription's usage beside the title (2.10; multi-provider in 2.20). */
 function UsageMeter({ app }: { app: App }) {
   const now = app.store.serverNow();
-  const windows = usageView(app.store.usage, now);
-  if (windows.length === 0) return null;
+  const providers = providerUsageViews(app.store.usage, now);
+  if (providers.length === 0) return null;
   const skew = app.store.skew;
-  const asOf = app.store.usage ? ago(app.store.usage.observed_at, now) : "";
-  const title = windows.map((w) => `${w.long}: ${w.pct}% used, ` + (w.resetsIn === null ? "reset since"
-    : `resets ${due(w.resetsAt, now, skew)} (in ${untilText(w.resetsIn)})`)).join("\n")
-    + `\nAs of the last turn${asOf === "now" ? ", just now" : `, ${asOf} ago`}`;
+  const multi = providers.length > 1;
+  const title = providers.map((p) => {
+    const asOf = ago(p.observedAt, now);
+    const lines = p.windows.map((w) => `${multi ? `${p.label} ` : ""}${w.long}: ${w.pct}% used, `
+      + (w.resetsIn === null ? "reset since" : `resets ${due(w.resetsAt, now, skew)} (in ${untilText(w.resetsIn)})`));
+    return `${lines.join("\n")}\n${multi ? `${p.label}: as` : "As"} of the last turn${asOf === "now" ? ", just now" : `, ${asOf} ago`}`;
+  }).join("\n\n");
   return (
-    <span class="usage" role="img" aria-label={title} title={title}>
-      {windows.map((w) => (
-        <span key={w.short} class={"usagewin " + w.level}>
-          <span class="usagelabel">{w.left}</span>
-          <span class="usagebar"><i style={{ width: `${Math.min(100, w.pct)}%` }} /></span>
-          <span class="usagepct">{w.pct}%</span>
+    <span class={"usage" + (multi ? " multi" : "")} role="img" aria-label={title} title={title}>
+      {providers.map((p) => (
+        <span key={p.key} class="usagegroup">
+          {multi && <span class="usagebadge" aria-hidden="true">{p.badge}</span>}
+          <span class="usagewins">
+            {p.windows.map((w) => (
+              <span key={w.short} class={"usagewin " + w.level}>
+                <span class="usagelabel">{w.left}</span>
+                <span class="usagebar"><i style={{ width: `${Math.min(100, w.pct)}%` }} /></span>
+                <span class="usagepct">{w.pct}%</span>
+              </span>
+            ))}
+          </span>
         </span>
       ))}
     </span>

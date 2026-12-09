@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 19
+    "minor": 20
   },
   "$defs": {
     "Step": {
@@ -2131,8 +2131,51 @@
       ],
       "additionalProperties": false
     },
+    "ProviderUsage": {
+      "description": "One subscription provider's usage windows (2.20, e.g. claude or gemini).",
+      "type": "object",
+      "properties": {
+        "label": {
+          "description": "Short display name for the subscription (e.g. Claude, Gemini).",
+          "type": "string"
+        },
+        "five_hour": {
+          "description": "The rolling five-hour window; null when not reported.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UsageWindow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "seven_day": {
+          "description": "The weekly window; null when not reported.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UsageWindow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_at": {
+          "description": "When these numbers were observed (Unix seconds).",
+          "type": "number"
+        }
+      },
+      "required": [
+        "label",
+        "five_hour",
+        "seven_day",
+        "observed_at"
+      ],
+      "additionalProperties": false
+    },
     "UsageFrame": {
-      "description": "How much of the Claude subscription's limits is used (ephemeral, 2.10): sent after `caught_up` when the server knows it, and whenever it changes. The numbers are those Claude reported with the instance's last model response, so use elsewhere on the subscription shows only after its next turn.",
+      "description": "How much of the subscription limits is used (ephemeral, 2.10; per-provider map in 2.20): sent after `caught_up` when the server knows it, and whenever it changes.",
       "type": "object",
       "properties": {
         "type": {
@@ -2161,8 +2204,15 @@
           ]
         },
         "observed_at": {
-          "description": "When Claude reported these numbers (Unix seconds).",
+          "description": "When these numbers were reported (Unix seconds).",
           "type": "number"
+        },
+        "providers": {
+          "description": "Per-provider subscription usage (2.20), keyed by provider id (e.g. claude, gemini). Optional for older servers.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ProviderUsage"
+          }
         }
       },
       "required": [

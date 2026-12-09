@@ -43,7 +43,7 @@ def test_an_instance_without_the_app_is_unchanged(monkeypatch, tmp_path) -> None
     core = _main(monkeypatch, tmp_path, 'app_enabled: false\n')["core"]
     assert [c.name for c in core._connectors] == ["discord"] and core.home.name == "discord"
     store = core.runtime.store
-    assert store.db.schema_version == 17
+    assert store.db.schema_version == 18
     assert store.db.one("SELECT value FROM meta WHERE key='resolved_defaults'") is None
     assert all("color" not in t.settings for t in store.topics.all()), "no colour is stored without the app"
     assert core.outreach.name == "discord"

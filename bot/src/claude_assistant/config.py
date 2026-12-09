@@ -202,18 +202,28 @@ class AssistantConfig:
     router_enabled: bool = True
 
 
+VOICE_MODEL_BACKENDS = frozenset({"claude", "agy", "gemini"})
+
+
 def _voice_models(raw: dict, context: str) -> dict[str, str]:
     models = raw["voice_models"] if "voice_models" in raw else {}
-    if not isinstance(models, dict) or set(models) - {"claude"}:
-        raise ValueError(f"{context}.voice_models must map claude to a model name")
+    if not isinstance(models, dict) or set(models) - VOICE_MODEL_BACKENDS:
+        raise ValueError(f"{context}.voice_models must map claude, agy or gemini to a model name")
     return {key: validate_model(model) for key, model in models.items()}
 
 
-def resolve_voice_model(config: AssistantConfig, settings: Any, conversation: str | None = None) -> str | None:
+def resolve_voice_model(
+    config: AssistantConfig, settings: Any, conversation: str | None = None, *, backend: str | None = None,
+) -> str | None:
     """The voice copy's model: the conversation's own (*conversation*), else its topic's (inherited)
-    ``voice.model``, else the instance's ``voice_models.claude``; None leaves it to the chat model's resolution."""
+    ``voice.model``, else the instance's ``voice_models`` for *backend* (falling back to ``claude``);
+    None leaves it to the chat model's resolution."""
     voice = getattr(settings, "voice", None) or {}
-    return conversation or voice.get("model") or config.voice_models.get("claude")
+    if conversation or voice.get("model"):
+        return conversation or voice.get("model")
+    if backend == "agy":
+        return config.voice_models.get("agy") or config.voice_models.get("gemini")
+    return config.voice_models.get("claude")
 
 
 def resolve_voice_name(config: AssistantConfig, settings: Any, default: str | None = None) -> str | None:
