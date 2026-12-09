@@ -1665,6 +1665,8 @@ class _OwnTurns(_FakeProcess):
 
     async def read_own_turn(self, on_event=None):
         self.busy = True
+        if on_event is not None:
+            on_event(Narration("checking the results"))
         self.reading.set()
         try:
             await self.gate.wait()
@@ -1715,6 +1717,70 @@ async def test_a_turn_the_process_began_runs_as_a_turn_of_its_conversation(runti
     said = [m.said for m in runtime.store.messages.said_in(conv)]
     assert said == ["the task finished"]
     assert posted == [("main", conv, "the task finished", posted[0][3])] and posted[0][3] is not None
+
+
+@pytest.mark.asyncio
+async def test_a_turn_the_process_began_is_logged_and_shown_live(runtime) -> None:
+    import contextlib
+    conv = thread(runtime, 1)
+    order: list[str] = []
+    events: list = []
+    shown: list[tuple] = []
+
+    @contextlib.asynccontextmanager
+    async def showing(agent, conv_id, turn):
+        shown.append((agent, conv_id, turn, runtime.store.turns.get(turn)["state"]))
+        yield events.append
+        order.append("shown")
+
+    async def on_unprompted(agent, conv_id, text, message_id):
+        order.append("posted")
+    runtime.showing_own_turn = showing
+    runtime.on_unprompted = on_unprompted
+    process, _ = _own_turn_slot(runtime, conv)
+    process.on_turn_begun()
+    await asyncio.wait_for(process.reading.wait(), 1)
+    [(agent, conv_id, turn, state)] = shown
+    assert (agent, conv_id, state) == ("main", conv, "running")
+    assert runtime.store.conversations.facts([conv])[conv].turn_id == turn  # clients see its id while it runs
+    assert events == [Narration("checking the results")]
+    process.gate.set()
+    await asyncio.gather(*runtime._own_turns)
+    row = runtime.store.turns.get(turn)
+    assert (row["kind"], row["state"]) == ("own", "replied")
+    assert [m.turn_id for m in runtime.store.messages.said_in(conv)] == [turn]  # its reply is that turn's
+    assert order == ["shown", "posted"]  # the live turn ends before its reply shows
+
+
+@pytest.mark.asyncio
+async def test_a_turn_the_process_began_runs_on_when_showing_it_fails(runtime) -> None:
+    conv = thread(runtime, 1)
+
+    def showing(agent, conv_id, turn):
+        raise RuntimeError("no place to show it")
+    runtime.showing_own_turn = showing
+    runtime.on_unprompted = AsyncMock()
+    process, _ = _own_turn_slot(runtime, conv)
+    process.on_turn_begun()
+    process.gate.set()
+    await asyncio.sleep(0)
+    await asyncio.gather(*runtime._own_turns)
+    runtime.on_unprompted.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_own_turn_is_logged_failed(runtime) -> None:
+    from claude_assistant.claude_process import OwnTurnFailed
+    conv = thread(runtime, 1)
+    runtime.on_unprompted = AsyncMock()
+    process, _ = _own_turn_slot(runtime, conv)
+    process.outcome = OwnTurnFailed("it died", None, timed_out=False)
+    process.on_turn_begun()
+    process.gate.set()
+    await asyncio.sleep(0)
+    await asyncio.gather(*runtime._own_turns)
+    [row] = runtime.store.turns.for_conversation(conv)
+    assert (row["kind"], row["state"], row["error"]) == ("own", "failed", "it died")
 
 
 @pytest.mark.asyncio

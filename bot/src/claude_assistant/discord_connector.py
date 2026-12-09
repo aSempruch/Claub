@@ -546,6 +546,17 @@ class DiscordConnector:
         await self._deliver_result(thread, agent, text)
         return True
 
+    @contextlib.asynccontextmanager
+    async def showing_turn(self, agent: str, conversation_id: str, turn_id: int | None):
+        """Show a turn the agent's process began on its own in its thread as it runs (``_showing_tools``)."""
+        thread_id = self._thread_id(conversation_id)
+        thread = await self._find_thread(thread_id) if thread_id is not None else None
+        if thread is None:
+            yield None
+            return
+        async with self._showing_tools(thread, agent, conversation_id) as on_event:
+            yield on_event
+
     async def note(self, agent: str, conversation_id: str, notice: Notice) -> bool:
         """Post Claub's *notice* in an existing thread as one silent message; False when the thread is gone.
 

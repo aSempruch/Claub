@@ -379,3 +379,45 @@ def test_a_wait_for_a_send_under_way_wakes_when_it_ends_without_polling(h, monke
     result, ended = asyncio.run(scenario())
     assert result is None and len(reads) <= 3 and reads[-1] - ended < 0.05
     assert dict(v2._sending) == {} and not v2._send_ended
+
+
+def test_a_turn_the_process_began_on_its_own_streams_like_a_sent_one(h, monkeypatch) -> None:
+    """A turn the CLI began on a background task's notification streams its items and reply to the sockets, Stop
+    reaches it, and its activity is kept before its reply (``AppConnector.showing_turn``)."""
+    import asyncio
+
+    from claude_assistant.turn_events import Narration, TextDelta, ToolUse
+
+    cid = _start(h)["conversation"]["id"]
+    _idle(h, cid)
+    frames: list[dict] = []
+    monkeypatch.setattr(h.app.v2.events, "ephemeral", frames.append)
+    turn = h.store.turns.queue(cid, "own")
+    seen: dict = {}
+
+    async def scenario():
+        async with h.app.showing_turn("main", cid, turn) as on_event:
+            on_event(Narration("checking the e2e run"))
+            on_event(ToolUse("Bash", {"command": "npm test", "description": "Run the tests"}))
+            await asyncio.sleep(0.6)  # past the items' flush interval
+            on_event(TextDelta("all green"))
+            seen["live"] = h.app.v2.live_turns.get(cid)
+            seen["stoppable"] = cid in h.app._running
+        seen["after"] = (cid in h.app.v2.live_turns, cid in h.app._running)
+
+    h.run(scenario)
+    assert seen["live"] is not None and seen["live"].turn_id == f"u_{turn}" and seen["stoppable"]
+    assert seen["after"] == (False, False)
+    kinds = [f["type"] for f in frames]
+    assert "activity" in kinds and "reply_delta" in kinds
+    assert all(f["turn_id"] == f"u_{turn}" for f in frames if f["type"] in ("activity", "reply_delta"))
+    [kept] = [m for m in h.store.messages.list_for_client(cid) if m.notice == "activity"]
+    assert kept.turn_id == turn
+
+
+def test_a_turn_the_process_began_in_an_unknown_conversation_shows_nowhere(h) -> None:
+    async def scenario():
+        async with h.app.showing_turn("main", "c_nowhere", None) as on_event:
+            return on_event
+
+    assert h.run(scenario) is None
