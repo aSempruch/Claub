@@ -205,7 +205,9 @@ test("messages keep their size: the time is always shown, the cursor and the mou
     const sizes = () => messages.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
     await expect(messages.locator(".when")).toHaveCount(2);
     for (const w of await messages.locator(".when").all()) await expect(w).toBeVisible();
-    const before = await sizes();
+    // Settled first: the reload's layout can still be landing.
+    let before = await sizes();
+    await expect.poll(async () => { const now = await sizes(); const same = JSON.stringify(now) === JSON.stringify(before); before = now; return same; }).toBe(true);
     await messages.first().hover();
     expect(await sizes()).toEqual(before);
     await messages.last().hover();
@@ -396,9 +398,12 @@ test("a turn Claub started after a restart opens with a wake divider", async ({ 
   await expect(divider.locator("svg")).toHaveCount(1);
   // On a phone the label wraps inside the pane instead of running off it.
   await page.setViewportSize({ width: 360, height: 780 });
-  const label = await divider.locator(".label").boundingBox();
-  const row = await page.locator('[data-pane="conv"] .row.kind-wake').boundingBox();
-  expect(label!.x + label!.width).toBeLessThanOrEqual(row!.x + row!.width + 0.5);
+  // Polled: the narrow layout lands a frame or more after the resize.
+  await expect.poll(async () => {
+    const label = (await divider.locator(".label").boundingBox())!;
+    const row = (await page.locator('[data-pane="conv"] .row.kind-wake').boundingBox())!;
+    return label.x + label.width <= row.x + row.width + 0.5;
+  }).toBe(true);
 });
 
 test("the agent's messages over a minute apart are divided, ones close together are not", async ({ page }) => {

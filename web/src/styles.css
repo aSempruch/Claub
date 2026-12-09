@@ -333,6 +333,7 @@ button.seg:hover { text-decoration: underline; }
    It sits behind the scroller and the box (they come later in the pane and are position: relative). Queued: grey and slow. */
 .aurora { position: absolute; left: 0; right: 0; bottom: 0; height: 190px; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity 0.9s ease; z-index: 0;
   -webkit-mask: linear-gradient(to top, #000 30%, transparent); mask: linear-gradient(to top, #000 30%, transparent); }
+.aurora.idle { visibility: hidden; transition: opacity 0.9s ease, visibility 0s linear 0.9s; } /* not painted at all once faded */
 .aurora.working, .aurora.writing { opacity: 1; }
 .aurora.queued { opacity: 0.55; }
 .aurora i { position: absolute; bottom: -90px; width: 46%; height: 190px; border-radius: 50%; filter: blur(42px); opacity: 0.55; }

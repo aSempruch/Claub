@@ -215,10 +215,10 @@ function LiveTurn(props: { app: App; convId: string }) {
  *  no words, no blob). Grey and slow while queued; fades out when the turn ends. "working · 42s" is its status label. */
 function Aurora(props: { app: App; convId: string }) {
   const { app } = props;
-  useTick(1000);
   const conv = app.conversation(props.convId);
   const turn = app.store.liveTurn(props.convId);
   const run = conv?.run ?? "idle";
+  useTick(1000, run === "running");
   const state = run === "idle" ? "idle" : run === "queued" ? "queued" : turn?.text ? "writing" : "working";
   const since = conv?.run_started_at ?? null;
   const label = state === "working" && since !== null ? `working · ${elapsed(app.store.serverNow() - since)}` : state;
