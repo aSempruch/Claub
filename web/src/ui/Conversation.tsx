@@ -592,7 +592,8 @@ export function ConversationPane() {
   const rows = app.convRows();
   const n = numbering(app, "conv");
   const topicId = app.convTopicId();
-  const topicModel = app.store.topics.get(topicId ?? "")?.resolved?.model?.value ?? null;
+  const resolvedModel = app.store.topics.get(topicId ?? "")?.resolved?.model?.value;
+  const topicModel = typeof resolvedModel === "string" ? resolvedModel : null;
   const path = conv?.topic_path.length ? conv.topic_path : app.pathOf(topicId);
   const pending = id.startsWith("new:") ? app.store.outbox.find((o) => o.client_id === id.slice(4)) : undefined;
   const routing = pending?.kind === "route";
