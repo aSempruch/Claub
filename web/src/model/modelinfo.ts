@@ -51,6 +51,52 @@ export function modelName(id: string): string {
 }
 
 /**
+ * Look up a per-model default effort level (protocol 2.27), matching the server's `model_default_effort`:
+ * exact match, then stripping any `[variant]` suffix, then the Claude CLI family alias for bare `claude-*` ids.
+ */
+export function modelDefaultEffort(
+  model: string | null | undefined,
+  modelEfforts: Record<string, string> | null | undefined,
+): string | null {
+  if (!model || !modelEfforts) return null;
+  if (modelEfforts[model]) return modelEfforts[model];
+  const base = model.replace(/\[.*\]$/, "");
+  if (modelEfforts[base]) return modelEfforts[base];
+  if (base.startsWith("claude-")) {
+    const parts = base.split("-").slice(1).filter((p) => !/^\d{8}$/.test(p));
+    if (parts.length > 1 && EFFORT_WORDS.has(parts[parts.length - 1])) parts.pop();
+    const words = parts.filter((p) => p && !/^\d+$/.test(p));
+    if (words.length === 1 && modelEfforts[words[0]]) return modelEfforts[words[0]];
+  }
+  return null;
+}
+
+/**
+ * Effective default effort for a draft or conversation without its own `effort_override`,
+ * matching the server's `resolve_effort`:
+ * 1. Per-model default when the conversation overrides the model
+ * 2. Topic's own/inherited effort (`topicEffortFrom !== null`)
+ * 3. Per-model default for the effective model
+ * 4. Instance default (`topicEffortFrom === null`)
+ */
+export function resolveDefaultEffort(opts: {
+  draftModel?: string | null;
+  topicModel?: string | null;
+  resolvedEffort?: { value: unknown; from: string | null } | null;
+  modelEfforts?: Record<string, string> | null;
+}): string | null {
+  const draftModel = opts.draftModel?.trim() || null;
+  const effectiveModel = draftModel || opts.topicModel || null;
+  const perModel = modelDefaultEffort(effectiveModel, opts.modelEfforts);
+  if (draftModel && perModel) return perModel;
+  const effortVal = typeof opts.resolvedEffort?.value === "string" ? opts.resolvedEffort.value : null;
+  const topicEffort = opts.resolvedEffort?.from ? effortVal : null;
+  if (topicEffort) return topicEffort;
+  if (perModel) return perModel;
+  return effortVal;
+}
+
+/**
  * Re-orders and marks *list* with *pinned* first (in *pinned*'s order), matching the server's `with_pins`.
  * Leaves *list* untouched when *pinned* is absent (an older server that does not pin models).
  */

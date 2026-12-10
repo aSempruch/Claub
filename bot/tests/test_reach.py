@@ -23,7 +23,7 @@ REMINDER_KEYS = {
     "id", "agent", "conversation_id", "text", "reminder", "step", "top_step", "state",
     "snoozed_until", "next_escalation_at", "created_at", "updated_at", "outcomes",
 }
-SETTINGS_KEYS = {"quiet_hours", "escalation", "default_ceiling", "pinned_models"}
+SETTINGS_KEYS = {"quiet_hours", "escalation", "default_ceiling", "pinned_models", "model_efforts"}
 NY = ZoneInfo("America/New_York")
 T0 = datetime(2026, 11, 9, 12, 0, tzinfo=NY).timestamp()  # a Monday noon, outside any quiet hours
 
@@ -208,7 +208,8 @@ def test_settings_patch_merges_escalation() -> None:
     assert type(s.merged({"escalation": {"ring_s": 30.0}}).escalation.ring_s) is int
     assert s.merged({"escalation": {"ring_s": None}}).escalation.ring_s == 45
     for bad in ({"escalation": None}, {"escalation": {"ring_s": 30.5}}, {"escalation": {"ring_s": 0}},
-                {"default_ceiling": "shout"}, {"pinned_models": [1]}):
+                {"default_ceiling": "shout"}, {"pinned_models": [1]}, {"model_efforts": ["high"]},
+                {"model_efforts": {"opus": "turbo"}}):
         with pytest.raises(ValueError):
             s.merged(bad)
     with pytest.raises(ValueError):

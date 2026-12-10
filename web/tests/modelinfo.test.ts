@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyPinnedModels, modelInfo, modelName, shortModelLabel, visibleModels } from "../src/model/modelinfo.ts";
+import { applyPinnedModels, modelDefaultEffort, modelInfo, modelName, resolveDefaultEffort, shortModelLabel, visibleModels } from "../src/model/modelinfo.ts";
 import { NoPersistence } from "../src/data/db.ts";
 import { Store } from "../src/data/store.ts";
 import { App, MODELS_TTL_MS } from "../src/ui/app.ts";
@@ -145,5 +145,46 @@ describe("long-lived model catalog cache", () => {
     const refreshed = await app.loadModels();
     expect(calls).toBe(1);
     expect(refreshed.map((m) => m.value)).toEqual(["opus"]);
+  });
+});
+
+describe("per-model default effort (2.27)", () => {
+  const efforts = { "gemini-4-neon": "high", opus: "medium" };
+
+  it("matches exact id, variant suffix, and Claude CLI family alias, never agy/", () => {
+    expect(modelDefaultEffort("gemini-4-neon", efforts)).toBe("high");
+    expect(modelDefaultEffort("opus", efforts)).toBe("medium");
+    expect(modelDefaultEffort("opus[1m]", efforts)).toBe("medium");
+    expect(modelDefaultEffort("claude-opus-5-5", efforts)).toBe("medium");
+    expect(modelDefaultEffort("agy/claude-opus-5-5", efforts)).toBeNull();
+    expect(modelDefaultEffort("sonnet", efforts)).toBeNull();
+  });
+
+  it("follows precedence between draft model override, topic effort, model default, and instance default", () => {
+    // No topic effort: model default beats instance default.
+    expect(resolveDefaultEffort({
+      topicModel: "claude-opus-5-5",
+      resolvedEffort: { value: "xhigh", from: null },
+      modelEfforts: efforts,
+    })).toBe("medium");
+    // Topic sets effort: holds for topic's model, yields to per-model default when draft picks another model.
+    expect(resolveDefaultEffort({
+      topicModel: "claude-opus-5-5",
+      resolvedEffort: { value: "low", from: "t_1" },
+      modelEfforts: efforts,
+    })).toBe("low");
+    expect(resolveDefaultEffort({
+      draftModel: "gemini-4-neon",
+      topicModel: "claude-opus-5-5",
+      resolvedEffort: { value: "low", from: "t_1" },
+      modelEfforts: efforts,
+    })).toBe("high");
+    // Draft picks a model with no per-model default: falls back to topic effort.
+    expect(resolveDefaultEffort({
+      draftModel: "sonnet",
+      topicModel: "claude-opus-5-5",
+      resolvedEffort: { value: "low", from: "t_1" },
+      modelEfforts: efforts,
+    })).toBe("low");
   });
 });

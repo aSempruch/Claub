@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 26
+    "minor": 27
   },
   "$defs": {
     "Step": {
@@ -1466,6 +1466,13 @@
           "description": "Model ids (`ModelOption.value`) every model picker shows first, in this order; the rest go behind \"More\". `GET /models` marks them `pinned`. Added in 2.24 (an older server leaves it out).",
           "type": "array",
           "items": {
+            "type": "string"
+          }
+        },
+        "model_efforts": {
+          "description": "Default effort level per model id (e.g. `{\"gemini-4-neon\": \"high\", \"opus\": \"medium\"}`), used when no conversation effort is set and either the conversation overrode the model or no topic effort is set. Added in 2.27 (an older server leaves it out).",
+          "type": "object",
+          "additionalProperties": {
             "type": "string"
           }
         }
@@ -3775,6 +3782,16 @@
           ],
           "items": {
             "type": "string"
+          }
+        },
+        "model_efforts": {
+          "description": "Default effort level per model id, merged per key; a null value clears that model's default. Added in 2.27.",
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

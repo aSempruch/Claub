@@ -880,12 +880,13 @@ class AppV2:
     async def _patch_settings(self, request: Request) -> Response:
         """``PATCH /settings``: quiet hours (null turns them off) and the escalation timings (merged per key, a
         null key back to its default), ``default_ceiling``, the loudest step of a topic whose
-        chain sets none (every topic's ``resolved.ceiling`` follows it), and ``pinned_models`` (2.24; null
-        restores the default), which ``GET /models`` lists first and marks."""
+        chain sets none (every topic's ``resolved.ceiling`` follows it), ``pinned_models`` (2.24; null
+        restores the default), which ``GET /models`` lists first and marks, and ``model_efforts`` (2.27;
+        merged per model id, null clears a model's default)."""
         body = await self._body(request)
         try:
             settings = await self.core.update_settings(
-                {k: body[k] for k in ("quiet_hours", "escalation", "default_ceiling", "pinned_models") if k in body})
+                {k: body[k] for k in ("quiet_hours", "escalation", "default_ceiling", "pinned_models", "model_efforts") if k in body})
         except ValueError as exc:
             raise Refusal(400, "bad_request", f"{exc}.") from None
         if self.defaults["ceiling"] != settings.default_ceiling.label:

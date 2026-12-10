@@ -173,6 +173,7 @@ class ClaubCore:
         runtime.on_released = self._release_browser
         runtime.on_unprompted = self.post_unprompted
         runtime.showing_own_turn = self.showing_turn
+        runtime.model_efforts = self.model_efforts
         self._browser_releases: set[asyncio.Task] = set()
         # Calls being ended outside a turn (nobody was in the channel at the join).
         self._voice_ends: set[asyncio.Task] = set()
@@ -1714,6 +1715,12 @@ class ClaubCore:
             from claude_assistant.model_catalog import DEFAULT_PINNED_MODELS
             return DEFAULT_PINNED_MODELS
         return self.reach.settings().pinned_models
+
+    def model_efforts(self) -> dict[str, str]:
+        """Per-model default effort levels (``Settings.model_efforts``; empty without a reach engine)."""
+        if self.reach is None:
+            return {}
+        return dict(self.reach.settings().model_efforts)
 
     async def update_settings(self, patch: dict) -> Settings:
         """Apply a ``PATCH /settings`` body and save it; ``ValueError`` for a bad value, saving nothing.

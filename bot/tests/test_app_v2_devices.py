@@ -176,3 +176,70 @@ def test_patch_settings_chooses_the_pinned_models_which_models_lists_first(h, mo
 
     back = h.client.patch("/app/v2/settings", json={"pinned_models": None}, headers=h.headers)
     assert back.json()["pinned_models"] == ["opus", "sonnet", "gemini-4-neon"]
+
+
+def test_patch_settings_sets_model_efforts_and_runtime_applies_them(h) -> None:
+    """``model_efforts`` (2.27): merged per model id, null clears, validated, and resolved by AgentRuntime."""
+    from claude_assistant.agent_runtime import model_default_effort, resolve_effort
+    from claude_assistant.config import AssistantConfig
+    from claude_assistant.store.topics import ResolvedSettings
+
+    assert h.get("/settings").json()["model_efforts"] == {}
+
+    r = h.client.patch(
+        "/app/v2/settings",
+        json={"model_efforts": {"gemini-4-neon": "high", "opus": "medium"}},
+        headers=h.headers,
+    )
+    assert r.status_code == 200, r.text
+    v2_valid("Settings", r.json())
+    assert r.json()["model_efforts"] == {"gemini-4-neon": "high", "opus": "medium"}
+
+    # Per-key merge: updating one model keeps the other; null removes only that model.
+    r2 = h.client.patch(
+        "/app/v2/settings",
+        json={"model_efforts": {"sonnet": "low", "opus": None}},
+        headers=h.headers,
+    )
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["model_efforts"] == {"gemini-4-neon": "high", "sonnet": "low"}
+
+    # Bad effort level or bad container is refused with 400.
+    bad = h.client.patch("/app/v2/settings", json={"model_efforts": {"opus": "turbo"}}, headers=h.headers)
+    assert bad.status_code == 400 and bad.json()["error"] == "bad_request"
+
+    # Model matching covers exact id, [variant] suffix, and Claude CLI family alias, never agy/.
+    efforts = {"gemini-4-neon": "high", "opus": "medium"}
+    assert model_default_effort("gemini-4-neon", efforts) == "high"
+    assert model_default_effort("opus", efforts) == "medium"
+    assert model_default_effort("opus[1m]", efforts) == "medium"
+    assert model_default_effort("claude-opus-5-5", efforts) == "medium"
+    assert model_default_effort("claude-opus-5-5[1m]", efforts) == "medium"
+    assert model_default_effort("agy/claude-opus-5-5", efforts) is None
+    assert model_default_effort("sonnet", efforts) is None
+
+    # Precedence: conv effort > model default (when model overridden) > topic effort > model default > instance default.
+    cfg = AssistantConfig(model="claude-opus-5-5", effort="xhigh")
+    no_topic = ResolvedSettings(topic="t", chain=("t",), agent="main")
+    topic_med = ResolvedSettings(topic="t", chain=("t",), agent="main", effort="medium")
+    # No topic effort: per-model default beats instance default.
+    assert resolve_effort(cfg, no_topic, "claude-opus-5-5", model_efforts=efforts) == "medium"
+    assert resolve_effort(cfg, no_topic, "sonnet", model_efforts=efforts) == "xhigh"
+    # Topic sets effort: holds for topic's own model, yields to per-model default when conversation overrides model.
+    assert resolve_effort(cfg, topic_med, "claude-opus-5-5", model_efforts=efforts) == "medium"
+    assert resolve_effort(cfg, topic_med, "gemini-4-neon", model_override="gemini-4-neon", model_efforts=efforts) == "high"
+    assert resolve_effort(cfg, topic_med, "sonnet", model_override="sonnet", model_efforts=efforts) == "medium"
+    # Conversation effort override always wins.
+    assert resolve_effort(
+        cfg, topic_med, "gemini-4-neon", model_override="gemini-4-neon", effort_override="low", model_efforts=efforts,
+    ) == "low"
+
+    # Live runtime reflects patched Settings.model_efforts in effective_effort and fingerprint.
+    h.client.patch("/app/v2/settings", json={"model_efforts": {"gemini-4-neon": "high", "opus": "medium"}}, headers=h.headers)
+    conv = h.store.conversations.create(h.store.topics.by_agent("main").id, "chat", title="t")
+    h.core.runtime.set_conversation_model(conv.id, "gemini-4-neon")
+    assert h.core.runtime.effective_effort("main", conv.id) == "high"
+    fp_before = h.core.runtime.fingerprint("main", conv.id)
+    h.client.patch("/app/v2/settings", json={"model_efforts": {"gemini-4-neon": "low"}}, headers=h.headers)
+    assert h.core.runtime.effective_effort("main", conv.id) == "low"
+    assert h.core.runtime.fingerprint("main", conv.id) != fp_before

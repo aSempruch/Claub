@@ -457,6 +457,7 @@
       "sonnet",
       "gemini-4-neon"
     ],
+    "model_efforts": {},
     "seq": 4001
   },
   "call": null,

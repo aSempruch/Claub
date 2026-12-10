@@ -30,7 +30,7 @@ from claude_assistant.store.schedules import Firing, Schedule
 from claude_assistant.store.topics import PALETTE, Sourced, Topic, resolve_sourced
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 26}
+PROTOCOL = {"major": 2, "minor": 27}
 # Upload limits (the app connector enforces them).
 LIMITS = {"upload_bytes": 20 * 1024 * 1024, "message_files": 8, "message_bytes": 32 * 1024 * 1024}
 # Origins on the wire; the store's ``agent`` and ``api`` (old archives) show as chat.
@@ -312,6 +312,7 @@ class Wire:
         return {"quiet_hours": quiet, "escalation": {k: int(v) for k, v in escalation.items()},
                 "default_ceiling": settings.default_ceiling.label if settings is not None else DEFAULT_CEILING,
                 "pinned_models": list(settings.pinned_models if settings is not None else DEFAULT_PINNED_MODELS),
+                "model_efforts": dict(settings.model_efforts) if settings is not None else {},
                 "seq": row[1] if row else 0}
 
     def push_json(self) -> dict:

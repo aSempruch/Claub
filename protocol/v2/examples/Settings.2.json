@@ -13,5 +13,6 @@
     "sonnet",
     "gemini-4-neon"
   ],
+  "model_efforts": {},
   "seq": 0
 }

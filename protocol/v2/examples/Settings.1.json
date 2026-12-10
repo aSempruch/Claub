@@ -18,5 +18,9 @@
     "sonnet",
     "gemini-4-neon"
   ],
+  "model_efforts": {
+    "gemini-4-neon": "high",
+    "opus": "medium"
+  },
   "seq": 4001
 }

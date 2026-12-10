@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from enum import IntEnum
 from zoneinfo import ZoneInfo
 
+from claude_assistant.config import VALID_EFFORT_LEVELS
 from claude_assistant.model_catalog import DEFAULT_PINNED_MODELS
 from claude_assistant.store import Store
 
@@ -199,6 +200,8 @@ class Settings:
     default_ceiling: Step = Step.NAG
     # The models every picker shows first, the rest behind "More" (protocol 2.24's ``Settings.pinned_models``).
     pinned_models: tuple[str, ...] = DEFAULT_PINNED_MODELS
+    # Default effort level per model id (protocol 2.27's ``Settings.model_efforts``).
+    model_efforts: dict[str, str] = field(default_factory=dict)
 
     def to_json(self) -> dict:
         """As the settings row keeps them."""
@@ -207,6 +210,7 @@ class Settings:
             "escalation": self.escalation.to_json(),
             "default_ceiling": self.default_ceiling.label,
             "pinned_models": list(self.pinned_models),
+            "model_efforts": dict(self.model_efforts),
         }
 
     @classmethod
@@ -219,7 +223,7 @@ class Settings:
         Unknown keys are ignored, as the protocol requires. Raises
         ``ValueError`` for a bad value, leaving ``self`` untouched.
         """
-        out = replace(self)
+        out = replace(self, model_efforts=dict(self.model_efforts))
         if "quiet_hours" in patch:
             qh = patch["quiet_hours"]
             if qh is not None and not isinstance(qh, dict):
@@ -233,10 +237,36 @@ class Settings:
             out.default_ceiling = Step.parse(patch["default_ceiling"])
         if "pinned_models" in patch:
             out.pinned_models = _pinned_models(patch["pinned_models"])
+        if "model_efforts" in patch:
+            out.model_efforts = _merge_model_efforts(self.model_efforts, patch["model_efforts"])
         return out
 
 
 MAX_PINNED_MODELS = 20
+MAX_MODEL_EFFORTS = 50
+
+
+def _merge_model_efforts(current: dict[str, str], value: object) -> dict[str, str]:
+    """``model_efforts`` from a patch: merged per model id; a null value removes that model's default."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(f"model_efforts must be an object, got {value!r}")
+    merged = dict(current)
+    for key, level in value.items():
+        if not isinstance(key, str) or not key.strip() or len(key) > 200:
+            raise ValueError(f"model_efforts keys must be model names, got {key!r}")
+        name = key.strip()
+        if level is None:
+            merged.pop(name, None)
+        elif isinstance(level, str) and level in VALID_EFFORT_LEVELS:
+            merged[name] = level
+        else:
+            valid = ", ".join(sorted(VALID_EFFORT_LEVELS))
+            raise ValueError(f"model_efforts[{name!r}] must be one of {valid}, or null, got {level!r}")
+    if len(merged) > MAX_MODEL_EFFORTS:
+        raise ValueError(f"model_efforts takes at most {MAX_MODEL_EFFORTS} models")
+    return merged
 
 
 def _pinned_models(value: object) -> tuple[str, ...]:

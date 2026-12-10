@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Device, Json, LogEntry } from "@protocol";
 import { ApiError, NetworkError } from "../data/api.ts";
 import { stamp } from "../model/fmt.ts";
-import { shortModelLabel, visibleModels } from "../model/modelinfo.ts";
+import { modelDefaultEffort, shortModelLabel, visibleModels } from "../model/modelinfo.ts";
 import { GROUPS, keyDef, showKey } from "../keys/keymap.ts";
 import type { App, Overlay } from "./app.ts";
 import { useApp } from "./hooks.ts";
@@ -293,7 +293,12 @@ function TopicSettings(props: { topicId: string }) {
         <div class="settingslist">
           {keys.map((key) => {
             const own = key in t.settings;
-            const value = t.resolved[key]?.value ?? null;
+            const rawValue = t.resolved[key]?.value ?? null;
+            const topicModel = typeof t.resolved["model"]?.value === "string" ? t.resolved["model"].value : null;
+            const modelEffort = key === "effort" && !own && !t.resolved[key]?.from
+              ? modelDefaultEffort(topicModel, app.store.settings?.model_efforts)
+              : null;
+            const value = modelEffort ?? rawValue;
             // A top-level topic's grants are the ceiling; clearing them would mean every connection.
             const editable = KNOWN.includes(key) && !(key === "grants" && app.store.topics.get(t.parent_id ?? "")?.root);
             return (
@@ -334,7 +339,7 @@ function TopicSettings(props: { topicId: string }) {
                       }} />
                   ) : <span class="readonly" title={editable ? "" : "Shown as it is; set by asking the agent or in Claub's config"}>{show(value)}</span>}
                 </div>
-                <From app={app} topicId={t.id} source={t.resolved[key]?.from ?? (own ? t.id : null)} />
+                {modelEffort ? <span class="from">model default</span> : <From app={app} topicId={t.id} source={t.resolved[key]?.from ?? (own ? t.id : null)} />}
                 {own && editable ? <button class="link" onClick={() => set(key, null)} aria-label={`Clear ${NAMES[key] ?? key}`}>Clear</button> : <span />}
               </div>
             );
@@ -564,6 +569,51 @@ function PinnedModels() {
   );
 }
 
+/**
+ * Settings' default effort per model (2.27): shows pinned models plus any model with a default set
+ * (the rest behind "More"); tapping an effort pill assigns it, tapping the active one clears it.
+ */
+function ModelEfforts() {
+  const app = useApp();
+  const [expanded, setExpanded] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { void app.loadModels(); }, []);
+  const efforts = app.store.settings?.model_efforts;
+  if (!efforts) return null;
+  const pins = app.store.settings?.pinned_models ?? [];
+  const list = app.models;
+  const byValue = new Map(list.map((m) => [m.value, m]));
+  const extras = Object.keys(efforts).filter((v) => !byValue.has(v)).map((v) => ({ value: v, label: v, backend: "", pinned: false }));
+  const all = [...list, ...extras];
+  const primary = all.filter((m) => m.pinned || pins.includes(m.value) || m.value in efforts);
+  const rest = all.filter((m) => !primary.includes(m));
+  const shown = expanded || !primary.length ? all : primary;
+  const setEffort = (model: string, level: string | null) => {
+    setError("");
+    app.sync.patchSettings({ model_efforts: { [model]: level } })
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  };
+  return (
+    <>
+      {shown.map((m) => {
+        const cur = efforts[m.value] ?? null;
+        return (
+          <div class="kv model-effort-row" key={m.value} data-model={m.value}>
+            <span title={`${m.label} (${m.value})`}>{shortModelLabel(m)}</span>
+            <EffortChoices current={cur} onPick={(level) => setEffort(m.value, cur === level ? null : level)} />
+          </div>
+        );
+      })}
+      {primary.length > 0 && (rest.length > 0 || expanded) && (
+        <div class="kv"><span /><button class="pill small model-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Fewer models" : `More models (${rest.length})`}
+        </button></div>
+      )}
+      {error && <div class="kv"><span class="meta">{error}</span></div>}
+    </>
+  );
+}
+
 function Settings() {
   const app = useApp();
   const [devices, setDevices] = useState<Device[] | null>(null);
@@ -607,6 +657,8 @@ function Settings() {
           <div class="kv"><span>Loudest step</span><span>{s?.default_ceiling ?? ""}</span></div>
           <div class="section">Models</div>
           <PinnedModels />
+          <div class="section">Default effort by model</div>
+          <ModelEfforts />
           <div class="section">Devices</div>
           {devices === null ? <div class="kv"><span class="meta">Loading…</span></div>
             : devices.length === 0 ? <div class="kv"><span class="meta">No device is registered for notifications.</span></div>

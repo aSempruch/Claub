@@ -3,5 +3,10 @@
   "pinned_models": [
     "opus",
     "gemini-4-neon"
-  ]
+  ],
+  "model_efforts": {
+    "gemini-4-neon": "high",
+    "opus": "medium",
+    "haiku": null
+  }
 }

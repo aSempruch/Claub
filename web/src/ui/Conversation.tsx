@@ -4,7 +4,7 @@ import type { ActivityItem, Conversation, Message } from "@protocol";
 import { backgroundTasks, ranFor, taskKind } from "../model/background.ts";
 import { linkWhere, pinnedLinks, withoutLink } from "../model/pinned.ts";
 import { activityLine, elapsed, stamp } from "../model/fmt.ts";
-import { modelInfo } from "../model/modelinfo.ts";
+import { modelInfo, resolveDefaultEffort } from "../model/modelinfo.ts";
 import type { App, ConvRow } from "./app.ts";
 import { useApp, useLiveReply, useTick } from "./hooks.ts";
 import { conversationMenu } from "./Home.tsx";
@@ -503,9 +503,14 @@ function DraftOwn(props: { app: App; draftId: string }) {
   const resolved = app.store.topics.get(draftId.slice(6))?.resolved;
   const startDir = resolved?.start_dir?.value;
   const model = resolved?.model?.value;
-  const effort = resolved?.effort?.value;
   const chosenModel = app.draftModels.get(draftId) ?? "";
   const chosenEffort = app.draftEfforts.get(draftId) ?? "";
+  const defaultEffort = resolveDefaultEffort({
+    draftModel: chosenModel,
+    topicModel: typeof model === "string" ? model : null,
+    resolvedEffort: resolved?.effort,
+    modelEfforts: app.store.settings?.model_efforts,
+  });
   return (
     <>
       <label class="startsin">
@@ -544,7 +549,7 @@ function DraftOwn(props: { app: App; draftId: string }) {
             app.redraw();
           }}
         />
-        {!chosenEffort && typeof effort === "string" && <span class="meta">({effort})</span>}
+        {!chosenEffort && defaultEffort && <span class="meta">({defaultEffort})</span>}
       </div>
     </>
   );

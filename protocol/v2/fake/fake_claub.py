@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 26}
+PROTOCOL = {"major": 2, "minor": 27}
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
@@ -224,7 +224,7 @@ class State:
         self.pins: dict[str, Any] = {"items": [], "seq": seq}
         self.settings: dict[str, Any] = {"quiet_hours": None, "escalation": dict(ESCALATION),
                                          "default_ceiling": "nag", "pinned_models": list(DEFAULT_PINNED_MODELS),
-                                         "seq": seq}
+                                         "model_efforts": {}, "seq": seq}
         self.devices: dict[str, dict] = {}
         self.presence: dict[tuple, dict] = {}  # (socket, device id) -> its last presence frame
         # The newest message held in each conversation while Alan is active on it.
@@ -2100,6 +2100,24 @@ async def patch_settings(request: web.Request) -> web.Response:
         raise Refusal(400, "bad_request", "pinned_models must be a list of model names or null")
     if "pinned_models" in body:
         s.settings["pinned_models"] = list(DEFAULT_PINNED_MODELS) if pins is None else list(dict.fromkeys(v.strip() for v in pins))
+    if "model_efforts" in body:
+        efforts = body["model_efforts"]
+        if not isinstance(efforts, dict):
+            raise Refusal(400, "bad_request", "model_efforts must be an object")
+        merged = dict(s.settings.get("model_efforts") or {})
+        for k, v in efforts.items():
+            if not isinstance(k, str) or not k.strip() or len(k) > 200:
+                raise Refusal(400, "bad_request", "model_efforts keys must be model names")
+            name = k.strip()
+            if v is None:
+                merged.pop(name, None)
+            elif v in ("low", "medium", "high", "xhigh", "max"):
+                merged[name] = v
+            else:
+                raise Refusal(400, "bad_request", "model_efforts values must be low, medium, high, xhigh, max, or null")
+        if len(merged) > 50:
+            raise Refusal(400, "bad_request", "model_efforts takes at most 50 models")
+        s.settings["model_efforts"] = merged
     for k, v in (body.get("escalation") or {}).items():
         if k in ESCALATION:
             s.settings["escalation"][k] = ESCALATION[k] if v is None else int(v)

@@ -101,7 +101,7 @@ def test_hello_replay_caught_up_then_live(h) -> None:
     with _socket(h, start) as ws:
         hello = ws.receive_json()
         assert abs(hello.pop("now") - time.time()) < 5
-        assert hello == {"type": "hello", "seq": newest, "protocol": {"major": 2, "minor": 26}, "resync": False,
+        assert hello == {"type": "hello", "seq": newest, "protocol": {"major": 2, "minor": 27}, "resync": False,
                          "push": {"fcm": "ok", "webpush": "none"}}
         caught, seen = _until(ws, lambda f: f["type"] == "caught_up")
         assert seen[:-1] == expected and caught["seq"] == newest

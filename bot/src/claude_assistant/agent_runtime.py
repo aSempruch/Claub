@@ -16,8 +16,9 @@ import itertools
 import json
 import logging
 import os
+import re
 import time
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -187,6 +188,63 @@ def resolve_model(
     )
 
 
+_VARIANT_SUFFIX = re.compile(r"\[.*]$")
+_CLAUDE_EFFORT_WORDS = frozenset({"low", "medium", "high", "xhigh", "max"})
+
+
+def model_default_effort(model: str | None, model_efforts: Mapping[str, str] | None) -> str | None:
+    """Look up a per-model default effort level for *model*.
+
+    Checks exact match first, then strips any ``[variant]`` suffix (e.g. ``opus[1m]``), and
+    for bare ``claude-<family>-...`` ids also falls back to the CLI family alias (``opus``,
+    ``sonnet``, ``haiku``, ``fable``) so a rule on ``opus`` covers ``claude-opus-5-5`` too.
+    """
+    if not model or not model_efforts:
+        return None
+    if model in model_efforts:
+        return model_efforts[model]
+    base = _VARIANT_SUFFIX.sub("", model)
+    if base in model_efforts:
+        return model_efforts[base]
+    if base.startswith("claude-"):
+        parts = [p for p in base.split("-")[1:] if not (len(p) == 8 and p.isdigit())]
+        if len(parts) > 1 and parts[-1] in _CLAUDE_EFFORT_WORDS:
+            parts = parts[:-1]
+        words = [p for p in parts if p and not p.isdigit()]
+        if len(words) == 1 and words[0] in model_efforts:
+            return model_efforts[words[0]]
+    return None
+
+
+def resolve_effort(
+    config: AssistantConfig,
+    settings: ResolvedSettings | None,
+    model: str | None,
+    *,
+    model_override: str | None = None,
+    effort_override: str | None = None,
+    model_efforts: Mapping[str, str] | None = None,
+) -> str | None:
+    """Effort level a process runs with (single source of truth for build and fingerprint):
+
+    1. Conversation's own ``effort_override``
+    2. Per-model default when the conversation overrode the model (beats the topic's own model's effort)
+    3. Topic's own/inherited ``effort``
+    4. Per-model default for the effective model (beats the instance's global default)
+    5. Instance default (``config.effort``)
+    """
+    if effort_override:
+        return effort_override
+    per_model = model_default_effort(model, model_efforts)
+    if model_override and per_model:
+        return per_model
+    if settings and settings.effort:
+        return settings.effort
+    if per_model:
+        return per_model
+    return config.effort
+
+
 def disallowed_skills(config: AssistantConfig, settings: ResolvedSettings | None, all_skills: list[str]) -> list[str]:
     """The global skills a topic may not use: all but the instance's and its (inherited) ``skills``."""
     allowed = set(config.allowed_skills) | set((settings.skills if settings else None) or [])
@@ -205,6 +263,7 @@ def build_agent_process(
     config_dir: Path | None = None,
     hooks_enabled: bool = True,
     effort_override: str | None = None,
+    model_efforts: Mapping[str, str] | None = None,
     default_compaction: bool = False,
     conversation_id: str | None = None,
     topic_id: str | None = None,
@@ -244,7 +303,10 @@ def build_agent_process(
     ``REMOTE_PERMISSION_MODE``, whatever the instance's.
     """
     model = resolve_model(config, settings, model_override)
-    effort = effort_override or (settings.effort if settings else None) or config.effort
+    effort = resolve_effort(
+        config, settings, model,
+        model_override=model_override, effort_override=effort_override, model_efforts=model_efforts,
+    )
     compact_pct = None if default_compaction else (
         (settings.compact_pct if settings else None) or config.compact_pct)
     process_cls = AgyProcess if backend_of(model) == BACKEND_AGY else AgentProcess
@@ -386,6 +448,8 @@ class AgentRuntime:
             [str, str, int | None], contextlib.AbstractAsyncContextManager[OnEvent | None]] | None = None
         # Each conversation's state when its last turn ended (Claude only).
         self._idle_convs: dict[str, IdleConversation] = {}
+        # Per-model default effort levels (``ClaubCore.model_efforts``).
+        self.model_efforts: Callable[[], Mapping[str, str]] = lambda: {}
         # The remote ports (``REMOTE_PORTS``) of remote processes, by port: the process holding it (None while it
         # is being built). A port is free again once its process no longer holds it (``holds_remote_port``).
         self._remote_ports: dict[int, AgentProcess | None] = {}
@@ -646,6 +710,7 @@ class AgentRuntime:
             hooks_enabled=not quiet,
             # A voice copy answers fast.
             effort_override="medium" if voice else self.conversation_effort(conv),
+            model_efforts=self.model_efforts(),
             default_compaction=voice,
             settings=settings,
             topic_chain=topic_chain,
@@ -1459,9 +1524,16 @@ class AgentRuntime:
         )
 
     def effective_effort(self, agent_name: str, conv: str | None = None) -> str | None:
-        """Effort level for a conversation: conversation override → its topic's (inherited) → global."""
+        """Effort level for a conversation: override → model default (when model overridden) → topic → model default → global."""
         settings = self.settings_for(agent_name, conv)
-        return self.conversation_effort(conv) or (settings.effort if settings else None) or self.config.effort
+        conv_model = self.conversation_model(conv)
+        model = resolve_model(self.config, settings, conv_model)
+        return resolve_effort(
+            self.config, settings, model,
+            model_override=conv_model,
+            effort_override=self.conversation_effort(conv),
+            model_efforts=self.model_efforts(),
+        )
 
     def context_tag(self, agent_name: str, conv: str | None = None) -> str | None:
         """Context-window usage of conversation *conv*'s live process, e.g. ``"20%"``.
