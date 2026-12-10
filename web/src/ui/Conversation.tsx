@@ -290,7 +290,7 @@ function ModelInfo({ conv }: { conv: Conversation }) {
   const effortText = effort ? (EFFORT_LABELS[effort] ?? effort) : null;
   return (
     <span class="modelinfo" data-testid="model-info"
-      title={`${conv.model ?? "Model unknown"}${effort ? ` · effort: ${effort}` : ""}${pct === null ? "" : ` · ${pct}% of the context window in use`} (as of the last turn)`}>
+      title={`${conv.model || conv.model_override || "Model unknown"}${effort ? ` · effort: ${effort}` : ""}${pct === null ? "" : ` · ${pct}% of the context window in use`} (as of the last turn)`}>
       {model !== null && <span class="m">{model}</span>}
       {effortText !== null && <span class="m">{effortText}</span>}
       {pct !== null && <span class={"pct " + level}>{pct}%</span>}
