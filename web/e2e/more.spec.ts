@@ -88,19 +88,17 @@ test("a running turn shows its activity and can be stopped; a reply is drawn as 
   await page.keyboard.type("find me a dentist");
   await keys(page, "Enter", "Escape");
   const live = page.locator("[data-live]");
-  const aurora = page.locator('[data-pane="conv"] .aurora');
-  await expect(aurora).toHaveAttribute("aria-label", /^working/);
+  await expect(live).toHaveAttribute("role", "status");
+  await expect(live).toHaveAttribute("aria-label", /^working/);
+  await expect(live).toHaveAttribute("data-run", "working");
   await expect(live.locator(".liveitem")).toHaveText(["WebSearchdentists near me", "Readnotes/health.md"]);
   // narration reads as plain text, no bullet; only the latest is in full text colour
   await expect(live.locator(".step-narration")).toHaveText(["Searching first.", "Checking your notes."]);
   await expect(live.locator(".step-narration.latest")).toHaveText("Checking your notes.");
-  // the running indicator is the aurora under the message box, no words in the thread or the title
-  await expect(aurora).toHaveClass(/aurora working/);
-  await expect(aurora).toHaveCSS("opacity", "1");
-  // it dies out just above the message box, not under the reply's text (Alan, 2026-12-09)
-  const box = (await page.locator('[data-pane="conv"] .composer').boundingBox())!;
-  const glow = (await aurora.boundingBox())!;
-  expect(box.y - glow.y).toBeLessThanOrEqual(80); // its box; the top half of that is faded out
+  // no bottom aurora glow; active tool itself carries the live spinning node and shimmer
+  await expect(page.locator('[data-pane="conv"] .aurora')).toHaveCount(0);
+  await expect(live.locator(".liveitem.now")).toHaveCount(1);
+  await expect(live.locator(".liveitem.now b.shimmer")).toHaveText("Read");
   await expect(live.locator(".chip")).toHaveCount(0);
   await expect(page.locator(".convhead .chip")).toHaveCount(0);
   await expect(page.locator('[data-pane="home"] .row[data-key^="rec:"] .meta', { hasText: "working" })).toBeVisible();
@@ -108,8 +106,6 @@ test("a running turn shows its activity and can be stopped; a reply is drawn as 
 
   await keys(page, "Control+c");
   await expect(live).toHaveCount(0);
-  await expect(aurora).toHaveClass(/aurora idle/);
-  await expect(aurora).not.toHaveAttribute("role", "status");
   await expect(page.locator('[data-pane="home"] .row[data-key^="rec:"] .meta', { hasText: "working" })).toHaveCount(0);
   await expect(row(page, "conv", "never said")).toHaveCount(0);
 

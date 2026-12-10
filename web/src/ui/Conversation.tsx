@@ -8,13 +8,13 @@ import { modelInfo } from "../model/modelinfo.ts";
 import type { App, ConvRow } from "./app.ts";
 import { useApp, useLiveReply, useTick } from "./hooks.ts";
 import { conversationMenu } from "./Home.tsx";
-import { Back, Chevron, ChevronUp, Fold, More, Paperclip, Phone, Pin, Restart, Send } from "./icons.tsx";
+import { Back, Chevron, ChevronUp, EditIcon, FileDoc, Fold, Globe, Layers, More, Paperclip, Phone, Pin, Plug, Restart, Search, Send, Spark, Terminal } from "./icons.tsx";
 import { pastesFiles, sizeText } from "../model/attaching.ts";
 import { DictatingRow, DictationBar, MicButton } from "./Dictation.tsx";
 import { LiveThrottle, renderMarkdown } from "./markdown.ts";
 import { SecretDock, SecretLine } from "./Secret.tsx";
 import { EFFORT_LABELS, EffortChoices, ModelChoices } from "./Overlays.tsx";
-import { inlineSteers, turnSteers, withSteers } from "../model/steps.ts";
+import { inlineSteers, stepsSpanSeconds, toolCategory, turnSteers, withSteers } from "../model/steps.ts";
 import { FilterLine, IconButton, PathText, RowShell, numbering, type Numbering } from "./parts.tsx";
 
 function Markdown(props: { text: string }) {
@@ -48,19 +48,37 @@ function LiveMarkdown(props: { text: string }) {
 /** How many of a running turn's latest steps show before the rest fold into "N earlier steps". */
 const LIVE_STEPS = 12;
 
+/** Monochrome icon for a tool call's category. */
+function ToolIcon(props: { item: ActivityItem }) {
+  switch (toolCategory(props.item)) {
+    case "mcp": return <Plug size={12} />;
+    case "file": return <FileDoc size={12} />;
+    case "search": return <Search size={12} />;
+    case "edit": return <EditIcon size={12} />;
+    case "web": return <Globe size={12} />;
+    case "terminal": return <Terminal size={12} />;
+  }
+}
+
 /**
- * A turn's steps in order, the way a terminal shows them: each narration as readable text (the
- * latest one in full text colour, earlier ones gray), and the tool calls that followed it as quiet
- * rows under it. `running` marks the last step as the one under way; a click on a tool row shows all of it.
+ * A turn's steps in order along a vertical timeline rail: each narration as readable text (the
+ * latest one in full text colour, earlier ones gray), and consecutive tool calls connected on a
+ * hairline rail with monochrome category icons, amber nodes for writes, and a live spinning ring
+ * + shimmer on the step currently under way. A click on a tool row expands its full detail.
  * `steers` are messages Alan sent into the turn while it ran: each is drawn where it came in.
  */
 function TurnSteps(props: { items: ActivityItem[]; running?: boolean; steers?: Message[] }) {
   const { items, running } = props;
   let latest = -1;
   items.forEach((item, i) => { if (item.kind === "narration") latest = i; });
+  const entries = withSteers(items, props.steers ?? []);
+  const isTool = (idx: number) => {
+    const e = entries[idx];
+    return e?.kind === "item" && e.item.kind === "tool";
+  };
   return (
     <div class="steps">
-      {withSteers(items, props.steers ?? []).map((entry) => {
+      {entries.map((entry, e) => {
         if (entry.kind === "steer") {
           const m = entry.message;
           return <div class="step-steer" key={"s:" + m.id} data-steer><div class="bubble">{m.text}</div><div class="sendstate">joined the running turn</div></div>;
@@ -68,33 +86,48 @@ function TurnSteps(props: { items: ActivityItem[]; running?: boolean; steers?: M
         const { item, index: i } = entry;
         return item.kind === "narration"
           ? <div class={"step-narration" + (i === latest ? " latest" : "")} key={item.id}><Markdown text={(item.text ?? "").trim()} /></div>
-          : <ToolStep key={item.id} item={item} now={!!running && i === items.length - 1} />;
+          : <ToolStep key={item.id} item={item} now={!!running && i === items.length - 1} railTop={isTool(e - 1)} railBot={isTool(e + 1)} />;
       })}
     </div>
   );
 }
 
-function ToolStep(props: { item: ActivityItem; now: boolean }) {
+function ToolStep(props: { item: ActivityItem; now: boolean; railTop: boolean; railBot: boolean }) {
   const [whole, setWhole] = useState(false);
-  const { item, now } = props;
+  const { item, now, railTop, railBot } = props;
   const line = activityLine(item);
+  const cls = "liveitem"
+    + (item.subagent ? " sub" : "")
+    + (railTop ? " rail-top" : "")
+    + (railBot ? " rail-bot" : "")
+    + (whole ? " whole" : "")
+    + (now ? " now" : item.changing ? " changing" : "");
   return (
-    <div class={"liveitem" + (item.subagent ? " sub" : "") + (whole ? " whole" : "") + (now ? " now" : item.changing ? " changing" : "")}
-      title={whole ? "Shorten" : "Show all of it"} onClick={(e) => { e.stopPropagation(); setWhole(!whole); }}>
-      <b>{line.label}</b>{line.detail}
+    <div class={cls} title={whole ? "Shorten" : "Show all of it"} onClick={(e) => { e.stopPropagation(); setWhole(!whole); }}>
+      <span class="step-node" aria-hidden="true" />
+      <span class="step-body">
+        <span class="step-ico" aria-hidden="true"><ToolIcon item={item} /></span>
+        <b class={now ? "shimmer" : undefined}>{line.label}</b>
+        {item.subagent && <span class="step-sub">sub</span>}
+        {line.detail && <span class="step-detail">{line.detail}</span>}
+      </span>
     </div>
   );
 }
 
-/** A finished turn's tool activity: one folded line, unfolding to its steps. */
+/** A finished turn's tool activity: a compact surface capsule unfolding to its timeline steps. */
 function ActivityFold(props: { app: App; message: Message }) {
   const [open, setOpen] = useState(false);
   const a = props.message.activity;
   const summary = a?.summary || props.message.text;
+  const dur = a ? stepsSpanSeconds(a.items) : null;
   return (
     <div class="activity">
       <button class="fold" onClick={(e) => { e.stopPropagation(); setOpen(!open); }} aria-expanded={open}>
-        <Chevron open={open} size={12} /> {summary}
+        <Layers size={12} />
+        <span class="fold-summary">{summary}</span>
+        {dur !== null && <span class="fold-dur">{elapsed(dur)}</span>}
+        <Chevron open={open} size={12} />
       </button>
       {open && a && <TurnSteps items={a.items} steers={turnSteers(props.app.store.messages.get(props.message.conversation_id) ?? [], props.message.turn_id)} />}
     </div>
@@ -186,7 +219,11 @@ function MessageRow(props: { app: App; row: ConvRow; n: Numbering }) {
   );
 }
 
-/** While a turn runs: the latest activity and the reply as it is written (until the stored reply replaces it). That it runs shows as the pane's Aurora. */
+/**
+ * While a turn runs: its timeline steps, the provisional reply as it streams, and the Shimmer
+ * Frontier at the thread's foot (breathing four-point spark + shimmer label when queued or thinking
+ * before/between tools; while a tool runs, its own rail node spins and shimmers).
+ */
 function LiveTurn(props: { app: App; convId: string }) {
   const { app } = props;
   useTick(1000);
@@ -199,33 +236,28 @@ function LiveTurn(props: { app: App; convId: string }) {
   const steers = inlineSteers(app.store.messages.get(props.convId) ?? [], conv, turn);
   const hidden = all ? 0 : Math.max(0, steps.length - LIVE_STEPS);
   const writing = !!turn?.text;
+  const state = conv.run === "queued" ? "queued" : writing ? "writing" : "working";
+  const since = conv.run_started_at ?? null;
+  const statusLabel = state === "working" && since !== null ? `working · ${elapsed(app.store.serverNow() - since)}` : state;
+  const entries = withSteers(steps.slice(hidden), steers);
+  const lastEntry = entries[entries.length - 1];
+  const toolActive = state === "working" && lastEntry?.kind === "item" && lastEntry.item.kind === "tool";
+  const showFrontier = state === "queued" || (state === "working" && !toolActive);
   return (
-    <div class="liveturn" data-live>
+    <div class="liveturn" data-live data-run={state} role="status" aria-label={statusLabel}>
       {(steps.length > 0 || steers.length > 0) && (
         <div class="livesteps">
           {hidden > 0 && <button class="earlier" onClick={(e) => { e.stopPropagation(); setAll(true); }}>{hidden} earlier step{hidden === 1 ? "" : "s"}</button>}
-          <TurnSteps items={steps.slice(hidden)} steers={steers} running={conv.run === "running" && !writing} />
+          <TurnSteps items={steps.slice(hidden)} steers={steers} running={state === "working"} />
         </div>
       )}
       {writing && <div class="agent provisional" aria-live="polite"><LiveMarkdown text={turn!.text} /><span class="caretblink" /></div>}
-    </div>
-  );
-}
-
-/** A running turn as light from the bottom of the pane: blurred colours drifting under the message box (Alan, 2026-12-09:
- *  no words, no blob). Grey and slow while queued; fades out when the turn ends. "working · 42s" is its status label. */
-function Aurora(props: { app: App; convId: string }) {
-  const { app } = props;
-  const conv = app.conversation(props.convId);
-  const turn = app.store.liveTurn(props.convId);
-  const run = conv?.run ?? "idle";
-  useTick(1000, run === "running");
-  const state = run === "idle" ? "idle" : run === "queued" ? "queued" : turn?.text ? "writing" : "working";
-  const since = conv?.run_started_at ?? null;
-  const label = state === "working" && since !== null ? `working · ${elapsed(app.store.serverNow() - since)}` : state;
-  return (
-    <div class={`aurora ${state}`} data-run={state} aria-hidden={state === "idle"} {...(state !== "idle" ? { role: "status", "aria-label": label } : {})}>
-      <i /><i /><i /><i />
+      {showFrontier && (
+        <div class={"frontier" + (state === "queued" ? " queued" : "")} data-frontier>
+          <Spark size={14} queued={state === "queued"} />
+          <span class={"shimmer" + (state === "queued" ? " queued" : "")}>{state === "queued" ? "Queued…" : "Thinking…"}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -619,7 +651,6 @@ export function ConversationPane() {
           </div>
         )}
       </div>
-      {conv && <Aurora app={app} convId={conv.id} />}
       <FilterLine app={app} pane="conv" />
       <div class="thread boxwrap">
         {id.startsWith("draft:") && <DraftOwn app={app} draftId={id} />}

@@ -27,3 +27,23 @@ export function inlineSteers(messages: Message[], conv: Conversation | undefined
 export function turnSteers(messages: Message[], turnId: string | null): Message[] {
   return turnId === null ? [] : messages.filter((m) => m.role === "user" && m.steered && m.turn_id === turnId);
 }
+
+export type ToolCategory = "mcp" | "file" | "search" | "edit" | "web" | "terminal";
+
+/** Icon family for a tool activity item, matching the Android timeline rail. */
+export function toolCategory(item: ActivityItem): ToolCategory {
+  if (item.server) return "mcp";
+  const name = (item.tool ?? item.label ?? "").toLowerCase();
+  if (name === "read" || name === "read_file" || name === "notebookread") return "file";
+  if (name === "grep" || name === "glob" || name === "websearch" || name === "search" || name === "search_files" || name === "find_files" || name === "list_directory") return "search";
+  if (name === "edit" || name === "write" || name === "multiedit" || name === "notebookedit" || name === "edit_file" || name === "write_file") return "edit";
+  if (name === "webfetch" || name.startsWith("browser_")) return "web";
+  return "terminal";
+}
+
+/** Span across a turn's recorded activity items in whole seconds, or null if under 1 s. */
+export function stepsSpanSeconds(items: ActivityItem[]): number | null {
+  if (items.length < 2) return null;
+  const span = Math.round(items[items.length - 1].at - items[0].at);
+  return span >= 1 ? span : null;
+}

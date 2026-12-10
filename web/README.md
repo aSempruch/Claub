@@ -212,12 +212,16 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   thread's lower right; a tap scrolls that message to the top (and holds the view there, as a scroll
   up does). `askedAbove` in `Conversation.tsx`. Test: `e2e/phone.spec.ts` "on a long reply, the up
   button…". The Android app has the same button.
-- **A turn's steps** read like a terminal, as in the Android app (`TurnSteps` in `Conversation.tsx`):
-  each narration as plain text with no bullet, the latest in full text colour and earlier ones gray,
-  and the tool calls after it as `⎿` rows under it (a click shows all of one). The running turn shows
+- **A turn's steps** render along a vertical timeline rail, matching the Android app (`TurnSteps` in
+  `Conversation.tsx`, Alan 2026-12-09): each narration as plain text with no bullet (the latest in full
+  text colour, earlier ones gray), and consecutive tool calls connected on a `1.5 px` hairline rail with
+  monochrome category icons, amber dots for writes/edits, a subagent branch + `sub` badge, and a spinning
+  live-gradient ring + shimmer sweep on the active tool (a click expands its detail). When queued or
+  thinking before/between tools, a Shimmer Frontier (breathing four-point spark + shimmer label) sits at
+  the foot of the thread; streaming text ends with a live-gradient pulsing caret. The running turn shows
   its latest 12 steps ("N earlier steps" shows the rest) and keeps them while the reply is written; a
-  finished turn's fold opens to the same steps (Alan, 2026-11-28). Test: `e2e/more.spec.ts` "a running
-  turn shows its activity…".
+  finished turn folds into a raised surface capsule (`ActivityFold`) that unfolds to the same rail.
+  Test: `e2e/more.spec.ts` "a running turn shows its activity…".
 - **Steered messages** (a send that joined the running turn) are drawn among that turn's live steps,
   before the first step that came after them (`at`), not under the message that started the turn;
   when the turn ends they return to the thread, and the turn's unfolded steps show them in place too

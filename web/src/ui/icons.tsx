@@ -58,6 +58,39 @@ export const Keyboard = (p: { size?: number }) => (
   <Svg size={p.size}><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></Svg>
 );
 export const Terminal = (p: { size?: number }) => <Svg size={p.size}><path d="m4 17 6-6-6-6" /><path d="M12 19h8" /></Svg>;
+export const FileDoc = (p: { size?: number }) => (
+  <Svg size={p.size ?? 13}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></Svg>
+);
+export const EditIcon = (p: { size?: number }) => (
+  <Svg size={p.size ?? 13}><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></Svg>
+);
+export const Plug = (p: { size?: number }) => (
+  <Svg size={p.size ?? 13}><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z" /></Svg>
+);
+export const Globe = (p: { size?: number }) => (
+  <Svg size={p.size ?? 13}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18" /></Svg>
+);
+export const Layers = (p: { size?: number }) => (
+  <Svg size={p.size ?? 13}><path d="M12 2 2 7l10 5 10-5-10-5Z" /><path d="m2 17 10 5 10-5M2 12l10 5 10-5" /></Svg>
+);
+/** Four-point working spark for the live turn frontier; gradient when active, muted when queued. */
+export const Spark = (p: { size?: number; queued?: boolean }) => {
+  const s = p.size ?? 14;
+  return (
+    <svg class={"spark" + (p.queued ? " queued" : "")} width={s} height={s} viewBox="0 0 24 24" aria-hidden="true">
+      {!p.queued && (
+        <defs>
+          <linearGradient id="claub-live-spark" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#7c83ff" />
+            <stop offset="50%" stop-color="#b57cff" />
+            <stop offset="100%" stop-color="#ff7cc8" />
+          </linearGradient>
+        </defs>
+      )}
+      <path fill={p.queued ? "currentColor" : "url(#claub-live-spark)"} d="M12 1.5c.4 6.2 4.3 10.1 10.5 10.5-6.2.4-10.1 4.3-10.5 10.5-.4-6.2-4.3-10.1-10.5-10.5C7.7 11.6 11.6 7.7 12 1.5z" />
+    </svg>
+  );
+};
 export const Agents = (p: { size?: number }) => (
   <Svg size={p.size}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.4A6.5 6.5 0 0 1 21.5 20" /></Svg>
 );
