@@ -22,6 +22,11 @@ describe("the model and context in a conversation's top bar", () => {
     expect(modelInfo(conversation("c", "t"))).toEqual({ model: null, pct: null, level: "" });
   });
 
+  it("shows the chosen model until the first turn reports one", () => {
+    expect(modelInfo(conversation("c", "t", { model_override: "claude-opus-5-5" })).model).toBe("Opus 5.5");
+    expect(modelInfo(conversation("c", "t", { model_override: "claude-opus-5-5", model: "claude-sonnet-5-5" })).model).toBe("Sonnet 5.5");
+  });
+
   it("rounds the context and warns as it fills", () => {
     expect(modelInfo(conversation("c", "t", { model: "claude-opus-5-5", context_pct: 41.6 })))
       .toEqual({ model: "Opus 5.5", pct: 42, level: "" });
