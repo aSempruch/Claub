@@ -112,7 +112,7 @@ def test_a_too_old_client_gets_426_with_the_minimum(h) -> None:
 
 def test_sync_names_the_protocol_and_the_capabilities(h) -> None:
     server = h.get("/sync").json()["server"]
-    assert server["protocol"] == {"major": 2, "minor": 22}
+    assert server["protocol"] == {"major": 2, "minor": 23}
     assert server["capabilities"] == ["instructions", "route", "top_level"]
     assert server["push"] == {"fcm": "ok", "webpush": "none"}
 

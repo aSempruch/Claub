@@ -35,6 +35,31 @@ export function WhichKey() {
   );
 }
 
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const EFFORT_LABELS: Record<string, string> = { low: "Low", medium: "Med", high: "High", xhigh: "XHigh", max: "Max" };
+
+/** Clickable effort-level pills, shared by conversation prompt, draft and topic settings. */
+export function EffortChoices(props: { current: string | null; onPick: (value: string) => void; clearLabel?: string; onClear?: () => void }) {
+  return (
+    <span class="choices effort-choices">
+      {props.clearLabel && props.onClear && (
+        <button class="pill small" onClick={props.onClear}>{props.clearLabel}</button>
+      )}
+      {EFFORTS.map((level) => (
+        <button
+          key={level}
+          class={"pill small" + (props.current === level ? " primary" : "")}
+          title={level}
+          aria-pressed={props.current === level}
+          onClick={() => props.onPick(level)}
+        >
+          {EFFORT_LABELS[level]}
+        </button>
+      ))}
+    </span>
+  );
+}
+
 /** Clickable model pills from `GET /models` (Claude, Gemini, `agy/…`), shared by conversation prompt, draft and topic settings. */
 export function ModelChoices(props: { current: string | null; onPick: (value: string) => void; clearLabel?: string; onClear?: () => void }) {
   const app = useApp();
@@ -100,6 +125,14 @@ function Prompt(props: { overlay: Extract<Overlay, { kind: "prompt" }> }) {
             onClear={o.clearLabel ? () => submitValue("-") : undefined}
           />
         )}
+        {o.pickEffort && (
+          <EffortChoices
+            current={o.value || null}
+            onPick={(v) => submitValue(v)}
+            clearLabel={o.clearLabel}
+            onClear={o.clearLabel ? () => submitValue("-") : undefined}
+          />
+        )}
         {dictating ? <DictationBar app={app} box={o.dictate!} /> : o.multiline
           ? <textarea ref={input} rows={3} value={text} placeholder={o.placeholder} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} onKeyDown={keys} />
           : <input ref={input} value={text} placeholder={o.placeholder} spellcheck={false} onInput={(e) => setText((e.target as HTMLInputElement).value)} onKeyDown={keys} />}
@@ -147,7 +180,7 @@ function Menu(props: { overlay: Extract<Overlay, { kind: "menu" }> }) {
   );
 }
 
-const CHOICES: Record<string, string[]> = { notify: ["all", "needs_you", "none"], ceiling: ["quiet", "bubble", "nag", "call"] };
+const CHOICES: Record<string, string[]> = { notify: ["all", "needs_you", "none"], ceiling: ["quiet", "bubble", "nag", "call"], effort: [...EFFORTS] };
 const KNOWN = ["color", "emoji", "notify", "ceiling", "grants", "model", "effort", "start_dir"];
 const NAMES: Record<string, string> = { color: "Colour", notify: "Notify", ceiling: "Loudest step", model: "Model", effort: "Effort", browser_profile: "Browser profile", heartbeat: "Heartbeat", grants: "Connections", voice: "Voice", skills: "Skills", avatar: "Picture", start_dir: "Starts in", emoji: "Emoji" };
 
@@ -262,7 +295,7 @@ function TopicSettings(props: { topicId: string }) {
                     </span>
                   ) : CHOICES[key] ? (
                     <span class="choices">
-                      {CHOICES[key].map((c) => <button class={"pill small" + (value === c ? " primary" : "")} aria-pressed={value === c} onClick={() => set(key, c)}>{key === "notify" ? NOTIFY_WORDS[c] : c}</button>)}
+                      {CHOICES[key].map((c) => <button class={"pill small" + (value === c ? " primary" : "")} aria-pressed={value === c} onClick={() => set(key, c)}>{key === "notify" ? NOTIFY_WORDS[c] : key === "effort" ? (EFFORT_LABELS[c] ?? c) : c}</button>)}
                     </span>
                   ) : key === "grants" ? (
                     <Connections grantable={t.grantable} tools={t.tools ?? {}} value={value} set={(v) => set("grants", v)} />
@@ -277,7 +310,7 @@ function TopicSettings(props: { topicId: string }) {
                           set("model", v ? v : null);
                         }} />
                     </div>
-                  ) : key === "effort" || key === "start_dir" || key === "emoji" ? (
+                  ) : key === "start_dir" || key === "emoji" ? (
                     <input key={`${key}:${show(value)}`} defaultValue={typeof value === "string" ? value : ""} aria-label={NAMES[key]} spellcheck={false}
                       placeholder={key === "start_dir" ? "default" : "none"}
                       onKeyDown={(e) => {
@@ -300,7 +333,7 @@ function TopicSettings(props: { topicId: string }) {
           {app.can("instructions") && <div class="kv"><span>Instructions</span><span><button class="pill small" onClick={act("topic-instructions")}>Open TOPIC.md</button></span></div>}
           <div class="kv"><span>Log</span><span><button class="pill small" onClick={act("topic-log")}>What changed</button></span></div>
         </div>
-        <div class="dialogfoot"><span class="meta">Emoji, model, effort: type and press Enter (empty clears) · Tab moves · Esc closes</span><span class="grow" /><button class="pill" onClick={() => app.closeOverlay()}>Close</button></div>
+        <div class="dialogfoot"><span class="meta">Emoji, model: type and press Enter (empty clears) · Tab moves · Esc closes</span><span class="grow" /><button class="pill" onClick={() => app.closeOverlay()}>Close</button></div>
       </div>
     </div>
   );

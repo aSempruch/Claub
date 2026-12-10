@@ -76,7 +76,7 @@ def test_startup_of_a_new_instance_makes_an_empty_database(tmp_path: Path) -> No
     from claude_assistant.main import open_instance
     store, _layout = open_instance(tmp_path)
     try:
-        assert store.db.schema_version == 18 and store.conversations.count() == 0
+        assert store.db.schema_version == 19 and store.conversations.count() == 0
         assert {t.agent for t in store.topics.all()} == {None}
     finally:
         store.close()

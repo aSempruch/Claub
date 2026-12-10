@@ -51,6 +51,7 @@ export type Overlay =
   | { kind: "prompt"; title: string; value: string; placeholder: string; action: string; multiline?: boolean; submit: (text: string) => void;
       /** The dictation box this prompt offers the mic for (Ask: `ask`). */ dictate?: string;
       /** Show clickable model choices from `GET /models` above the input. */ pickModel?: boolean;
+      /** Show clickable effort-level choices above the input. */ pickEffort?: boolean;
       /** Optional button that submits `"-"` to clear an override back to inherited. */ clearLabel?: string }
   | { kind: "topic-settings"; topicId: string }
   | { kind: "topic-log"; topicId: string }
@@ -154,6 +155,8 @@ export class App {
   startDirs = new Map<string, string>();
   /** The model a draft conversation (`draft:<topic id>`) starts on, when it names its own (protocol 2.21). */
   draftModels = new Map<string, string>();
+  /** The effort level a draft conversation (`draft:<topic id>`) starts on, when it names its own (protocol 2.23). */
+  draftEfforts = new Map<string, string>();
   /** On a narrow window: the pane the conversation was opened from, where Back returns. */
   convBack: Pane = "home";
 
@@ -1091,6 +1094,33 @@ export class App {
           clearLabel: conv.model_override ? "Use topic default" : undefined,
         });
       }
+      case "conversation-effort": {
+        const conv = this.targetConv(ctx);
+        const draft = !conv && !ctx?.convId && this.pane === "conv" && this.convId?.startsWith("draft:") ? this.convId : null;
+        if (draft) {
+          const inherited = this.tree.topic(draft.slice(6))?.resolved.effort?.value;
+          const current = this.draftEfforts.get(draft) ?? "";
+          return this.prompt("Effort for this conversation", current, "Set", (effort) => {
+            const own = effort.trim() === "-" ? "" : effort.trim();
+            if (own) this.draftEfforts.set(draft, own); else this.draftEfforts.delete(draft);
+            this.redraw();
+          }, {
+            placeholder: `The topic's: ${typeof inherited === "string" ? inherited : "the default"}. A dash clears it.`,
+            pickEffort: true,
+            clearLabel: current ? "Use topic default" : undefined,
+          });
+        }
+        if (!conv) return;
+        const inherited = this.tree.topic(conv.topic_id)?.resolved.effort?.value;
+        return this.prompt("Effort for this conversation", conv.effort_override ?? "", "Set", (effort) => this.run(async () => {
+          await sync.patchConversation(conv.id, { effort_override: effort === "-" ? null : effort });
+          this.say(effort === "-" ? "It uses its topic's effort again." : `Effort: ${effort}.`);
+        }), {
+          placeholder: `The topic's: ${typeof inherited === "string" ? inherited : "the default"}. A dash clears it.`,
+          pickEffort: true,
+          clearLabel: conv.effort_override ? "Use topic default" : undefined,
+        });
+      }
       case "conversation-voice-model": {
         const conv = this.targetConv(ctx);
         if (!conv) return;
@@ -1321,7 +1351,7 @@ export class App {
     value: string,
     action: string,
     submit: (text: string) => void,
-    opts: { placeholder?: string; pickModel?: boolean; clearLabel?: string } = {},
+    opts: { placeholder?: string; pickModel?: boolean; pickEffort?: boolean; clearLabel?: string } = {},
   ): void {
     this.overlay = {
       kind: "prompt",
@@ -1331,6 +1361,7 @@ export class App {
       action,
       submit,
       pickModel: opts.pickModel,
+      pickEffort: opts.pickEffort,
       clearLabel: opts.clearLabel,
     };
     this.redraw();
@@ -1629,12 +1660,14 @@ export class App {
   }
 
   /** What a draft (`draft:<topic id>`) names of its own, taken from it as its first message goes. */
-  private takeDraftOwn(draftId: string): { startDir?: string; model?: string } {
+  private takeDraftOwn(draftId: string): { startDir?: string; model?: string; effort?: string } {
     const startDir = this.startDirs.get(draftId)?.trim() || undefined;
     const model = this.draftModels.get(draftId)?.trim() || undefined;
+    const effort = this.draftEfforts.get(draftId)?.trim() || undefined;
     this.startDirs.delete(draftId);
     this.draftModels.delete(draftId);
-    return { startDir, model };
+    this.draftEfforts.delete(draftId);
+    return { startDir, model, effort };
   }
 
   /** Starts dictating into the message box `box` (a conversation id, `draft:<topic>`, or `ask`). From the tap itself. */

@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 22
+    "minor": 23
   },
   "$defs": {
     "Step": {
@@ -799,6 +799,13 @@
         },
         "voice_model_override": {
           "description": "The model its calls run on, ahead of its topic's `voice.model`; null: the topic's. Added in 2.4 (an older server leaves it out).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort_override": {
+          "description": "The effort level it runs on (`low`, `medium`, `high`, `xhigh`, `max`), ahead of its topic's `effort`; null: the topic's. Added in 2.23 (an older server leaves it out).",
           "type": [
             "string",
             "null"
@@ -3237,6 +3244,10 @@
         "model_override": {
           "description": "The model it runs on from its first turn, ahead of its topic's `model`, as `PATCH /conversations/{id}` sets it later; 400 `bad_request` when it is empty. Added in 2.21.",
           "type": "string"
+        },
+        "effort_override": {
+          "description": "The effort level it runs on from its first turn (`low`, `medium`, `high`, `xhigh`, `max`), ahead of its topic's `effort`, as `PATCH /conversations/{id}` sets it later; 400 `bad_request` when unknown. Added in 2.23.",
+          "type": "string"
         }
       },
       "required": [
@@ -3360,6 +3371,13 @@
         },
         "voice_model_override": {
           "description": "The model its calls run on; null clears it (the topic's `voice.model` applies). A call already running keeps its model. Added in 2.4.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort_override": {
+          "description": "The effort level it runs on (`low`, `medium`, `high`, `xhigh`, `max`); null clears it (the topic's `effort` applies). Added in 2.23.",
           "type": [
             "string",
             "null"

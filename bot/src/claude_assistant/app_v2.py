@@ -634,17 +634,20 @@ class AppV2:
                     raise Refusal(400, "bad_request", "A conversation needs a title.")
                 self.store.conversations.set_title(conversation.id, title.strip())
             runtime = self.core.runtime
-            for key, setter in (("model_override", runtime.set_conversation_model),
-                                ("voice_model_override", runtime.set_conversation_voice_model)):
+            for key, setting, setter in (
+                ("model_override", "model", runtime.set_conversation_model),
+                ("voice_model_override", "model", runtime.set_conversation_voice_model),
+                ("effort_override", "effort", runtime.set_conversation_effort),
+            ):
                 if key not in body:
                     continue
-                model = self._want(body, key, str, nullable=True)
-                if model is not None:
+                val = self._want(body, key, str, nullable=True)
+                if val is not None:
                     try:
-                        check_setting("model", model)
+                        check_setting(setting, val)
                     except BadSetting as exc:
                         raise Refusal(400, "bad_request", str(exc)) from None
-                setter(conversation.id, model)
+                setter(conversation.id, val)
             if "pinned_links" in body:
                 links = self._want(body, "pinned_links", list)
                 try:
@@ -1210,6 +1213,7 @@ class AppV2:
         topic = self._topic_or_404(topic_id)
         start_dir = self._start_dir(body, topic.id)  # a new conversation's: a replay answers with what was made
         model = self._model_override(body)
+        effort = self._effort_override(body)
         if topic.parent_id is None:
             raise Refusal(400, "bad_request", "The root takes no conversations; send without a topic to POST /route.")
         if topic.state != "open":
@@ -1221,7 +1225,8 @@ class AppV2:
         kind = "quick" if mode == "quick" else "chat"
         made = self.connector._new_conversation(
             agent, kind, text or " ".join(att.name for att, _ in uploads), topic_id=topic.id,
-            title=title.strip() if title and title.strip() else None, start_dir=start_dir, model_override=model)
+            title=title.strip() if title and title.strip() else None, start_dir=start_dir,
+            model_override=model, effort_override=effort)
         self._begin_send(client_id)
         try:
             accepted = await self.connector._accept(
@@ -1252,6 +1257,16 @@ class AppV2:
             except BadSetting as exc:
                 raise Refusal(400, "bad_request", str(exc)) from None
         return model
+
+    def _effort_override(self, body: dict) -> str | None:
+        """A new conversation's own effort level (2.23), checked as the ``effort`` setting is; None: its topic's."""
+        effort = self._want(body, "effort_override", str, optional=True)
+        if effort is not None:
+            try:
+                check_setting("effort", effort)
+            except BadSetting as exc:
+                raise Refusal(400, "bad_request", str(exc)) from None
+        return effort
 
     def _start_dir(self, body: dict, topic_id: str) -> str | None:
         """A new conversation's own ``start_dir``: absolute, and a directory on this server now (on its machine, not

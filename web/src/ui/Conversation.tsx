@@ -13,7 +13,7 @@ import { pastesFiles, sizeText } from "../model/attaching.ts";
 import { DictatingRow, DictationBar, MicButton } from "./Dictation.tsx";
 import { LiveThrottle, renderMarkdown } from "./markdown.ts";
 import { SecretDock, SecretLine } from "./Secret.tsx";
-import { ModelChoices } from "./Overlays.tsx";
+import { EFFORT_LABELS, EffortChoices, ModelChoices } from "./Overlays.tsx";
 import { inlineSteers, turnSteers, withSteers } from "../model/steps.ts";
 import { FilterLine, IconButton, PathText, RowShell, numbering, type Numbering } from "./parts.tsx";
 
@@ -250,14 +250,17 @@ function RoutedLine(props: { app: App; convId: string }) {
   );
 }
 
-/** The model the last turn ran on and how full its context is (2.17); nothing before a first turn. */
+/** The model the last turn ran on and how full its context is (2.17), plus any conversation effort override (2.23). */
 function ModelInfo({ conv }: { conv: Conversation }) {
   const { model, pct, level } = modelInfo(conv);
-  if (model === null && pct === null) return null;
+  const effort = conv.effort_override ?? null;
+  if (model === null && pct === null && effort === null) return null;
+  const effortText = effort ? (EFFORT_LABELS[effort] ?? effort) : null;
   return (
     <span class="modelinfo" data-testid="model-info"
-      title={`${conv.model ?? "Model unknown"}${pct === null ? "" : ` · ${pct}% of the context window in use`} (as of the last turn)`}>
+      title={`${conv.model ?? "Model unknown"}${effort ? ` · effort: ${effort}` : ""}${pct === null ? "" : ` · ${pct}% of the context window in use`} (as of the last turn)`}>
       {model !== null && <span class="m">{model}</span>}
+      {effortText !== null && <span class="m">{effortText}</span>}
       {pct !== null && <span class={"pct " + level}>{pct}%</span>}
     </span>
   );
@@ -431,7 +434,9 @@ function DraftOwn(props: { app: App; draftId: string }) {
   const resolved = app.store.topics.get(draftId.slice(6))?.resolved;
   const startDir = resolved?.start_dir?.value;
   const model = resolved?.model?.value;
+  const effort = resolved?.effort?.value;
   const chosenModel = app.draftModels.get(draftId) ?? "";
+  const chosenEffort = app.draftEfforts.get(draftId) ?? "";
   return (
     <>
       <label class="startsin">
@@ -459,6 +464,18 @@ function DraftOwn(props: { app: App; draftId: string }) {
             app.redraw();
           }}
         />
+      </div>
+      <div class="startsin" aria-label="Effort">
+        <span class="meta">Effort</span>
+        <EffortChoices
+          current={chosenEffort || null}
+          onPick={(v) => {
+            if (chosenEffort === v) app.draftEfforts.delete(draftId);
+            else app.draftEfforts.set(draftId, v);
+            app.redraw();
+          }}
+        />
+        {!chosenEffort && typeof effort === "string" && <span class="meta">({effort})</span>}
       </div>
     </>
   );

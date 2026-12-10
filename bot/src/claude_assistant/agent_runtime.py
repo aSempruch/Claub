@@ -645,7 +645,7 @@ class AgentRuntime:
             debug=quiet,
             hooks_enabled=not quiet,
             # A voice copy answers fast.
-            effort_override="medium" if voice else None,
+            effort_override="medium" if voice else self.conversation_effort(conv),
             default_compaction=voice,
             settings=settings,
             topic_chain=topic_chain,
@@ -925,7 +925,7 @@ class AgentRuntime:
         grants = settings.grants if settings else None
         return (
             self.effective_model(agent, conv),
-            (settings.effort if settings else None) or self.config.effort,
+            self.effective_effort(agent, conv),
             json.dumps(grants, sort_keys=True),
             self.browser_profile(agent, settings),
             settings.machine if settings else None,
@@ -1444,11 +1444,24 @@ class AgentRuntime:
         """A call already running keeps its model; the next one starts on this."""
         self.store.conversations.set_voice_model_override(conv, model)
 
+    def conversation_effort(self, conv: str | None) -> str | None:
+        """The conversation's own effort level, if it has one."""
+        conversation = self.store.conversations.get(conv) if conv else None
+        return conversation.effort_override if conversation else None
+
+    def set_conversation_effort(self, conv: str, effort: str | None) -> None:
+        self.store.conversations.set_effort_override(conv, effort)
+
     def effective_model(self, agent_name: str, conv: str | None = None) -> str | None:
         """Model for a conversation: thread override → its topic's (inherited) → global."""
         return resolve_model(
             self.config, self.settings_for(agent_name, conv), self.conversation_model(conv)
         )
+
+    def effective_effort(self, agent_name: str, conv: str | None = None) -> str | None:
+        """Effort level for a conversation: conversation override → its topic's (inherited) → global."""
+        settings = self.settings_for(agent_name, conv)
+        return self.conversation_effort(conv) or (settings.effort if settings else None) or self.config.effort
 
     def context_tag(self, agent_name: str, conv: str | None = None) -> str | None:
         """Context-window usage of conversation *conv*'s live process, e.g. ``"20%"``.

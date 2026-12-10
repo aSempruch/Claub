@@ -112,7 +112,7 @@ def test_v9_adds_the_continuations_table(tmp_path: Path) -> None:
     db.close()
     store = Store(Database(path))
     try:
-        assert store.db.schema_version == 18
+        assert store.db.schema_version == 19
         assert store.continuations.count_pending() == 0
         c, _ = store.continuations.set("c_1", "after the migration", due_at=60.0, now=0.0)
         assert store.continuations.pending("c_1") == c

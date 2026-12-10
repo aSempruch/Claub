@@ -311,14 +311,15 @@ export class Sync {
     return out.client_id;
   }
 
-  /** Queues the first message of a new conversation in a topic, starting in *startDir* and on *model* when given. Returns its client id. */
-  startConversation(topicId: string, text: string, own: { startDir?: string; model?: string } = {}, attachments: Attachment[] = []): string {
-    const { startDir, model } = own;
+  /** Queues the first message of a new conversation in a topic, starting in *startDir* and on *model* and *effort* when given. Returns its client id. */
+  startConversation(topicId: string, text: string, own: { startDir?: string; model?: string; effort?: string } = {}, attachments: Attachment[] = []): string {
+    const { startDir, model, effort } = own;
     const out: Outgoing = {
       client_id: uuid(), kind: "conversation", conversation_id: null, topic_id: topicId, text, attachments,
       created_at: this.store.serverNow(), state: "pending", error: null,
       ...(startDir ? { start_dir: startDir } : {}),
       ...(model ? { model_override: model } : {}),
+      ...(effort ? { effort_override: effort } : {}),
     };
     this.store.enqueue(out);
     void this.flush();
@@ -368,7 +369,8 @@ export class Sync {
             const r = await this.api.post("/conversations", "CreateConversationResponse",
               { topic_id: out.topic_id, client_id: out.client_id, text: out.text, attachments: ids(out), mode: "chat",
                 ...(out.start_dir ? { start_dir: out.start_dir } : {}),
-                ...(out.model_override ? { model_override: out.model_override } : {}) });
+                ...(out.model_override ? { model_override: out.model_override } : {}),
+                ...(out.effort_override ? { effort_override: out.effort_override } : {}) });
             this.store.applyConversation(r.conversation);
             this.adopt(r.conversation.id, r.message);
           } else {

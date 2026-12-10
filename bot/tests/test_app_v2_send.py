@@ -195,6 +195,21 @@ def test_a_bad_model_override_is_refused_before_anything_is_made(h) -> None:
     assert h.get("/conversations", params={"scope": "all"}).json()["conversations"] == []
 
 
+def test_a_new_conversation_can_start_on_its_own_effort(h) -> None:
+    """``effort_override`` on ``POST /conversations`` (2.23): set before its first turn."""
+    first = _start(h, "at max effort", effort_override="max")
+    assert first["conversation"]["effort_override"] == "max"
+    assert h.store.conversations.get(first["conversation"]["id"]).effort_override == "max"
+    assert _start(h, "on the topic's")["conversation"]["effort_override"] is None
+
+
+def test_a_bad_effort_override_is_refused_before_anything_is_made(h) -> None:
+    for bad in ("", "ultra", 5, None):
+        r = h.post("/conversations", {"topic_id": h.topic(), "client_id": _cid(), "text": "x", "effort_override": bad})
+        assert r.status_code == 400 and r.json()["error"] == "bad_request", bad
+    assert h.get("/conversations", params={"scope": "all"}).json()["conversations"] == []
+
+
 def test_a_relative_or_missing_start_dir_is_refused(h, tmp_path) -> None:
     for bad in ("repo", str(tmp_path / "nowhere"), str(tmp_path / ".." / "x"), 5):
         r = h.post("/conversations", {"topic_id": h.topic(), "client_id": _cid(), "text": "x", "start_dir": bad})

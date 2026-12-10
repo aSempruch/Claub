@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 22}
+PROTOCOL = {"major": 2, "minor": 23}
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
 FEATURES = [
@@ -427,7 +427,7 @@ class State:
         rec = {"id": new_id("c"), "topic_id": topic_id, "title": title[:60] or "New conversation",
                "title_provisional": provisional, "origin": origin, "run": "idle", "turn_id": None,
                "closed": False, "closed_by": None, "trashed_at": None, "read_through": None, "model_override": None,
-               "voice_model_override": None, "created_at": t, "last_activity_at": t, "live": True, "seq": 0}
+               "voice_model_override": None, "effort_override": None, "created_at": t, "last_activity_at": t, "live": True, "seq": 0}
         self.conversations[rec["id"]] = rec
         self.stamp(rec)
         return rec
@@ -504,7 +504,8 @@ class State:
                 "trashed_at": c["trashed_at"], "pinned": d["pinned"], "unread": d["unread"],
                 "read_through": c["read_through"], "last_message": dict_message(d["last"]) if d["last"] else None,
                 "last_activity_at": c["last_activity_at"], "model_override": c["model_override"],
-                "voice_model_override": c["voice_model_override"], "context_pct": c.get("context_pct"),
+                "voice_model_override": c["voice_model_override"], "effort_override": c.get("effort_override"),
+                "context_pct": c.get("context_pct"),
                 "model": c.get("model"), "links": {},
                 "created_at": c["created_at"], "seq": c["seq"]}
 
@@ -1581,12 +1582,15 @@ async def create_conversation(request: web.Request) -> web.Response:
     title = want(body, "title", str, optional=True)
     start_dir = want(body, "start_dir", str, optional=True)
     model = want(body, "model_override", str, optional=True)
+    effort = want(body, "effort_override", str, optional=True)
     if mode not in ("chat", "quick"):
         raise Refusal(400, "bad_request", "mode is chat or quick")
     if start_dir is not None and not absolute_dir(start_dir):
         raise Refusal(400, "bad_request", "start_dir must be an absolute directory")
     if model is not None and not model.strip():
         raise Refusal(400, "bad_request", "model_override must be a model name")
+    if effort is not None and effort not in ("low", "medium", "high", "xhigh", "max"):
+        raise Refusal(400, "bad_request", "effort_override must be one of low, medium, high, xhigh, max")
     if (prior := by_client_id(s, client_id)) is not None:
         conv = s.conversations.get(prior["conversation_id"])
         first = conv and s.conv_messages(conv["id"])[0]["id"] == prior["id"]
@@ -1604,6 +1608,7 @@ async def create_conversation(request: web.Request) -> web.Response:
                               provisional=title is None)
     conv["_start_dir"] = start_dir  # kept, never on the wire (as the server keeps it)
     conv["model_override"] = model
+    conv["effort_override"] = effort
     msg = user_send(s, conv, text, metas, client_id, source_of(request))
     return ok({"conversation": s.conversation_json(conv), "message": dict_message(msg),
                "disposition": msg["_answer"]["disposition"]}, 201)
@@ -1708,9 +1713,12 @@ async def patch_conversation(request: web.Request) -> web.Response:
     body = await body_of(request)
     if "title" in body:
         conv["title"], conv["title_provisional"] = want(body, "title", str), False
-    for key in ("model_override", "voice_model_override"):
+    for key in ("model_override", "voice_model_override", "effort_override"):
         if key in body:
-            conv[key] = want(body, key, str, nullable=True)
+            val = want(body, key, str, nullable=True)
+            if key == "effort_override" and val is not None and val not in ("low", "medium", "high", "xhigh", "max"):
+                raise Refusal(400, "bad_request", "effort_override must be one of low, medium, high, xhigh, max")
+            conv[key] = val
     if "pinned_links" in body:
         conv["pinned_links"] = pinned_links(conv, want(body, "pinned_links", list), s.now())
     s.stamp_conv(conv)

@@ -367,8 +367,9 @@ _V14_TOPIC_COLUMNS = ("parent_id", "title", "state", "locked", "position", "sett
 _V15_CONVERSATION_COLUMNS = ("topic_id", "origin", "title", "title_provisional", "state", "hidden", "model_override",
                              "context_pct", "closed_by", "read_through", "live", "last_activity_at", "touched",
                              "voice_model_override", "background", "pinned_links", "model")
+_V19_CONVERSATION_COLUMNS = (*_V15_CONVERSATION_COLUMNS, "effort_override")
 WIRE_COLUMNS: dict[str, tuple[str, ...]] = {
-    **_V3_WIRE_COLUMNS, "conversations": _V15_CONVERSATION_COLUMNS, "topics": _V14_TOPIC_COLUMNS}
+    **_V3_WIRE_COLUMNS, "conversations": _V19_CONVERSATION_COLUMNS, "topics": _V14_TOPIC_COLUMNS}
 # Feed kind and key column of each stamped table.
 _STAMPED = {"topics": ("topic", "id"), "conversations": ("conversation", "id"), "reminders": ("reminder", "id"),
             "schedules": ("schedule", "id"), "settings": ("settings", "key")}
@@ -616,6 +617,12 @@ _V17 = "ALTER TABLE messages ADD COLUMN secret TEXT;"
 # conversation between backends starts fresh with a recap instead of passing an incompatible session id.
 _V18 = "ALTER TABLE sessions ADD COLUMN backend TEXT NOT NULL DEFAULT 'claude';"
 
+# 19 (2026-12-09): a conversation's own effort level (``set_effort_override``), ahead of its topic's ``effort``.
+# Clients see it, so the update trigger watches it.
+_V19 = ("ALTER TABLE conversations ADD COLUMN effort_override TEXT;\n"
+        "DROP TRIGGER v3_conversations_update;\n"
+        + _update_trigger("conversations", _V19_CONVERSATION_COLUMNS))
+
 MIGRATIONS: tuple[str, ...] = (
-    _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18,
+    _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19,
 )

@@ -133,6 +133,8 @@ class Conversation:
     pinned_links: tuple[dict, ...] = field(default=(), compare=False)
     # Schema 15: the model its last turn ran on, as the API named it (``touch``); None before one.
     model: str | None = None
+    # Schema 19: its own effort level, ahead of its topic's ``effort`` (protocol 2.23).
+    effort_override: str | None = None
 
     @property
     def trashed(self) -> bool:
@@ -155,7 +157,7 @@ def _conversation(row: sqlite3.Row) -> Conversation:
         last_activity_at=row["last_activity_at"] if row["last_activity_at"] is not None else row["updated_at"],
         start_dir=row["start_dir"], voice_model_override=row["voice_model_override"],
         background=_json_list(row["background"]), pinned_links=_json_list(row["pinned_links"]),
-        model=row["model"],
+        model=row["model"], effort_override=row["effort_override"],
     )
 
 
@@ -475,6 +477,13 @@ class Conversations:
         self._db.execute(
             "UPDATE conversations SET voice_model_override=? WHERE id=?",
             (model, conversation_id),
+        )
+
+    def set_effort_override(self, conversation_id: str, effort: str | None) -> None:
+        """The conversation's own effort level, or None to fall back to its topic's."""
+        self._db.execute(
+            "UPDATE conversations SET effort_override=? WHERE id=?",
+            (effort, conversation_id),
         )
 
     def count(self) -> int:

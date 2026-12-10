@@ -21,6 +21,8 @@ export interface Outgoing {
   start_dir?: string;
   /** A new conversation's own model, when it names one (protocol 2.21). */
   model_override?: string;
+  /** A new conversation's own effort level, when it names one (protocol 2.23). */
+  effort_override?: string;
   /** A routed send whose stored message came by the feed first: the conversation it is in. It stays queued until the answer says where it went. */
   stored_in?: string | null;
 }

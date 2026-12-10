@@ -312,6 +312,24 @@ def test_patch_sets_and_clears_the_voice_model_apart_from_the_model(h) -> None:
         assert r.status_code == 400, bad
 
 
+def test_patch_sets_and_clears_effort_override(h) -> None:
+    cid = _started(h, h.topic())
+    assert h.get(f"/conversations/{cid}").json()["effort_override"] is None
+    before = h.store.conversations.get(cid).seq
+    r = h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"effort_override": "high"})
+    assert r.status_code == 200
+    assert r.json()["effort_override"] == "high"
+    assert r.json()["seq"] > before
+    assert h.core.runtime.conversation_effort(cid) == "high"
+    assert h.core.runtime.effective_effort("main", cid) == "high"
+    r = h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"effort_override": None})
+    assert r.status_code == 200
+    assert r.json()["effort_override"] is None
+    for bad in (5, "", "ultra"):
+        r = h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"effort_override": bad})
+        assert r.status_code == 400, bad
+
+
 def test_tool_progress_is_not_a_setting(h) -> None:
     main = h.topic()
     r = h.client.patch(f"/app/v2/topics/{main}", headers=h.headers, json={"settings": {"tool_progress": True}})

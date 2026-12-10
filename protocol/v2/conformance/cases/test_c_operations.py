@@ -132,6 +132,17 @@ def test_a_new_conversation_starts_on_the_model_it_was_given(client: Client) -> 
     assert client.start("hello", topic)["conversation"]["model_override"] is None
 
 
+def test_a_conversation_effort_override(client: Client) -> None:
+    """2.23: ``effort_override`` on ``POST /conversations`` and ``PATCH /conversations/{id}``."""
+    topic = open_topic(client.sync())["id"]
+    started = client.start("hello", topic, effort_override="high")["conversation"]
+    assert started["effort_override"] == "high"
+    patched = client.patch(f"/conversations/{started['id']}", {"effort_override": "low"}, expect=200).body
+    assert patched["effort_override"] == "low"
+    cleared = client.patch(f"/conversations/{started['id']}", {"effort_override": None}, expect=200).body
+    assert cleared["effort_override"] is None
+
+
 @pytest.mark.needs("conversations.patch")
 def test_a_conversations_voice_model_is_set_and_cleared_apart_from_its_model(client: Client) -> None:
     """2.4: the model its calls run on."""

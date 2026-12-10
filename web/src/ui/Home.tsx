@@ -102,6 +102,7 @@ export function conversationMenu(app: App, e: MouseEvent, convId: string): void 
       { label: c.pinned ? "Unpin" : "Pin", action: "pin-toggle" },
       { label: c.unread > 0 ? "Mark read" : "Mark unread", action: "toggle-read" },
       { label: "Model", action: "conversation-model" },
+      { label: "Effort", action: "conversation-effort" },
       { label: "Voice model", action: "conversation-voice-model" },
       { label: "Start over", action: "conversation-clear" },
       { label: c.trashed_at !== null ? "Restore" : "Move to trash", action: "conversation-trash" },
