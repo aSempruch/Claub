@@ -582,9 +582,9 @@ data class Settings(
     @SerialName("quiet_hours") val quietHours: QuietHours?,
     val escalation: Escalation,
     @SerialName("default_ceiling") val defaultCeiling: Step,
+    val seq: Long,
     /** Model ids (`ModelOption.value`) every model picker shows first, in this order; the rest go behind "More". `GET /models` marks them `pinned`. Added in 2.24 (an older server leaves it out). */
     @SerialName("pinned_models") val pinnedModels: List<String>? = null,
-    val seq: Long,
 )
 
 /** A registered device. */

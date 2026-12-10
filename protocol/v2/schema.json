@@ -1459,15 +1459,15 @@
         "default_ceiling": {
           "$ref": "#/$defs/Step"
         },
+        "seq": {
+          "type": "integer"
+        },
         "pinned_models": {
           "description": "Model ids (`ModelOption.value`) every model picker shows first, in this order; the rest go behind \"More\". `GET /models` marks them `pinned`. Added in 2.24 (an older server leaves it out).",
           "type": "array",
           "items": {
             "type": "string"
           }
-        },
-        "seq": {
-          "type": "integer"
         }
       },
       "required": [

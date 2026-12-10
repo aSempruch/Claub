@@ -423,9 +423,9 @@ export interface Settings {
   quiet_hours: QuietHours | null;
   escalation: Escalation;
   default_ceiling: Step;
+  seq: number;
   /** Model ids (`ModelOption.value`) every model picker shows first, in this order; the rest go behind "More". `GET /models` marks them `pinned`. Added in 2.24 (an older server leaves it out). */
   pinned_models?: string[];
-  seq: number;
 }
 
 /** A registered device. */
@@ -1657,7 +1657,7 @@ const DEFS: Record<string, D> = {
   Pins: {"k":"o","p":{"items":{"t":"l","i":{"t":"r","r":"Pin"}},"seq":{"t":"i"}},"r":["items","seq"]},
   QuietHours: {"k":"o","p":{"start":{"t":"s"},"end":{"t":"s"},"ceiling":{"t":"r","r":"Step"},"timezone":{"t":"s"}},"r":["start","end","ceiling","timezone"]},
   Escalation: {"k":"o","p":{"bubble_to_nag_s":{"t":"i"},"nag_to_call_s":{"t":"i"},"nag_repeat_s":{"t":"i"},"snooze_s":{"t":"i"},"ring_s":{"t":"i"}},"r":["bubble_to_nag_s","nag_to_call_s","nag_repeat_s","snooze_s","ring_s"]},
-  Settings: {"k":"o","p":{"quiet_hours":{"t":"r","n":1,"r":"QuietHours"},"escalation":{"t":"r","r":"Escalation"},"default_ceiling":{"t":"r","r":"Step"},"pinned_models":{"t":"l","i":{"t":"s"}},"seq":{"t":"i"}},"r":["quiet_hours","escalation","default_ceiling","seq"]},
+  Settings: {"k":"o","p":{"quiet_hours":{"t":"r","n":1,"r":"QuietHours"},"escalation":{"t":"r","r":"Escalation"},"default_ceiling":{"t":"r","r":"Step"},"seq":{"t":"i"},"pinned_models":{"t":"l","i":{"t":"s"}}},"r":["quiet_hours","escalation","default_ceiling","seq"]},
   Device: {"k":"o","p":{"id":{"t":"s"},"kind":{"t":"r","r":"DeviceKind"},"name":{"t":"s","n":1},"client":{"t":"s","n":1},"capabilities":{"t":"l","i":{"t":"s"}},"actor":{"t":"s","n":1},"last_seen_at":{"t":"n","n":1},"push":{"t":"r","r":"PushHealth"}},"r":["id","kind","name","client","capabilities","actor","last_seen_at","push"]},
   Call: {"k":"o","p":{"id":{"t":"s"},"conversation_id":{"t":"s"},"topic_id":{"t":"s"},"title":{"t":"s"},"direction":{"t":"r","r":"CallDirection"},"state":{"t":"r","r":"CallState"},"reason":{"t":"r","n":1,"r":"CallEndReason"},"reminder_id":{"t":"s","n":1},"ring_s":{"t":"i"},"started_at":{"t":"n"}},"r":["id","conversation_id","topic_id","title","direction","state","reason","reminder_id","ring_s","started_at"]},
   ProtocolVersion: {"k":"o","p":{"major":{"t":"i"},"minor":{"t":"i"}},"r":["major","minor"]},
