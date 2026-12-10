@@ -940,6 +940,17 @@ export class App {
         this.redraw();
         return this.focusBox();
       case "focus-messages": return this.focusPane("conv");
+      case "dictate": {
+        if (this.dictations.active?.state.phase === "listening") return this.stopDictation();
+        const topic = this.shownTopicId();
+        const box = this.convId && !this.convId.startsWith("new:") ? this.convId : topic ? `draft:${topic}` : null;
+        if (!box) return this.say("Open a conversation or a topic to dictate into.");
+        if (!this.can("dictate")) return this.say("This server cannot hear dictation.");
+        if (this.dictations.active) return this.say("A dictation is already running.");
+        if (box.startsWith("draft:") && this.convId !== box) this.draftConversation(topic!);
+        else { this.pane = "conv"; this.redraw(); }
+        return this.dictate(box);
+      }
       case "open": return this.open();
       case "unfold": return this.unfold();
       case "fold-or-parent": return this.foldOrParent();

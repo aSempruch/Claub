@@ -134,7 +134,9 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   typed meanwhile is held and goes after them (on a new conversation's box, into the one they start; `typed-during-dictation.test.ts`)
   (Ask's dialog closes and the pane follows the routed message if it is still where it was). The
   dictation belongs to the app (`App.dictations`), so leaving the conversation does not stop it; one
-  runs at a time, never during a call. A dropped socket keeps the words, audio waits in the page (up to
+  runs at a time, never during a call. **The `d` key** (Alan, 2026-12-10; a bare key, since it is pressed all day) starts a dictation
+  into the open conversation (a topic with none open: a new conversation's box) and, while one listens, stops it as Stop and send does;
+  in the message box it is a letter (`e2e/dictate.spec.ts`). A dropped socket keeps the words, audio waits in the page (up to
   ten minutes) and a new socket is opened with backoff; with `dictate_resume` every socket names the
   dictation (`?dictation=<id>`) and Claub's text replaces what was shown; a drop after Stop asks for the
   final again for up to four minutes, then sends what is known with "[dictation cut short: …]". A browser

@@ -138,3 +138,25 @@ test("a new conversation's first message by dictation", async ({ page }) => {
   const convs = (await control.get(`/conversations?scope=all&topic=${s.id("Shopping")}`)).conversations;
   expect(convs.some((c: { title: string }) => c.title.startsWith("remind me"))).toBe(true);
 });
+
+test("the d key starts a dictation and stops it (Stop and send), from the keyboard alone", async ({ page }) => {
+  const s = await seedSmall();
+  await control.post("/_test/voice", { transcript: TRANSCRIPT });
+  await open(page, `/#/c/${s.plan.id}`);
+  await expect(page.locator('[data-pane="conv"] h2')).toHaveText("Plan the week");
+
+  await page.locator("#message-box").focus();
+  await page.keyboard.type("d"); // in the box it is a letter
+  await expect(page.locator("#message-box")).toHaveValue("d");
+  await expect(bar(page)).toHaveCount(0);
+  await page.locator("#message-box").fill("");
+  await page.keyboard.press("Escape");
+
+  await keys(page, "d");
+  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me/);
+  await keys(page, "d");
+  await expect(bar(page)).toHaveCount(0);
+  await expect(row(page, "conv", TRANSCRIPT).first()).toBeVisible();
+  const messages = (await control.get(`/conversations/${s.plan.id}/messages`)).messages;
+  expect(messages.filter((m: { role: string; text: string }) => m.role === "user" && m.text === TRANSCRIPT)).toHaveLength(1);
+});

@@ -86,6 +86,8 @@ export const KEYMAP: KeyDef[] = [
   { id: "insert", keys: ["i", "a"], label: "Write a message", section: "Acting" },
   { id: "escape", keys: ["<esc>"], label: "Leave the message box, close a menu, clear a filter", section: "Acting" },
   { id: "stop", keys: ["<C-c>"], label: "Stop the running turn", section: "Acting" },
+  // A bare key, not under the leader: Alan presses it all day (2026-12-10). It starts and it stops (Stop and send).
+  { id: "dictate", keys: ["d"], label: "Dictate: start, or stop and send", section: "Acting" },
   { id: "toggle-read", keys: ["<leader><leader>"], label: "Read or unread", section: "Acting" },
   { id: "needs-you", keys: ["<leader>xx"], label: "Jump to what needs you (in Recent)", section: "Acting" },
   { id: "ask", keys: ["<leader>a"], label: "Ask: Claub sends it where it belongs", section: "Acting" },
