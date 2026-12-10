@@ -235,7 +235,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   `Conversation.tsx`, Alan 2026-12-09): each narration as plain text with no bullet (the latest in full
   text colour, earlier ones gray), and consecutive tool calls connected on a `1.5 px` hairline rail with
   monochrome category icons, amber dots for writes/edits, a subagent branch + `sub` badge, and a spinning
-  live-gradient ring + shimmer sweep on the active tool (a click expands its detail). When queued or
+  live-gradient ring + shimmer sweep on the active tool (a click expands it: the tool's name on top, its detail on the lines below at full width, Alan 2026-12-10). When queued or
   thinking before/between tools, a Shimmer Frontier (breathing four-point spark + shimmer label) sits at
   the foot of the thread; streaming text ends with a live-gradient pulsing caret. While a turn is active,
   a `1.5 px` live-gradient shimmer (`data-beam="working"|"writing"|"queued"`) drifts smoothly across the

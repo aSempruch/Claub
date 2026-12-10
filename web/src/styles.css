@@ -336,9 +336,9 @@ button.seg:hover { text-decoration: underline; }
 .liveitem.now b { font-weight: 600; color: var(--accent); }
 .step-sub { font: 500 9.5px/12px var(--mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 4px; padding: 1px 4px; align-self: center; flex: none; }
 .step-detail { font: 400 11.5px/18px var(--mono); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
-.liveitem.whole .step-body { align-items: flex-start; }
-.liveitem.whole .step-ico { margin-top: 3px; align-self: flex-start; }
-.liveitem.whole .step-detail { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; color: var(--text-2); }
+/* Expanded: the tool's name on its own line, its detail below at full width (a long name takes no column). */
+.liveitem.whole .step-body { flex-wrap: wrap; row-gap: 0; }
+.liveitem.whole .step-detail { flex-basis: 100%; padding-left: 18px; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; color: var(--text-2); }
 
 /* Shimmer sweep (used on the active tool verb and the Thinking/Queued frontier). */
 .shimmer { background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 34%, var(--text) 50%, var(--text-3) 66%, var(--text-3) 100%); background-size: 240% 100%; -webkit-background-clip: text; background-clip: text; color: transparent !important; animation: claub-shimmer 2s linear infinite; }

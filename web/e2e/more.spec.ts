@@ -100,6 +100,14 @@ test("a running turn shows its activity and can be stopped; a reply is drawn as 
   await expect(page.locator('[data-pane="conv"] .composer')).toHaveAttribute("data-beam", "working");
   await expect(live.locator(".liveitem.now")).toHaveCount(1);
   await expect(live.locator(".liveitem.now b.shimmer")).toHaveText("Read");
+  // a click expands a step: its name on top, its detail on the line below rather than in a column beside it
+  const first = live.locator(".liveitem").first();
+  await first.click();
+  await expect(first).toHaveClass(/whole/);
+  const name = await first.locator("b").boundingBox();
+  const detail = await first.locator(".step-detail").boundingBox();
+  expect(detail!.y).toBeGreaterThanOrEqual(name!.y + name!.height - 1);
+  expect(detail!.x).toBeLessThan(name!.x + name!.width);
   await expect(live.locator(".chip")).toHaveCount(0);
   await expect(page.locator(".convhead .chip")).toHaveCount(0);
   await expect(page.locator('[data-pane="home"] .row[data-key^="rec:"] .meta', { hasText: "working" })).toBeVisible();
