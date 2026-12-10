@@ -344,3 +344,75 @@ def test_a_conversation_carries_the_model_and_context_its_last_turn_left(h) -> N
     h.store.conversations.touch(cid, context_pct=37.5, model="claude-opus-5-5")
     got = h.get(f"/conversations/{cid}").json()
     assert (got["model"], got["context_pct"]) == ("claude-opus-5-5", 37.5)
+
+
+# --- compact (2.26) ---
+
+def _messages_until(h, cid: str, kind: str) -> list[dict]:
+    deadline = time.monotonic() + 10
+    while True:
+        got = h.get(f"/conversations/{cid}/messages").json()["messages"]
+        if any(m["kind"] == kind for m in got):
+            return got
+        assert time.monotonic() < deadline, got
+        time.sleep(0.02)
+
+
+def test_compact_runs_compact_and_marks_where_the_summary_starts(h, monkeypatch) -> None:
+    from claude_assistant.scripted import ScriptedProcess
+
+    plain = ScriptedProcess.send_message
+
+    async def send(self, content, **kwargs):
+        if content == "/compact":
+            self.context_pct = 3.0  # the compact_boundary's reading
+        return await plain(self, content, **kwargs)
+
+    monkeypatch.setattr(ScriptedProcess, "send_message", send)
+    cid = _started(h, h.topic())
+    h.store.conversations.touch(cid, context_pct=62.0)
+    r = h.post(f"/conversations/{cid}/compact")
+    assert r.status_code == 202, r.text
+    v2_valid("Conversation", r.json())
+    marked = [m for m in _messages_until(h, cid, "compaction") if m["kind"] == "compaction"]
+    assert [m["text"] for m in marked] == ["Compacted · context 62% → 3%"]
+    assert _idle(h, cid)["run"] == "idle"
+
+
+def test_compact_waits_for_the_running_turn(h) -> None:
+    h.scripts.set(None, [{"run_s": 0.5, "text": "done"}])
+    cid = h.post("/conversations", {"topic_id": h.topic(), "client_id": str(uuid.uuid4()), "text": "work"}
+                 ).json()["conversation"]["id"]
+    assert h.post(f"/conversations/{cid}/compact").status_code == 202
+    shown = [m["text"] if m["kind"] == "text" else m["kind"] for m in _messages_until(h, cid, "compaction")]
+    assert shown.index("done") < shown.index("compaction")
+
+
+def test_compact_that_did_nothing_says_why(h, monkeypatch) -> None:
+    from claude_assistant.turn_events import TurnResult
+    from claude_assistant.scripted import ScriptedProcess
+
+    plain = ScriptedProcess.send_message
+
+    async def send(self, content, **kwargs):
+        if content == "/compact":
+            return TurnResult("Not enough messages to compact.")
+        return await plain(self, content, **kwargs)
+
+    monkeypatch.setattr(ScriptedProcess, "send_message", send)
+    cid = _started(h, h.topic())
+    assert h.post(f"/conversations/{cid}/compact").status_code == 202
+    deadline = time.monotonic() + 10
+    while not [m for m in h.get(f"/conversations/{cid}/messages").json()["messages"]
+               if m["text"] == "Not enough messages to compact."]:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    assert not [m for m in h.get(f"/conversations/{cid}/messages").json()["messages"] if m["kind"] == "compaction"]
+
+
+def test_compact_is_refused_in_a_closed_topic_and_404_for_an_unknown_conversation(h) -> None:
+    assert h.post("/conversations/c_nope/compact").status_code == 404
+    child = _child(h, h.topic())
+    cid = _started(h, child["id"])
+    assert h.post(f"/topics/{child['id']}/close").status_code == 200
+    assert h.post(f"/conversations/{cid}/compact").status_code == 409

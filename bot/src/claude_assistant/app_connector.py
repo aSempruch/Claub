@@ -53,6 +53,8 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from claude_assistant import speech
 from claude_assistant.access import AppAuth
+from claude_assistant.agent_process import AuthenticationError
+from claude_assistant.agent_runtime import Cleared
 from claude_assistant.app_activity import LiveTurn
 from claude_assistant.app_files import AppFiles
 from claude_assistant.app_v2 import AppV2
@@ -62,6 +64,7 @@ from claude_assistant.attachments import SavedFile, footer_for, prune_attachment
 from claude_assistant.claub_core import ClaubCore, VoiceUnavailable
 from claude_assistant.connector import Notice, Request, TurnOutcome, VoiceCall
 from claude_assistant.file_sender import extract_files
+from claude_assistant.idle_compaction import Compacted
 from claude_assistant.notifications import FAILURE_LIMIT, Notifications
 from claude_assistant.pages import FilePolicy, PageHost
 from claude_assistant.push import PushSender
@@ -956,6 +959,56 @@ class AppConnector:
             self._stopped.add(token)
         await runtime.stop_conversation(conversation_id)
         return True
+
+    def compact(self, agent: str, conversation_id: str) -> None:
+        """Compact *conversation_id*'s context now, in the background (``POST /conversations/{id}/compact``).
+
+        ``/compact`` runs as a turn of its own after any running or queued one, so the conversation shows as
+        running and Stop ends it. Once it ran, a ``compaction`` notice marks where the summary starts (the
+        context before and after it); when the CLI did not compact, or the turn failed, a ``note`` says why.
+        A stopped compaction, or one a /clear dropped, stores nothing.
+        """
+        self._spawn(self._compact(agent, conversation_id))
+
+    async def _compact(self, agent: str, conversation_id: str) -> None:
+        runtime = self.core.runtime
+        token = object()
+        before: list[float | None] = []
+
+        def on_start() -> None:
+            self._running[conversation_id] = token
+            conversation = self.store.conversations.get(conversation_id)
+            before.append(conversation.context_pct if conversation is not None else None)
+
+        log.info("App compaction in %s", conversation_id)
+        try:
+            result = (await runtime.run_turn(
+                agent, "/compact", raw=True, conv=conversation_id,
+                clear_count=runtime.clear_count(conversation_id), on_start=on_start,
+            )).text.strip()
+        except Cleared:
+            return
+        except AuthenticationError as exc:
+            result = runtime.authentication_message(exc.backend)
+        except Exception as exc:
+            log.exception("App compaction in %s failed", conversation_id)
+            result = f"Compaction failed: {exc}"
+        finally:
+            if self._running.get(conversation_id) is token:
+                del self._running[conversation_id]
+            stopped = token in self._stopped
+            self._stopped.discard(token)
+        if stopped:
+            return
+        if result:
+            # The CLI's reason it did not compact ("Not enough messages to compact."), or the failure.
+            await self.note(agent, conversation_id, Notice("note", result))
+            return
+        # The process's own reading (the compact_boundary's), not the stored one, which keeps the last reading.
+        process = runtime.process_of(conversation_id)
+        after = process.context_pct if process is not None else None
+        compacted = Compacted(before[0] if before else None, after, idle=False)
+        await self.note(agent, conversation_id, Notice("compaction", compacted.text, passing=True))
 
     async def _upload(self, request: HttpRequest) -> Response:
         """``POST /uploads``: one ``file`` part, with a ``Content-Length``; 201 with the ``Attachment``."""

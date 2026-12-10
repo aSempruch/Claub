@@ -1,4 +1,5 @@
 """Group C: topic and conversation operations, their refusals, Idempotency-Key, the outside writer (spec section 7)."""
+import time
 import uuid
 
 import pytest
@@ -211,6 +212,17 @@ def test_clear_keeps_the_messages(client: Client) -> None:
     before = client.messages(cid)["messages"]
     assert client.post(f"/conversations/{cid}/clear", expect=200)["id"] == cid
     assert client.messages(cid)["messages"] == before
+
+
+@pytest.mark.needs("conversations.compact")
+def test_compact_marks_where_the_summary_starts(client: Client) -> None:
+    cid = client.start("hello", open_topic(client.sync())["id"])["conversation"]["id"]
+    client.wait_idle(cid)
+    assert client.post(f"/conversations/{cid}/compact", expect=202)["id"] == cid
+    deadline = time.monotonic() + 10
+    while not [m for m in client.messages(cid)["messages"] if m["kind"] == "compaction"]:
+        assert time.monotonic() < deadline, "no compaction notice"
+        time.sleep(0.05)
 
 
 @pytest.mark.needs("idempotency", "topics.create", "conversations.promote")

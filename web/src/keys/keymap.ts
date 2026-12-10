@@ -105,6 +105,7 @@ export const KEYMAP: KeyDef[] = [
   { id: "conversation-move", keys: ["<leader>cm"], label: "Move the conversation to a topic", section: "Conversation" },
   { id: "conversation-promote", keys: ["<leader>cp"], label: "Make a topic of this conversation", section: "Conversation" },
   { id: "conversation-trash", keys: ["<leader>cx"], label: "Move the conversation to trash, or restore it", section: "Conversation" },
+  { id: "conversation-compact", keys: ["<leader>ck"], label: "Compact the conversation's context", section: "Conversation" },
   { id: "conversation-clear", keys: ["<leader>cc"], label: "Start the conversation over (clear)", section: "Conversation" },
   { id: "conversation-model", keys: ["<leader>co"], label: "Model for this conversation (override)", section: "Conversation" },
   { id: "conversation-effort", keys: ["<leader>ce"], label: "Effort level for this conversation (override)", section: "Conversation" },

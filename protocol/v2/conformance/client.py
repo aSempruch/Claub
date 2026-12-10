@@ -69,6 +69,7 @@ ROUTES: list[tuple[str, str, str | None, dict[int, str | None]]] = [
     ("POST", f"/conversations/{ID}/move", "MoveConversationRequest", {200: "MoveConversationResponse"}),
     ("POST", f"/conversations/{ID}/promote", "PromoteRequest", {201: "PromoteResponse"}),
     ("POST", f"/conversations/{ID}/(trash|restore|clear|unread)", None, {200: "Conversation"}),
+    ("POST", f"/conversations/{ID}/compact", None, {202: "Conversation"}),
     ("POST", f"/conversations/{ID}/read", "ReadRequest", {200: "Conversation"}),
     ("POST", f"/conversations/{ID}/interrupt", None, {200: "InterruptResponse"}),
     ("GET", f"/conversations/{ID}/messages", None, {200: "MessagesResponse"}),

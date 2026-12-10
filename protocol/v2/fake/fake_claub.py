@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 25}
+PROTOCOL = {"major": 2, "minor": 26}
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
@@ -41,7 +41,7 @@ FEATURES = [
     "events", "run", "interrupt", "auth", "client_version", "uploads", "read_marks", "attention", "clock",
     "pins", "activity", "reply_delta", "topics.create", "topics.patch", "topics.log", "topics.move",
     "topics.close", "topics.reopen", "topics.delete", "conversations.patch", "conversations.move",
-    "conversations.promote", "conversations.trash", "conversations.clear", "idempotency", "admin", "search",
+    "conversations.promote", "conversations.trash", "conversations.clear", "conversations.compact", "idempotency", "admin", "search",
     "schedules", "reminders", "devices", "presence", "pushes", "calls", "ask", "dictate", "dictate_resume", "restart", "route",
     "top_level", "instructions", "log", "schedules.summary", "capabilities_switch", "usage_switch", "background_switch", "pinned_links_switch",
     "context_switch",
@@ -1793,6 +1793,19 @@ async def clear_conversation(request: web.Request) -> web.Response:
     return ok(s.conversation_json(conv))
 
 
+async def compact_conversation(request: web.Request) -> web.Response:
+    """2.26: compacts at once (the fake has no context to wait for) and marks it with a `compaction` notice."""
+    s = S(request)
+    conv = s.conversation(request.match_info["id"])
+    s.log.append({"at": time.time(), "action": "compact", "conversation_id": conv["id"]})
+    pct = conv.get("context_pct")
+    conv["context_pct"] = None if pct is None else min(pct, 2.0)
+    readings = [f"{p:.0f}%" for p in (pct, conv["context_pct"]) if p is not None]
+    s.add_message(conv, "notice", "Compacted" + (f" · context {' → '.join(readings)}" if readings else ""),
+                  kind="compaction")
+    return ok(s.conversation_json(conv), 202)
+
+
 async def read_conversation(request: web.Request) -> web.Response:
     s = S(request)
     conv = s.conversation(request.match_info["id"])
@@ -3066,6 +3079,7 @@ def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Appli
         web.post(f"{a}/conversations/{{id}}/restore", restore_conversation),
         web.post(f"{a}/conversations/{{id}}/interrupt", interrupt_conversation),
         web.post(f"{a}/conversations/{{id}}/clear", clear_conversation),
+        web.post(f"{a}/conversations/{{id}}/compact", compact_conversation),
         web.post(f"{a}/conversations/{{id}}/read", read_conversation),
         web.post(f"{a}/conversations/{{id}}/unread", unread_conversation),
         web.get(f"{a}/conversations/{{id}}/messages", get_messages),

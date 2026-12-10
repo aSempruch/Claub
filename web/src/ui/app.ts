@@ -1176,6 +1176,14 @@ export class App {
         });
         return;
       }
+      case "conversation-compact": {
+        const conv = this.targetConv(ctx);
+        if (conv) this.run(async () => {
+          await sync.compactConversation(conv.id);
+          this.say("Compacting: a divider marks it in the conversation once done.");
+        });
+        return;
+      }
       case "conversation-clear": {
         const conv = this.targetConv(ctx);
         if (conv) this.run(async () => {

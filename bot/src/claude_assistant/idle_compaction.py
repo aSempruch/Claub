@@ -25,16 +25,23 @@ LATEST_S = CACHE_TTL_S - 3 * 60
 
 @dataclass(frozen=True)
 class Compacted:
-    """An idle compaction that ran: the context before it and after it (None when the CLI gave no reading)."""
+    """A compaction that ran: the context before it and after it (None when there was no reading).
 
-    before_pct: float
+    ``idle`` is Claub's own compaction of an idle conversation; False is one the user asked for.
+    """
+
+    before_pct: float | None
     after_pct: float | None
+    idle: bool = True
 
     @property
     def text(self) -> str:
         """What the conversation is told, so a drop in context has a cause; clients draw it as a divider."""
-        change = f"{self.before_pct:.0f}%" + ("" if self.after_pct is None else f" → {self.after_pct:.0f}%")
-        return f"Compacted while idle · context {change}"
+        head = "Compacted while idle" if self.idle else "Compacted"
+        readings = [f"{pct:.0f}%" for pct in (self.before_pct, self.after_pct) if pct is not None]
+        if self.before_pct is None and self.after_pct is not None:
+            readings = [f"now {readings[0]}"]
+        return f"{head} · context {' → '.join(readings)}" if readings else head
 
 
 @dataclass(frozen=True)

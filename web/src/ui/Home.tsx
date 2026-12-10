@@ -104,6 +104,7 @@ export function conversationMenu(app: App, e: MouseEvent, convId: string): void 
       { label: "Model", action: "conversation-model" },
       { label: "Effort", action: "conversation-effort" },
       { label: "Voice model", action: "conversation-voice-model" },
+      ...(c.closed || c.trashed_at !== null ? [] : [{ label: "Compact context", action: "conversation-compact" }]),
       { label: "Start over", action: "conversation-clear" },
       { label: c.trashed_at !== null ? "Restore" : "Move to trash", action: "conversation-trash" },
     ],

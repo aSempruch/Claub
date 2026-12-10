@@ -657,6 +657,11 @@ export class Sync {
     this.store.applyConversation(await this.api.post(`/conversations/${id}/${trashed ? "trash" : "restore"}`, "Conversation"));
   }
 
+  /** 2.26: compacts its context after any running turn; a `compaction` notice comes once it ran. */
+  async compactConversation(id: string): Promise<void> {
+    this.store.applyConversation(await this.api.post(`/conversations/${id}/compact`, "Conversation"));
+  }
+
   async clearConversation(id: string): Promise<void> {
     this.store.applyConversation(await this.api.post(`/conversations/${id}/clear`, "Conversation"));
   }

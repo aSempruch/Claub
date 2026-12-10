@@ -61,7 +61,7 @@ FEATURES = (
     "attention", "pins", "activity", "reply_delta", "route", "schedules.summary",
     "topics.create", "topics.patch", "topics.log", "idempotency",
     "topics.move", "topics.close", "topics.reopen",
-    "conversations.patch", "conversations.move", "conversations.promote", "conversations.trash", "conversations.clear",
+    "conversations.patch", "conversations.move", "conversations.promote", "conversations.trash", "conversations.clear", "conversations.compact",
     "top_level", "instructions",
     "devices", "presence", "pushes",
     "search", "schedules", "reminders", "calls", "ask", "dictate", "dictate_resume",

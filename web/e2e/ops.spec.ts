@@ -283,6 +283,9 @@ test("conversation operations with the mouse: the conversation menu, the trash a
   await page.getByRole("button", { name: "Set", exact: true }).click();
   await expect.poll(async () => (await conversation(s.funds.id)).model_override).toBe("sonnet");
 
+  await menu("Compact context");
+  await expect(page.locator(".compaction")).toContainText("Compacted");
+
   await menu("Start over");
   await expect(page.locator(".toast")).toContainText("Started over");
 

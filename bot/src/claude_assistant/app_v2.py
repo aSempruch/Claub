@@ -294,6 +294,7 @@ class AppV2:
             route("/conversations/{id}/trash", self._trash_conversation, ["POST"]),
             route("/conversations/{id}/restore", self._restore_conversation, ["POST"]),
             route("/conversations/{id}/clear", self._clear_conversation, ["POST"]),
+            route("/conversations/{id}/compact", self._compact_conversation, ["POST"]),
             route("/conversations/{id}/read", self._read, ["POST"]),
             route("/conversations/{id}/unread", self._unread, ["POST"]),
             route("/devices", self._devices, ["GET"]),
@@ -738,6 +739,14 @@ class AppV2:
         conversation = self._conversation_or_404(request.path_params["id"])
         await self.core.runtime.clear_conversation(self._agent(conversation.topic_id), conversation.id)
         return JSONResponse(self.conversation_json(conversation.id))
+
+    async def _compact_conversation(self, request: Request) -> Response:
+        """``POST /conversations/{id}/compact`` (2.26): compact its context after any running turn
+        (``AppConnector.compact``); 202 with the conversation, the outcome comes as a notice."""
+        conversation = self._conversation_or_404(request.path_params["id"])
+        self._take_message(conversation)
+        self.connector.compact(self._agent(conversation.topic_id), conversation.id)
+        return JSONResponse(self.conversation_json(conversation.id), status_code=202)
 
     # --- TOPIC.md ---
 
