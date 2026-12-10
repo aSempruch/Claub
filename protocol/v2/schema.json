@@ -4077,6 +4077,13 @@
               "type": "null"
             }
           ]
+        },
+        "providers": {
+          "description": "Per-provider usage to send as the frame's `providers` (2.20); absent: none.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ProviderUsage"
+          }
         }
       },
       "required": [

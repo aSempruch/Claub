@@ -1237,6 +1237,8 @@ export interface TestCapabilitiesRequest {
 export interface TestUsageRequest {
   five_hour: UsageWindow | null;
   seven_day: UsageWindow | null;
+  /** Per-provider usage to send as the frame's `providers` (2.20); absent: none. */
+  providers?: { [key: string]: ProviderUsage };
 }
 
 /** `POST /_test/background` (the fake only, feature `background_switch`; 2.12): the background tasks the conversation's agent runs from now on (`[]`: none), as the real server learns them from its agent. The conversation is stamped, so `changes` and the socket announce it. */
@@ -1760,7 +1762,7 @@ const DEFS: Record<string, D> = {
   ScriptedTurn: {"k":"o","p":{"outcome":{"t":"r","r":"ScriptOutcome"},"text":{"t":"s"},"run_s":{"t":"n"},"activity":{"t":"l","i":{"t":"r","r":"ScriptedActivity"}}},"r":["outcome"]},
   TestScriptRequest: {"k":"o","p":{"conversation_id":{"t":"s","n":1},"turns":{"t":"l","i":{"t":"r","r":"ScriptedTurn"}}},"r":["conversation_id","turns"]},
   TestCapabilitiesRequest: {"k":"o","p":{"capabilities":{"t":"l","i":{"t":"s"}}},"r":["capabilities"]},
-  TestUsageRequest: {"k":"o","p":{"five_hour":{"t":"r","n":1,"r":"UsageWindow"},"seven_day":{"t":"r","n":1,"r":"UsageWindow"}},"r":["five_hour","seven_day"]},
+  TestUsageRequest: {"k":"o","p":{"five_hour":{"t":"r","n":1,"r":"UsageWindow"},"seven_day":{"t":"r","n":1,"r":"UsageWindow"},"providers":{"t":"m","i":{"t":"r","r":"ProviderUsage"}}},"r":["five_hour","seven_day"]},
   TestBackgroundRequest: {"k":"o","p":{"conversation_id":{"t":"s"},"tasks":{"t":"l","i":{"t":"r","r":"BackgroundTask"}}},"r":["conversation_id","tasks"]},
   TestPinnedLinksRequest: {"k":"o","p":{"conversation_id":{"t":"s"},"links":{"t":"l","i":{"t":"r","r":"PinnedLinkInput"}}},"r":["conversation_id","links"]},
   TestContextRequest: {"k":"o","p":{"conversation_id":{"t":"s"},"context_pct":{"t":"n","n":1},"model":{"t":"s","n":1}},"r":["conversation_id","context_pct","model"]},

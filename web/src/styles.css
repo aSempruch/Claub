@@ -704,7 +704,7 @@ button.seg:hover { text-decoration: underline; }
 .usage { display: inline-flex; flex-direction: row; align-items: center; gap: 10px; margin-left: 4px; flex: none;
   font: 500 10.5px/13px var(--mono); color: var(--text-3); white-space: nowrap; cursor: default; }
 .usagegroup { display: inline-flex; align-items: center; gap: 4px; }
-.usagebadge { font-weight: 700; color: var(--text-2); opacity: 0.75; }
+.usagebadge { display: inline-flex; font-weight: 700; color: var(--text-3); }
 .usagewins { display: inline-flex; flex-direction: column; justify-content: center; gap: 2px; }
 .usagewin { display: inline-flex; align-items: center; gap: 5px; }
 .usagelabel { min-width: 5ch; text-align: right; }

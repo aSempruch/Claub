@@ -1547,6 +1547,8 @@ data class TestCapabilitiesRequest(
 data class TestUsageRequest(
     @SerialName("five_hour") val fiveHour: UsageWindow?,
     @SerialName("seven_day") val sevenDay: UsageWindow?,
+    /** Per-provider usage to send as the frame's `providers` (2.20); absent: none. */
+    val providers: Map<String, ProviderUsage>? = null,
 )
 
 /** `POST /_test/background` (the fake only, feature `background_switch`; 2.12): the background tasks the conversation's agent runs from now on (`[]`: none), as the real server learns them from its agent. The conversation is stamped, so `changes` and the socket announce it. */

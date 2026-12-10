@@ -38,7 +38,7 @@ export class Control {
     const r = await fetch(url, { method: "PUT", headers: { ...headers, "If-Match": now.headers.get("etag") ?? '""', "Content-Type": "text/markdown" }, body: text });
     if (!r.ok) throw new Error(`PUT instructions: ${r.status} ${await r.text()}`);
   }
-  usage(fiveHour, sevenDay) { return this.post("/_test/usage", { five_hour: fiveHour, seven_day: sevenDay }); }
+  usage(fiveHour, sevenDay, providers) { return this.post("/_test/usage", { five_hour: fiveHour, seven_day: sevenDay, ...(providers ? { providers } : {}) }); }
   background(conversationId, tasks) { return this.post("/_test/background", { conversation_id: conversationId, tasks }); }
   pinnedLinks(conversationId, links) { return this.post("/_test/pinned_links", { conversation_id: conversationId, links }); }
   context(conversationId, contextPct, model) { return this.post("/_test/context", { conversation_id: conversationId, context_pct: contextPct, model }); }

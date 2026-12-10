@@ -10,7 +10,7 @@ import type { App } from "./app.ts";
 import { useApp, useTick } from "./hooks.ts";
 import { dismissPushOffer, enablePush, pushOffered } from "../push.ts";
 import { useState } from "preact/hooks";
-import { Chevron, Lock, Pin, Plus, Search, Sliders, Compose } from "./icons.tsx";
+import { Chevron, Lock, Pin, Plus, Search, Sliders, Compose, ProviderMark, hasProviderMark } from "./icons.tsx";
 import { FilterLine, Guides, IconButton, MarkCell, MarkGlyph, PathText, RowShell, SectionLabel, Emoji, emojiOf, Trail, numbering, tint, type Numbering, type RowDrag } from "./parts.tsx";
 
 export function topicMenu(app: App, e: MouseEvent, topicId: string): void {
@@ -294,7 +294,9 @@ function UsageMeter({ app }: { app: App }) {
     <span class={"usage" + (multi ? " multi" : "")} role="img" aria-label={title} title={title}>
       {providers.map((p) => (
         <span key={p.key} class="usagegroup">
-          {multi && <span class="usagebadge" aria-hidden="true">{p.badge}</span>}
+          {multi && (hasProviderMark(p.key)
+            ? <span class="usagebadge" aria-hidden="true"><ProviderMark provider={p.key} /></span>
+            : <span class="usagebadge" aria-hidden="true">{p.badge}</span>)}
           <span class="usagewins">
             {p.windows.map((w) => (
               <span key={w.short} class={"usagewin " + w.level}>

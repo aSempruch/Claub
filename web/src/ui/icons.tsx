@@ -68,3 +68,19 @@ export const Eye = (p: { size?: number }) => (
 export const EyeOff = (p: { size?: number }) => (
   <Svg size={p.size}><path d="M10.7 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.2 3.1M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M2 2l20 20" /></Svg>
 );
+
+/** Subscription providers' marks for the usage meter, filled in the text color (grayscale): Claude's starburst and
+ *  Gemini's four-pointed star, drawn for this 24px box. */
+const PROVIDER_MARKS: Record<string, string> = {
+  claude: "M11.93 12.55L21.95 14.28A1.05 1.05 0 0 0 22.20 12.19L12.07 11.45ZM11.67 12.44L18.20 17.98A1.05 1.05 0 0 0 19.46 16.31L12.33 11.56ZM11.49 12.21L14.84 21.39A1.05 1.05 0 0 0 16.78 20.56L12.51 11.79ZM11.45 11.93L9.96 19.96A1.05 1.05 0 0 0 12.05 20.22L12.55 12.07ZM11.56 11.67L5.17 19.31A1.05 1.05 0 0 0 6.85 20.58L12.44 12.33ZM11.79 11.49L3.54 14.45A1.05 1.05 0 0 0 4.36 16.39L12.21 12.51ZM12.07 11.45L2.65 9.79A1.05 1.05 0 0 0 2.39 11.88L11.93 12.55ZM12.33 11.56L6.28 6.38A1.05 1.05 0 0 0 5.02 8.05L11.67 12.44ZM12.51 11.79L9.00 2.25A1.05 1.05 0 0 0 7.07 3.07L11.49 12.21ZM12.55 12.07L14.08 3.64A1.05 1.05 0 0 0 12.00 3.39L11.45 11.93ZM12.44 12.33L18.47 5.16A1.05 1.05 0 0 0 16.79 3.90L11.56 11.67ZM12.21 12.51L20.10 9.70A1.05 1.05 0 0 0 19.28 7.77L11.79 11.49Z",
+  gemini: "M12 1C12 7.08 16.92 12 23 12C16.92 12 12 16.92 12 23C12 16.92 7.08 12 1 12C7.08 12 12 7.08 12 1Z",
+};
+export const hasProviderMark = (key: string): boolean => key in PROVIDER_MARKS;
+export const ProviderMark = (p: { provider: string; size?: number }) => {
+  const s = p.size ?? 12;
+  return (
+    <svg class="providermark" width={s} height={s} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d={PROVIDER_MARKS[p.provider]} />
+    </svg>
+  );
+};

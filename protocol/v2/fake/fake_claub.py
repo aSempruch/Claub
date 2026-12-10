@@ -2951,6 +2951,11 @@ async def t_usage(request: web.Request) -> web.Response:
         s.usage = None
     else:
         s.usage = {"type": "usage", **windows, "observed_at": s.now()}
+        providers = body.get("providers")
+        if providers is not None:
+            if not isinstance(providers, dict):
+                raise Refusal(400, "bad_request", "providers is an object of ProviderUsage")
+            s.usage["providers"] = providers
         s.ephemeral(s.usage)
     return ok({"ok": True})
 

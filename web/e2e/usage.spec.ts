@@ -15,6 +15,23 @@ test("the usage meter shows both windows and follows the server's frames", async
   await expect(meter.locator(".usagewin.warn")).toHaveText(/81%$/);
 });
 
+// Several providers (2.20): each group carries its provider's grayscale mark, no letters.
+test("each provider's meter has its mark", async ({ page }) => {
+  await seedSmall();
+  const now = Date.now() / 1000;
+  const five = { utilization: 0.16, resets_at: now + 7200 }, week = { utilization: 0.58, resets_at: now + 3 * 86400 };
+  await control.usage(five, week, {
+    claude: { label: "Claude", five_hour: five, seven_day: week, observed_at: now },
+    gemini: { label: "Gemini", five_hour: { utilization: 0.02, resets_at: now + 1800 }, seven_day: null, observed_at: now },
+  });
+  await open(page);
+  const meter = page.locator('[data-pane="home"] .panehead .usage');
+  await expect(meter.locator(".usagegroup")).toHaveCount(2);
+  await expect(meter.locator(".usagebadge svg.providermark")).toHaveCount(2);
+  await expect(meter.locator(".usagebadge")).toHaveText(["", ""]);
+  await expect(meter).toHaveAttribute("title", /Gemini 5-hour window: 2% used/);
+});
+
 test("without usage there is no meter", async ({ page }) => {
   await seedSmall();
   await control.usage(null, null);
