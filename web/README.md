@@ -130,7 +130,8 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   at Stop and send and the whole of it back (`final`). While it listens the box is a bar: Cancel, a
   pulsing dot, "Listening" (or "Connecting · your words are kept"), a waveform of the mic (thin bars of one size; a wider bar reaches further back), the words heard
   so far, and Stop and send. From that tap the box is back and the words wait in the thread, dimmed,
-  "Transcribing…", until Claub has them all; then they go through the outbox as a typed message would
+  "Transcribing…", until Claub has them all; then they go through the outbox as a typed message would. A message
+  typed meanwhile is held and goes after them (on a new conversation's box, into the one they start; `typed-during-dictation.test.ts`)
   (Ask's dialog closes and the pane follows the routed message if it is still where it was). The
   dictation belongs to the app (`App.dictations`), so leaving the conversation does not stop it; one
   runs at a time, never during a call. A dropped socket keeps the words, audio waits in the page (up to

@@ -46,6 +46,8 @@ export interface DictationsEnv {
   deliver: (target: DictationTarget, text: string) => void;
   /** Something to tell the user (the status line). */
   onNote: (text: string) => void;
+  /** The dictation is over: after [deliver] when it heard something, and when it heard nothing, failed or was cancelled. */
+  ended?: (target: DictationTarget) => void;
   onChange: () => void;
   socket?: (url: string) => DictateSocket;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -174,6 +176,7 @@ export class Dictations {
         }
       } else this.env.onNote("Nothing was heard.");
     }
+    this.env.ended?.(target);
     this.env.onChange();
   }
 

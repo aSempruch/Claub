@@ -1,7 +1,7 @@
 // The app's own state (which pane has the keys, where each pane's cursor is, what is open, what
 // is folded) and every action, by the ids of `keys/keymap.ts`. The components draw this and call
 // `act`; the key engine calls `act` too, so the mouse and the keyboard do the same things.
-import type { Conversation, Message, ModelOption, PathSegment, PinKind, Topic } from "@protocol";
+import type { Attachment, Conversation, Message, ModelOption, PathSegment, PinKind, Topic } from "@protocol";
 import { startsRun } from "../model/runs.ts";
 import { inlineSteers } from "../model/steps.ts";
 import { BrowserCallAudio } from "../call/audio.ts";
@@ -203,6 +203,7 @@ export class App {
       },
       resumable: () => this.can("dictate_resume"),
       deliver: (target, text) => this.deliverDictation(target, text),
+      ended: (target) => this.dictationEnded(target),
       onNote: (text) => this.say(text),
       onChange: () => this.redraw(),
       keepAwake: screenWakeLock,
@@ -480,6 +481,7 @@ export class App {
 
   /** After every change of the store: follow a new conversation to its stored id, keep things valid. */
   private settle(): void {
+    if (this.heldForStart.size) this.sendHeldForStart();
     if (this.convId?.startsWith("new:")) {
       const made = this.store.created.get(this.convId.slice(4));
       if (made) {
@@ -1673,10 +1675,57 @@ export class App {
       }
     } else if (target.kind === "new") {
       const clientId = this.sync.startConversation(target.topicId, text, this.takeDraftOwn(box), files);
+      this.dictatedStart = { box, clientId };
       if (this.convId === box) this.showPending(clientId);
     } else {
       const clientId = this.sync.route(text);
       if (this.convId === this.dictationFrom && !this.overlay) this.showPending(clientId);
+    }
+  }
+
+  /**
+   * Messages typed in a box while its dictation was still being transcribed, by box. They go after the
+   * dictated words, and into the conversation those start (2026-12-09: a typed message went first and,
+   * on a new conversation, started one of its own beside the dictated one).
+   */
+  private heldForDictation = new Map<string, { text: string; files: Attachment[] }[]>();
+  /** Held messages waiting for the conversation their first message is making, by its `client_id`. */
+  private heldForStart = new Map<string, { text: string; files: Attachment[] }[]>();
+  /** The conversation the last dictation started: its box and first message's `client_id`. */
+  private dictatedStart: { box: string; clientId: string } | null = null;
+
+  /** A dictation is over: what was typed meanwhile follows its words. */
+  private dictationEnded(target: DictationTarget): void {
+    const box = targetKey(target);
+    const started = this.dictatedStart?.box === box ? this.dictatedStart.clientId : null;
+    this.dictatedStart = null;
+    const held = this.heldForDictation.get(box);
+    this.heldForDictation.delete(box);
+    if (!held?.length) return;
+    if (target.kind === "conversation") {
+      for (const m of held) this.sync.send(target.id, m.text, m.files);
+    } else if (target.kind === "new") {
+      if (started) {
+        this.heldForStart.set(started, held);
+      } else {
+        // Nothing dictated: the first typed message starts the conversation itself.
+        const [first, ...rest] = held;
+        const clientId = this.sync.startConversation(target.topicId, first.text, this.takeDraftOwn(box), first.files);
+        if (rest.length) this.heldForStart.set(clientId, rest);
+        if (this.convId === box) this.showPending(clientId);
+      }
+      this.sendHeldForStart();
+    }
+    this.redraw();
+  }
+
+  /** Sends the held messages whose conversation now exists. */
+  private sendHeldForStart(): void {
+    for (const [clientId, held] of this.heldForStart) {
+      const made = this.store.created.get(clientId);
+      if (!made) continue;
+      this.heldForStart.delete(clientId);
+      for (const m of held) this.sync.send(made, m.text, m.files);
     }
   }
 
@@ -1706,7 +1755,15 @@ export class App {
     const files = this.attaching.ready(id);
     this.attaching.clear(id);
     this.wantBottom = true;
-    if (id.startsWith("draft:")) {
+    if (this.dictations.of(id)) {
+      // Its dictation is still being transcribed: that was sent first, so this waits and goes after it.
+      const held = this.heldForDictation.get(id) ?? [];
+      held.push({ text: text.trim(), files });
+      this.heldForDictation.set(id, held);
+      this.store.setDraft(id, "");
+      this.say("Sent after the dictated words, once Claub has them.");
+      this.redraw();
+    } else if (id.startsWith("draft:")) {
       const topicId = id.slice(6);
       const own = this.takeDraftOwn(id);
       this.store.setDraft(id, "");
