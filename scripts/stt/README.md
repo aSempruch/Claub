@@ -8,7 +8,9 @@ streaming recognizer calls use (Nemotron on the Mac Mini's flash-voice-server).
   loaded int8 on the CPU with 6 threads, beam search 5, English, Silero VAD on. About 2 GB of memory, resident.
 - **API:** `POST /v1/transcribe?prompt=…` with raw 16 kHz mono 16-bit little-endian PCM (at most 120 s) answers
   `{"text": …}`; `prompt` is Whisper's initial prompt (Claub sends the words to expect, then the text before the
-  segment). `GET /healthz` is 200 once the model is loaded (503 while it downloads and loads). One recognition at a
+  segment). With `words=1` the answer also has `words`, each `{"word", "start", "end"}` in seconds (word timestamps
+  from the same model; Claub asks only for a segment holding a dictation mark, to place a photo between the words).
+  `GET /healthz` is 200 once the model is loaded (503 while it downloads and loads). One recognition at a
   time.
 - **Privacy:** no audio is kept and nothing it hears is logged (request lines are not logged at all, since the
   prompt carries earlier text): only durations, lengths and timings.

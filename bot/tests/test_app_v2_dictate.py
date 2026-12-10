@@ -15,6 +15,8 @@ from tests.test_app_connector import _ask_frames, _phone_speech
 class FakeStt:
     """claub-stt's ``POST /v1/transcribe``: answers ``texts`` in turn (then ``segment N``), records each request.
 
+    An answer may be a whole body (a dict: ``{"text", "words"}``) instead of a text.
+
     ``fail`` requests fail with 500 first (``fail=-1``: every one); each answer waits ``delay`` seconds.
     """
 
@@ -40,14 +42,16 @@ class FakeStt:
 
     async def _transcribe(self, request: web.Request) -> web.Response:
         body = await request.read()
-        self.requests.append({"bytes": len(body), "prompt": request.query.get("prompt", "")})
+        self.requests.append({"bytes": len(body), "prompt": request.query.get("prompt", ""),
+                              "words": request.query.get("words")})
         if self.delay:
             await asyncio.sleep(self.delay)
         if self.fail:
             self.fail -= 1 if self.fail > 0 else 0
             return web.json_response({"error": "recognition_failed"}, status=500)
         n = sum(1 for r in self.requests)
-        return web.json_response({"text": self.texts.pop(0) if self.texts else f"segment {n}"})
+        answer = self.texts.pop(0) if self.texts else f"segment {n}"
+        return web.json_response(answer if isinstance(answer, dict) else {"text": answer})
 
 
 @pytest.fixture
@@ -221,6 +225,61 @@ def test_dictation_needs_the_app_login(h, stt) -> None:
     with pytest.raises(Exception):
         with h.client.websocket_connect("/app/v2/dictate"):
             pass
+
+
+def _say_with_marks(h: V2Harness, *steps) -> list:
+    """Sends each step in order, audio frames or a mark/unmark frame (a dict), then ``end``."""
+    with h.client.websocket_connect("/app/v2/dictate", headers=h.headers) as ws:
+        for step in steps:
+            if isinstance(step, dict):
+                if str(step.get("name", "")).strip():  # the bad ones are sent anyway, to be ignored
+                    v2_valid("DictateClientFrame", step)
+                ws.send_json(step)
+            else:
+                _send(ws, step)
+        return _finish(ws)
+
+
+FRONT_AND_BACK = {"text": "This is the front, and this is the back.", "words": [
+    {"word": w, "start": i * 0.2, "end": i * 0.2 + 0.15}
+    for i, w in enumerate(["This", "is", "the", "front,", "and", "this", "is", "the", "back."])]}
+
+
+def test_a_mark_goes_between_the_words_heard_around_it(h, stt) -> None:
+    assert "dictate_marks" in h.get("/sync").json()["server"]["capabilities"]
+    stt.texts = [FRONT_AND_BACK]
+    # 0.3 s of lead-in, then 0.5 s of speech: the first mark is at 0.8 s, after "front," (0.6-0.75 s).
+    frames = _say_with_marks(
+        h, [SILENT] * 20, _phone_speech(25), {"type": "mark", "name": "IMG_1.jpg"},
+        _phone_speech(45), {"type": "mark", "name": "IMG_2.jpg"}, [SILENT] * 5)
+    assert frames[-1] == {"type": "final", "text":
+                          "This is the front, [attached: IMG_1.jpg] and this is the back. [attached: IMG_2.jpg]"}
+    [request] = stt.requests
+    assert request["words"] == "1"
+    assert "attached" not in request["prompt"]
+
+
+def test_a_mark_between_stretches_of_speech_and_without_word_times(h, stt, monkeypatch) -> None:
+    monkeypatch.setattr(dictation, "SEGMENT_SOFT_SECONDS", 0.1)
+    monkeypatch.setattr(dictation, "SEGMENT_PAUSE_SECONDS", 0.1)
+    stt.texts = ["the front.", "the back."]
+    frames = _say_with_marks(
+        h, {"type": "mark", "name": "first.jpg"}, _phone_speech(10), [SILENT] * 10,
+        {"type": "mark", "name": "second.jpg"}, _phone_speech(10), {"type": "mark", "name": "third.jpg"})
+    assert frames[-1] == {"type": "final", "text":
+                          "[attached: first.jpg] the front. [attached: second.jpg] the back. [attached: third.jpg]"}
+    # Only the segment holding a mark asks for word times; the text before it has no marks.
+    assert [r["words"] for r in stt.requests] == [None, "1"]
+    assert stt.requests[1]["prompt"].endswith(" the front.")
+
+
+def test_an_unmark_takes_it_out_and_a_name_is_marked_once(h, stt) -> None:
+    stt.texts = ["hello there"]
+    frames = _say_with_marks(
+        h, {"type": "mark", "name": "a.jpg"}, {"type": "mark", "name": "a.jpg"}, {"type": "mark", "name": "b [x].jpg"},
+        {"type": "mark", "name": "  "}, {"type": "mark"}, _phone_speech(10), {"type": "mark", "name": "c.jpg"},
+        {"type": "unmark", "name": "c.jpg"}, {"type": "unmark", "name": "a.jpg"})
+    assert frames[-1] == {"type": "final", "text": "[attached: b (x).jpg] hello there"}
 
 
 def test_vocabulary_keeps_each_word_once_within_its_limit() -> None:

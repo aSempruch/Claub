@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 24}
+PROTOCOL = {"major": 2, "minor": 25}
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
@@ -49,7 +49,7 @@ FEATURES = [
     "secrets",
 ]
 TOPIC_CAP = 4096  # TOPIC.md bytes: a write may not take a file over it, or grow one already over it
-CAPABILITIES = ["calls", "ask", "dictate", "dictate_resume", "webpush", "instructions", "route", "top_level"]
+CAPABILITIES = ["calls", "ask", "dictate", "dictate_resume", "dictate_marks", "webpush", "instructions", "route", "top_level"]
 PALETTE = ["red", "orange", "amber", "green", "teal", "cyan", "blue", "indigo", "pink", "slate"]
 STEPS = ["quiet", "bubble", "nag", "call"]
 SETTING_KEYS = ["model", "effort", "voice", "grants", "browser_profile", "skills", "avatar", "heartbeat",
@@ -2468,6 +2468,7 @@ async def dictate_ws(request: web.Request) -> web.StreamResponse:
 
     `?dictation=<id>` (2.11) keeps the dictation across sockets: a new socket with the id is sent the words
     shown so far and carries on counting, and its `end` gets the same `final` as an earlier socket's would.
+    A `mark` (2.25) puts `[attached: <name>]` after the words heard by then (each name once); `unmark` takes it out.
     """
     s = S(request)
     dictation_id = request.query.get("dictation")
@@ -2482,7 +2483,7 @@ async def dictate_ws(request: web.Request) -> web.StreamResponse:
     if dictation_id is not None and dictation_id in s.dictations:
         d = s.dictations[dictation_id]
     else:
-        d = {"voiced": 0, "shown": 0, "result": None}
+        d = {"voiced": 0, "shown": 0, "result": None, "marks": []}
         if dictation_id is not None:
             s.dictations[dictation_id] = d
     words = s.voice["transcript"].split(" ")
@@ -2505,6 +2506,12 @@ async def dictate_ws(request: web.Request) -> web.StreamResponse:
                     continue
                 if isinstance(frame, dict) and frame.get("type") == "end":
                     break
+                name = frame.get("name") if isinstance(frame, dict) else None
+                if isinstance(name, str) and name.strip() and d["result"] is None:
+                    if frame.get("type") == "mark" and name not in [n for _, n in d["marks"]]:
+                        d["marks"].append((d["shown"], name))
+                    elif frame.get("type") == "unmark":
+                        d["marks"] = [m for m in d["marks"] if m[1] != name]
         else:
             return ws  # the client closed the socket (or the test dropped it): nothing to say
         if d["result"] is None:
@@ -2514,12 +2521,23 @@ async def dictate_ws(request: web.Request) -> web.StreamResponse:
             elif s.voice["recognition"] == "error":
                 d["result"] = {"type": "ended", "reason": "error"}
             else:
-                d["result"] = {"type": "final", "text": s.voice["transcript"]}
+                d["result"] = {"type": "final", "text": _with_marks(s.voice["transcript"], d["marks"])}
         await ws.send_json(d["result"])
         await ws.close()
         return ws
     finally:
         s.dictate_sockets.discard(ws)
+
+
+def _with_marks(transcript: str, marks: list[tuple[int, str]]) -> str:
+    """*transcript* with `[attached: <name>]` after the first *n* words for each mark (n, name)."""
+    words = transcript.split(" ")
+    out: list[str] = []
+    for i in range(len(words) + 1):
+        out += [f"[attached: {name}]" for n, name in marks if min(n, len(words)) == i]
+        if i < len(words):
+            out.append(words[i])
+    return " ".join(out)
 
 
 async def t_dictate_drop(request: web.Request) -> web.Response:

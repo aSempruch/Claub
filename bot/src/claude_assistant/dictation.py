@@ -17,6 +17,15 @@ Each recognized segment sends the whole transcript so far as
 is recognized, and closes. Nothing is asked, stored or sent: the client
 puts the text where it likes (the app sends it as a typed message).
 
+**Marks (2.25).** A text frame ``{"type": "mark", "name": ...}`` says a file
+(a photo just taken) goes with the dictated message at this point of the
+audio, and ``[attached: <name>]`` is written into the transcript there: between
+segments when no one is open, else at that time inside its segment, between
+the words claub-stt places around it (the segment is heard with
+``words=1``; without word times the mark goes at the segment's end).
+``{"type": "unmark", "name": ...}`` takes it out again (the file was
+removed). A name is marked once; marks are never sent to Whisper as context.
+
 A pause does not end dictation; only ``end``, the socket closing or
 ``MAX_DICTATION_SECONDS`` of audio do. A recognition that fails is
 retried for ``RETRY_SECONDS`` (once only while the segment before failed
@@ -96,12 +105,60 @@ def vocabulary(words: Iterable[str], limit: int = VOCABULARY_CHARS) -> str:
     return ", ".join(kept) + "." if kept else ""
 
 
+MARK_NAME_CHARS = 120
+
+
+def mark_text(name: str) -> str:
+    return f"[attached: {name}]"
+
+
+def mark_name(value: object) -> str | None:
+    """A mark's name made one short line without brackets, or None when nothing is left."""
+    if not isinstance(value, str):
+        return None
+    name = " ".join(value.replace("[", "(").replace("]", ")").split())[:MARK_NAME_CHARS]
+    return name or None
+
+
+class _Mark:
+    """A mark between segments."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def shown(self) -> str:
+        return mark_text(self.name)
+
+
 class _Segment:
     def __init__(self) -> None:
         self.pcm = bytearray()
         self.quiet = 0  # bytes since the last loud frame
         self.text = ""
         self.failed = False
+        self.marks: list[tuple[float, str]] = []  # (seconds into the segment, name)
+        self.words: list[dict] | None = None  # claub-stt's word times, asked for when it has marks
+
+    def shown(self) -> str:
+        """Its text with its marks between the words heard before and after each."""
+        marks = sorted(self.marks)
+        if not marks:
+            return self.text
+        if not self.text:
+            return " ".join(mark_text(name) for _, name in marks)
+        words = self.words if self.words and not self.failed else None
+        if words is None:
+            return " ".join([self.text] + [mark_text(name) for _, name in marks])
+        out: list[str] = []
+        i = 0
+        for word in words:
+            middle = (word["start"] + word["end"]) / 2
+            while i < len(marks) and marks[i][0] <= middle:
+                out.append(mark_text(marks[i][1]))
+                i += 1
+            out.append(word["word"])
+        out += [mark_text(name) for _, name in marks[i:]]
+        return " ".join(out)
 
 
 class Dictation:
@@ -112,6 +169,8 @@ class Dictation:
         self._vocabulary = vocabulary
         self._on_gone = on_gone
         self._segments: list[_Segment] = []
+        self._items: list[_Segment | _Mark] = []  # the segments and the marks between them, in order
+        self._marked: set[str] = set()
         self._current: _Segment | None = None
         self._lead_in = bytearray()
         self._heard = 0
@@ -126,7 +185,12 @@ class Dictation:
         self.last_active = time.monotonic()
 
     def text(self) -> str:
-        return " ".join(s.text for s in self._segments if s.text)
+        """The transcript, marks included."""
+        return " ".join(t for item in self._items if (t := item.shown()))
+
+    def _heard_text(self) -> str:
+        """The words alone: what Whisper is given as the text before."""
+        return " ".join(s.text for s in self._segments if s.text and not s.failed)
 
     @property
     def finished(self) -> bool:
@@ -182,8 +246,12 @@ class Dictation:
                 return False  # replaced by a newer socket
             data = message.get("bytes")
             if data is None:
-                if _frame_type(message.get("text")) == "end":
+                frame = _frame(message.get("text"))
+                kind = frame.get("type")
+                if kind == "end":
                     return True
+                if kind in ("mark", "unmark") and self._result is None and (name := mark_name(frame.get("name"))):
+                    self._mark(name) if kind == "mark" else self._unmark(name)
                 continue
             if len(data) % 2:
                 continue  # not 16-bit audio
@@ -207,6 +275,7 @@ class Dictation:
             current.pcm += self._lead_in
             self._lead_in.clear()
             self._segments.append(current)
+            self._items.append(current)
         current.pcm += pcm
         self._heard += len(pcm)
         current.quiet = 0 if loud else current.quiet + len(pcm)
@@ -214,6 +283,25 @@ class Dictation:
                 len(current.pcm) >= SEGMENT_SOFT_SECONDS * BYTES_PER_SECOND
                 and current.quiet >= SEGMENT_PAUSE_SECONDS * BYTES_PER_SECOND):
             self._close_segment()
+
+    def _mark(self, name: str) -> None:
+        if name in self._marked:
+            return  # sent again on a resumed socket
+        self._marked.add(name)
+        if self._current is not None:
+            self._current.marks.append((len(self._current.pcm) / BYTES_PER_SECOND, name))
+        else:
+            self._items.append(_Mark(name))
+            self._changed()
+
+    def _unmark(self, name: str) -> None:
+        if name not in self._marked:
+            return
+        self._marked.discard(name)
+        self._items = [i for i in self._items if not (isinstance(i, _Mark) and i.name == name)]
+        for segment in self._segments:
+            segment.marks = [m for m in segment.marks if m[1] != name]
+        self._changed()
 
     def _close_segment(self) -> None:
         if self._current is not None:
@@ -257,17 +345,22 @@ class Dictation:
 
     async def _recognize_one(self, http: aiohttp.ClientSession, segment: _Segment) -> None:
         seconds = len(segment.pcm) / BYTES_PER_SECOND
-        prompt = " ".join(p for p in (self._vocabulary, self.text()[-CONTEXT_CHARS:]) if p)
+        prompt = " ".join(p for p in (self._vocabulary, self._heard_text()[-CONTEXT_CHARS:]) if p)
+        params = {"prompt": prompt} if prompt else {}
+        if segment.marks:
+            params["words"] = "1"
         deadline = time.monotonic() + (0 if self._down else RETRY_SECONDS)
         attempt = 0
         while True:
             try:
-                async with http.post(self._url, params={"prompt": prompt} if prompt else None,
+                async with http.post(self._url, params=params or None,
                                      data=bytes(segment.pcm),
                                      headers={"Content-Type": "application/octet-stream"}) as response:
                     if response.status != 200:
                         raise RuntimeError(f"claub-stt answered {response.status}")
-                    segment.text = str((await response.json()).get("text") or "").strip()
+                    body = await response.json()
+                    segment.text = str(body.get("text") or "").strip()
+                    segment.words = _words(body.get("words"))
                 segment.pcm = bytearray()
                 self._down = False
                 return
@@ -393,10 +486,22 @@ class Dictations:
             dictation.close()
 
 
-def _frame_type(text: str | None) -> str | None:
-    """The ``type`` of a JSON text frame, or None for anything else."""
+def _frame(text: str | None) -> dict:
+    """A JSON text frame, or {} for anything else."""
     try:
         frame = json.loads(text or "")
     except ValueError:
+        return {}
+    return frame if isinstance(frame, dict) else {}
+
+
+def _words(value: object) -> list[dict] | None:
+    """claub-stt's ``words`` as ``{"word", "start", "end"}`` with numbers, or None when it sent none usable."""
+    if not isinstance(value, list):
         return None
-    return frame.get("type") if isinstance(frame, dict) else None
+    words = []
+    for w in value:
+        if isinstance(w, dict) and isinstance(w.get("word"), str) and w["word"].strip() \
+                and isinstance(w.get("start"), (int, float)) and isinstance(w.get("end"), (int, float)):
+            words.append({"word": w["word"].strip(), "start": float(w["start"]), "end": float(w["end"])})
+    return words or None

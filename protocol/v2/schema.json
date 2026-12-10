@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 24
+    "minor": 25
   },
   "$defs": {
     "Step": {
@@ -1662,7 +1662,7 @@
           "type": "string"
         },
         "capabilities": {
-          "description": "Any of `calls`, `ask`, `dictate`, `dictate_resume` (2.11: `/dictate?dictation=<id>` resumes a dictation whose socket dropped; see `DictateFrame`), `webpush`, `instructions`, `route`, `top_level`; a client hides what is missing and ignores what it does not know.",
+          "description": "Any of `calls`, `ask`, `dictate`, `dictate_resume` (2.11: `/dictate?dictation=<id>` resumes a dictation whose socket dropped; see `DictateFrame`), `dictate_marks` (2.25: `DictateMark` and `DictateUnmark` place attached files in the transcript), `webpush`, `instructions`, `route`, `top_level`; a client hides what is missing and ignores what it does not know.",
           "type": "array",
           "items": {
             "type": "string"
@@ -2673,11 +2673,53 @@
       ],
       "additionalProperties": false
     },
+    "DictateMark": {
+      "description": "A file goes with the dictated message at this point of the audio (a photo just taken): the transcript has `[attached: <name>]` there, between the words heard before and after it. Sent in order with the audio frames, so its place is the audio sent before it. A name is marked once (one sent again, as on a resumed socket, is ignored); brackets in it become parentheses. Capability `dictate_marks`; a server without it ignores the frame. Added in 2.25.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "mark"
+        },
+        "name": {
+          "description": "The file's name as it is attached, 1 to 120 characters (longer is cut).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "DictateUnmark": {
+      "description": "Takes a `DictateMark` out of the transcript again (the file was removed). Added in 2.25.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "unmark"
+        },
+        "name": {
+          "description": "The file's name as it is attached, 1 to 120 characters (longer is cut).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "name"
+      ],
+      "additionalProperties": false
+    },
     "DictateClientFrame": {
       "description": "A text frame of `/dictate`, client to server.",
       "oneOf": [
         {
           "$ref": "#/$defs/DictateEnd"
+        },
+        {
+          "$ref": "#/$defs/DictateMark"
+        },
+        {
+          "$ref": "#/$defs/DictateUnmark"
         }
       ]
     },

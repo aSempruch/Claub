@@ -2,7 +2,9 @@
 
 ``POST /v1/transcribe?prompt=...`` takes raw 16 kHz mono 16-bit little-endian PCM (at most
 ``MAX_SECONDS``) and answers ``{"text": ...}``. ``prompt`` (optional) is Whisper's initial prompt:
-the words to expect and the text that came before. ``GET /healthz`` answers 200 once the model is
+the words to expect and the text that came before. With ``words=1`` the answer also has
+``words``, each ``{"word", "start", "end"}`` (seconds into the audio; the same model, a little more
+work), which Claub uses to put a dictation's marks (a photo taken mid-sentence) between the words. ``GET /healthz`` answers 200 once the model is
 loaded. Requests are recognized one at a time (one model, ``STT_THREADS`` CPU threads each).
 
 Nothing is kept and no speech content is logged (Claub AGENTS.md, "No speech content in logs"):
@@ -39,13 +41,22 @@ class Recognizer:
         self._model = model
         self._lock = threading.Lock()
 
-    def transcribe(self, pcm: bytes, prompt: str | None) -> str:
+    def transcribe(self, pcm: bytes, prompt: str | None, words: bool = False) -> dict:
+        """``{"text"}``, and with *words* each word's ``{"word", "start", "end"}`` in seconds."""
         audio = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
         with self._lock:
+            extra = {"word_timestamps": True} if words else {}
             segments, _ = self._model.transcribe(
                 audio, language="en", beam_size=BEAM, initial_prompt=prompt or None,
-                vad_filter=True, condition_on_previous_text=True)
-            return " ".join(s.text.strip() for s in segments).strip()
+                vad_filter=True, condition_on_previous_text=True, **extra)
+            segments = list(segments)
+            result: dict = {"text": " ".join(s.text.strip() for s in segments).strip()}
+            if words:
+                result["words"] = [
+                    {"word": w.word.strip(), "start": round(float(w.start), 3), "end": round(float(w.end), 3)}
+                    for s in segments for w in (getattr(s, "words", None) or []) if w.word.strip()
+                ]
+            return result
 
 
 def load() -> Recognizer:
@@ -93,16 +104,18 @@ def make_handler(state: dict):
             recognizer = state.get("recognizer")
             if recognizer is None:
                 return self._reply(503, {"error": "loading"})
-            prompt = (parse_qs(url.query).get("prompt") or [""])[0]
+            query = parse_qs(url.query)
+            prompt = (query.get("prompt") or [""])[0]
+            words = (query.get("words") or [""])[0] == "1"
             started = time.monotonic()
             try:
-                text = recognizer.transcribe(pcm, prompt)
+                result = recognizer.transcribe(pcm, prompt, words)
             except Exception as exc:
                 log.error("Recognition failed: %s", type(exc).__name__)
                 return self._reply(500, {"error": "recognition_failed"})
             log.info("Heard %.1f s in %.1f s: %d chars", length / 2 / SAMPLE_RATE, time.monotonic() - started,
-                     len(text))
-            self._reply(200, {"text": text})
+                     len(result["text"]))
+            self._reply(200, result)
 
     return Handler
 
