@@ -293,6 +293,35 @@ def test_agy_process_builds_remote_ssh_command(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_the_remote_usage_probe_forwards_no_port(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The probe runs beside the live ``agy acp`` session, whose ssh already holds the remote forward port; with
+    ``ExitOnForwardFailure`` a second ``-R`` on it makes the probe's ssh exit 255 and no Gemini usage is ever seen."""
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    ssh_cfg = tmp_path / "ssh_config"
+    ssh_cfg.write_text("Host box\n")
+    proc = AgyProcess(workspace=ws, agent_name="playground", model="gemini-4-neon", host_config=True,
+                      remote=Remote("box", ssh_cfg, 19400, 9400))
+    seen: list[tuple[str, ...]] = []
+
+    class _Done:
+        returncode = 0
+
+        async def communicate(self) -> tuple[bytes, bytes]:
+            return b'{"command": {"data": {"groups": []}}}', b""
+
+    async def fake_exec(*argv: str, **_kw: Any) -> _Done:
+        seen.append(argv)
+        return _Done()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    assert await proc._query_agy_usage() == {"command": {"data": {"groups": []}}}
+    (argv,) = seen
+    assert argv[0] == "ssh" and "-R" not in argv and "ExitOnForwardFailure=yes" not in argv
+    assert argv[-1].endswith("agy usage --json")
+
+
+@pytest.mark.asyncio
 @pytest.mark.skipif(not os.environ.get("AGY_INTEGRATION_TEST"), reason="set AGY_INTEGRATION_TEST=1 to run live agy")
 async def test_live_agy_acp_roundtrip(tmp_path: Path) -> None:
     ws = tmp_path / "ws"

@@ -137,22 +137,26 @@ class BackgroundTask:
     started_at: float  # Unix seconds, when Claub saw it start
 
 
-def remote_command(remote: Remote, cwd: Path, env: Mapping[str, str], argv: Sequence[str]) -> list[str]:
+def remote_command(remote: Remote, cwd: Path, env: Mapping[str, str], argv: Sequence[str],
+                   forward: bool = True) -> list[str]:
     """The local ``ssh`` that runs *argv* in *cwd* on *remote* with exactly *env* added.
 
     ssh joins its arguments into one string the remote shell parses again, so the whole remote command goes as one
     quoted string. No tty: stdio is the pipe, so nothing signals the remote command when this ssh dies,
     and a CLI in the middle of a turn may not stop at its stdin's EOF. ``setpriv --pdeathsig`` (util-linux; the
     remote machine is Linux) has the kernel send it SIGTERM when its parent, sshd's process for this session,
-    exits, which it does as soon as the connection is gone."""
+    exits, which it does as soon as the connection is gone.
+
+    *forward* False leaves out the remote forward to Claub's MCP port, for a short command run beside the
+    conversation's live process (``agy usage``): that process's ssh already holds the port, and with
+    ``ExitOnForwardFailure`` a second forward on it would end this ssh before the command runs."""
     assignments = [f"{key}={shlex.quote(value)}" for key, value in sorted(env.items())]
     script = " ".join(["cd", shlex.quote(str(cwd)), "&&", "exec", "env", *assignments,
                        *REMOTE_DIES_WITH_SSH, shlex.join(argv)])
+    forwarding = ["-o", "ExitOnForwardFailure=yes", "-R", f"{remote.port}:127.0.0.1:{remote.mcp_port}"]
     return [
-        "ssh", "-F", str(remote.ssh_config),
-        "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
-        "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
-        "-R", f"{remote.port}:127.0.0.1:{remote.mcp_port}",
+        "ssh", "-F", str(remote.ssh_config), "-o", "BatchMode=yes", *(forwarding[:2] if forward else ()),
+        "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", *(forwarding[2:] if forward else ()),
         remote.host, "--", script,
     ]
 

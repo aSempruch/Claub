@@ -191,7 +191,7 @@ class AgyProcess(AcpAgentProcess):
         if self.remote is not None:
             from .agent_process import remote_command, ssh_env  # noqa: PLC0415
 
-            cmd = remote_command(self.remote, self.cwd, {}, argv)
+            cmd = remote_command(self.remote, self.cwd, {}, argv, forward=False)
             cwd = self.workspace
             env = ssh_env(self._env())
         else:
@@ -209,11 +209,12 @@ class AgyProcess(AcpAgentProcess):
             )
             stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=15.0)
             if proc.returncode != 0:
+                log.warning("agy usage --json exited %s (agent %s)", proc.returncode, self.agent_name)
                 return None
             data = json.loads(stdout.decode(errors="replace"))
             return data if isinstance(data, dict) else None
         except Exception:
-            log.debug("agy usage --json probe failed", exc_info=True)
+            log.warning("agy usage --json probe failed", exc_info=True)
             return None
 
     async def _quota_reset_after_limit(self) -> float | None:
