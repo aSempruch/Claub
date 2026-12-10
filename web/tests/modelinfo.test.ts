@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { modelInfo, modelName, shortModelLabel, visibleModels } from "../src/model/modelinfo.ts";
+import { applyPinnedModels, modelInfo, modelName, shortModelLabel, visibleModels } from "../src/model/modelinfo.ts";
+import { NoPersistence } from "../src/data/db.ts";
+import { Store } from "../src/data/store.ts";
+import { App, MODELS_TTL_MS } from "../src/ui/app.ts";
 import { conversation } from "./fixtures.ts";
 
 describe("the model and context in a conversation's top bar", () => {
@@ -64,5 +67,83 @@ describe("which model pills a picker shows", () => {
     expect(values(visibleModels(list, null, true))).toHaveLength(5);
     const old = [{ value: "opus" }, { value: "haiku" }];
     expect(visibleModels(old, null, false)).toEqual({ shown: old, more: 0 });
+  });
+
+  it("re-orders and marks models when pinned_models changes", () => {
+    const raw = [
+      { value: "opus", label: "Opus", backend: "claude", pinned: true },
+      { value: "sonnet", label: "Sonnet", backend: "claude", pinned: true },
+      { value: "gemini-4-neon", label: "Gemini 4 Neon", backend: "agy", pinned: false },
+    ];
+    const next = applyPinnedModels(raw, ["gemini-4-neon", "opus"]);
+    expect(next.map((m) => [m.value, m.pinned])).toEqual([
+      ["gemini-4-neon", true],
+      ["opus", true],
+      ["sonnet", false],
+    ]);
+    expect(applyPinnedModels(raw, undefined)).toBe(raw);
+  });
+});
+
+describe("long-lived model catalog cache", () => {
+  it("hydrates cached models from persistence and skips network while fresh", async () => {
+    let nowSec = 10_000;
+    const savedMeta = new Map<string, unknown>();
+    const persistence = new (class extends NoPersistence {
+      override async load() {
+        const snap = await super.load();
+        return {
+          ...snap,
+          models: (savedMeta.get("models") as typeof snap.models) ?? [],
+          modelsAt: (savedMeta.get("models_at") as number) ?? 0,
+        };
+      }
+      override setMeta(key?: string, value?: unknown) {
+        if (key !== undefined) savedMeta.set(key, value);
+      }
+    })();
+
+    const first = new Store(persistence, () => nowSec);
+    first.setModels(
+      [
+        { value: "opus", label: "Opus 5.5", backend: "claude", pinned: true },
+        { value: "gemini-4-neon", label: "Gemini 4 Neon", backend: "agy", pinned: false },
+      ],
+      nowSec * 1000,
+    );
+
+    const app = new App(persistence);
+    app.store.now = () => nowSec;
+    app.store.hydrate(await persistence.load());
+
+    let calls = 0;
+    app.sync.models = async () => {
+      calls++;
+      return [{ value: "opus", label: "Opus 5.5", backend: "claude", pinned: true }];
+    };
+
+    // Fresh cache: no network request.
+    const cached = await app.loadModels();
+    expect(cached.map((m) => m.value)).toEqual(["opus", "gemini-4-neon"]);
+    expect(calls).toBe(0);
+
+    // Updating settings re-pins cached models immediately without clearing them.
+    app.store.applySettings({
+      quiet_hours: null,
+      escalation: { bubble_to_nag_s: 1, nag_to_call_s: 1, nag_repeat_s: 1, snooze_s: 1, ring_s: 1 },
+      default_ceiling: "nag",
+      pinned_models: ["gemini-4-neon"],
+      seq: 1,
+    });
+    expect(app.models.map((m) => [m.value, m.pinned])).toEqual([
+      ["gemini-4-neon", true],
+      ["opus", false],
+    ]);
+
+    // After TTL expires, refreshes from server.
+    nowSec += MODELS_TTL_MS / 1000 + 1;
+    const refreshed = await app.loadModels();
+    expect(calls).toBe(1);
+    expect(refreshed.map((m) => m.value)).toEqual(["opus"]);
   });
 });

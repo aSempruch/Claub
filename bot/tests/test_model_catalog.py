@@ -147,3 +147,105 @@ async def test_with_pins_puts_the_pinned_models_first_in_their_order():
         ("claude-fable-5-1", False), ("haiku", False), ("gemini-4-carbon", False),
     ]
     assert [o.value for o in with_pins(options, ["gone", "haiku"])][:2] == ["haiku", "claude-fable-5-1"]
+
+
+async def test_get_models_persists_across_restarts(monkeypatch):
+    import claude_assistant.model_catalog as catalog
+    from claude_assistant.model_catalog import ModelOption
+
+    catalog.clear_cache()
+    saved: dict[str, str] = {}
+    calls = 0
+
+    async def fake_list(timeout=30):
+        nonlocal calls
+        calls += 1
+        return [ModelOption("opus", "Opus 5.5"), ModelOption("gemini-4-neon", "Gemini 4 Neon")]
+
+    monkeypatch.setattr(catalog, "list_models", fake_list)
+    monkeypatch.setattr(catalog, "_agy_token_mtime", lambda: 100.0)
+    catalog.configure_cache(read=lambda: saved.get("k"), write=lambda v: saved.__setitem__("k", v))
+
+    first = await catalog.get_models()
+    assert [m.value for m in first] == ["opus", "gemini-4-neon"]
+    assert calls == 1
+    assert "k" in saved
+
+    # Simulate restart: in-memory cache cleared, persistence reloads it without invoking CLIs.
+    catalog.clear_cache(keep_persistence=True)
+    reloaded = await catalog.get_models()
+    assert [(m.value, m.label) for m in reloaded] == [("opus", "Opus 5.5"), ("gemini-4-neon", "Gemini 4 Neon")]
+    assert calls == 1
+    catalog.clear_cache()
+
+
+async def test_get_models_stale_while_revalidate_returns_immediately(monkeypatch):
+    import asyncio
+    import time
+
+    import claude_assistant.model_catalog as catalog
+    from claude_assistant.model_catalog import ModelOption
+
+    catalog.clear_cache()
+    now = [10_000.0]
+    gate = asyncio.Event()
+    calls = 0
+
+    async def fake_list(timeout=30):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return [ModelOption("opus", "Opus")]
+        await gate.wait()
+        return [ModelOption("opus", "Opus"), ModelOption("sonnet", "Sonnet")]
+
+    monkeypatch.setattr(catalog, "list_models", fake_list)
+    monkeypatch.setattr(catalog, "_agy_token_mtime", lambda: None)
+    monkeypatch.setattr(time, "time", lambda: now[0])
+
+    first = await catalog.get_models(ttl=60.0)
+    assert [m.value for m in first] == ["opus"]
+
+    # Past TTL: returns the cached list immediately without waiting on gate, and refreshes in the background.
+    now[0] += 120.0
+    stale = await asyncio.wait_for(catalog.get_models(ttl=60.0), timeout=1.0)
+    assert [m.value for m in stale] == ["opus"]
+
+    gate.set()
+    assert catalog._refresh_task is not None
+    await catalog._refresh_task
+
+    refreshed = await catalog.get_models(ttl=60.0)
+    assert [m.value for m in refreshed] == ["opus", "sonnet"]
+    assert calls == 2
+    catalog.clear_cache()
+
+
+async def test_get_models_keeps_last_good_cache_on_refresh_failure_or_agy_hiccup(monkeypatch):
+    import claude_assistant.model_catalog as catalog
+    from claude_assistant.model_catalog import ModelOption
+
+    catalog.clear_cache()
+    monkeypatch.setattr(catalog, "_agy_token_mtime", lambda: 555.0)
+
+    async def initial(timeout=30):
+        return [ModelOption("opus", "Opus"), ModelOption("gemini-4-neon", "Gemini 4 Neon")]
+
+    monkeypatch.setattr(catalog, "list_models", initial)
+    assert [m.value for m in await catalog.get_models()] == ["opus", "gemini-4-neon"]
+
+    # Forced refresh failure keeps the cached catalog.
+    async def broken(timeout=30):
+        raise RuntimeError("cli timeout")
+
+    monkeypatch.setattr(catalog, "list_models", broken)
+    assert [m.value for m in await catalog.get_models(force=True)] == ["opus", "gemini-4-neon"]
+
+    # Transient agy failure while still signed in keeps the previously cached agy models.
+    async def broken_agy(timeout):
+        raise RuntimeError("agy transient failure")
+
+    monkeypatch.setattr(catalog, "_agy_models", broken_agy)
+    kept_agy = await catalog._agy_models_safe(5)
+    assert [m.value for m in kept_agy] == ["gemini-4-neon"]
+    catalog.clear_cache()

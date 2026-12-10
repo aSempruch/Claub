@@ -42,10 +42,14 @@ _COLUMN_SPLIT = re.compile(r"\t+|\s{2,}")
 # aliases follow each family's newest model.
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 
-# Cached catalog for HTTP /models callers (coalesced per refresh, invalidated on agy sign-in).
-_CACHE_TTL_S = 300.0
+# Cached catalog for HTTP /models callers: long-lived (6 h), persisted via ``configure_cache``,
+# stale-while-revalidate on TTL expiry, invalidated immediately on agy auth change.
+_CACHE_TTL_S = 6 * 3600.0
 _cache: tuple[float, float | None, list[ModelOption]] | None = None
 _cache_lock: asyncio.Lock | None = None
+_refresh_task: asyncio.Task[None] | None = None
+_cache_read: Callable[[], str | None] | None = None
+_cache_write: Callable[[str], None] | None = None
 
 
 def _agy_token_mtime() -> float | None:
@@ -56,11 +60,79 @@ def _agy_token_mtime() -> float | None:
         return None
 
 
-def clear_cache() -> None:
+def configure_cache(
+    *,
+    read: Callable[[], str | None] | None = None,
+    write: Callable[[str], None] | None = None,
+) -> None:
+    """Attach persistent storage for the catalog (typically ``Store.meta('model_catalog')``) and load it."""
+    global _cache_read, _cache_write
+    _cache_read = read
+    _cache_write = write
+    if _cache is None:
+        _load_persisted()
+
+
+def cancel_background_refresh() -> None:
+    """Cancel any in-flight stale-while-revalidate refresh task."""
+    global _refresh_task
+    task = _refresh_task
+    _refresh_task = None
+    if task is not None and not task.done():
+        task.cancel()
+
+
+def clear_cache(*, keep_persistence: bool = False) -> None:
     """Clear the cached ``get_models()`` result (for tests)."""
-    global _cache, _cache_lock
+    global _cache, _cache_lock, _cache_read, _cache_write
+    cancel_background_refresh()
     _cache = None
     _cache_lock = None
+    if not keep_persistence:
+        _cache_read = None
+        _cache_write = None
+
+
+def _load_persisted() -> None:
+    global _cache
+    if _cache_read is None:
+        return
+    try:
+        raw = _cache_read()
+        if not raw:
+            return
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            return
+        fetched_at = float(data["fetched_at"])
+        raw_mtime = data.get("token_mtime")
+        token_mtime = float(raw_mtime) if raw_mtime is not None else None
+        raw_models = data.get("models")
+        if not isinstance(raw_models, list) or not raw_models:
+            return
+        models = [
+            ModelOption(str(item["value"]), str(item["label"]))
+            for item in raw_models
+            if isinstance(item, dict) and item.get("value") and item.get("label")
+        ]
+        if models:
+            _cache = (fetched_at, token_mtime, models)
+    except Exception:
+        log.debug("Ignoring unreadable persisted model catalog", exc_info=True)
+
+
+def _save_persisted(fetched_at: float, token_mtime: float | None, models: list[ModelOption]) -> None:
+    if _cache_write is None or not models:
+        return
+    try:
+        payload = json.dumps({
+            "fetched_at": fetched_at,
+            "token_mtime": token_mtime,
+            "models": [{"value": m.value, "label": m.label} for m in models],
+        })
+        _cache_write(payload)
+    except Exception:
+        log.warning("Could not persist model catalog", exc_info=True)
 
 
 @dataclass(frozen=True)
@@ -74,27 +146,107 @@ class ModelOption:
         return backend_of(self.value)
 
 
+async def _refresh_locked(timeout: float) -> list[ModelOption]:
+    global _cache
+    try:
+        models = await list_models(timeout=timeout)
+    except Exception:
+        if _cache is not None and _cache[2]:
+            log.warning("Could not refresh model catalog; keeping %d cached model(s)", len(_cache[2]), exc_info=True)
+            return list(_cache[2])
+        raise
+    if models:
+        fetched_at = time.time()
+        token_mtime = _agy_token_mtime()
+        _cache = (fetched_at, token_mtime, list(models))
+        _save_persisted(fetched_at, token_mtime, models)
+        return list(models)
+    if _cache is not None and _cache[2]:
+        log.warning("Model catalog refresh returned no models; keeping %d cached model(s)", len(_cache[2]))
+        return list(_cache[2])
+    return []
+
+
+def _schedule_refresh(timeout: float) -> None:
+    global _refresh_task
+    if _refresh_task is not None and not _refresh_task.done():
+        return
+
+    async def _run() -> None:
+        global _cache_lock
+        if _cache_lock is None:
+            _cache_lock = asyncio.Lock()
+        try:
+            async with _cache_lock:
+                await _refresh_locked(timeout)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.warning("Background model catalog refresh failed", exc_info=True)
+
+    _refresh_task = asyncio.create_task(_run())
+
+
 async def get_models(*, force: bool = False, timeout: float = 30, ttl: float = _CACHE_TTL_S) -> list[ModelOption]:
-    """Cached ``list_models()`` for API callers; refreshes after *ttl* or when ``agy`` auth changes."""
-    global _cache, _cache_lock
-    now = time.monotonic()
+    """Cached ``list_models()`` for API callers.
+
+    Serves the cached list immediately while fresh (within *ttl*) and also while stale
+    (triggering a coalesced background refresh) so ``GET /models`` never blocks after the first
+    load. Refreshes synchronously on cold start, ``force=True``, or when ``agy`` auth changes.
+    """
+    global _cache_lock
+    if _cache is None:
+        _load_persisted()
+    now = time.time()
     token_mtime = _agy_token_mtime()
     if not force and _cache is not None:
         cached_at, cached_mtime, cached_models = _cache
-        if (now - cached_at) < ttl and cached_mtime == token_mtime:
-            return list(cached_models)
+        if cached_mtime == token_mtime:
+            if (now - cached_at) < ttl:
+                return list(cached_models)
+            if cached_models:
+                _schedule_refresh(timeout)
+                return list(cached_models)
     if _cache_lock is None:
         _cache_lock = asyncio.Lock()
     async with _cache_lock:
-        now = time.monotonic()
+        if _cache is None:
+            _load_persisted()
+        now = time.time()
         token_mtime = _agy_token_mtime()
         if not force and _cache is not None:
             cached_at, cached_mtime, cached_models = _cache
-            if (now - cached_at) < ttl and cached_mtime == token_mtime:
-                return list(cached_models)
-        models = await list_models(timeout=timeout)
-        _cache = (time.monotonic(), token_mtime, list(models))
-        return models
+            if cached_mtime == token_mtime:
+                if (now - cached_at) < ttl:
+                    return list(cached_models)
+                if cached_models:
+                    _schedule_refresh(timeout)
+                    return list(cached_models)
+        return await _refresh_locked(timeout)
+
+
+async def warm(*, force: bool = False, timeout: float = 30, ttl: float = _CACHE_TTL_S) -> list[ModelOption]:
+    """Warm or refresh the catalog without propagating CLI failures."""
+    try:
+        return await get_models(force=force, timeout=timeout, ttl=ttl)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.warning("Could not warm model catalog", exc_info=True)
+        return list(_cache[2]) if _cache is not None else []
+
+
+async def refresh_forever(*, interval: float = _CACHE_TTL_S, timeout: float = 30) -> None:
+    """Refresh the model catalog once at startup and periodically thereafter."""
+    try:
+        # Force one background refresh on startup to pick up any upgraded CLI models while the
+        # persisted catalog is already being served immediately.
+        await warm(force=True, timeout=timeout, ttl=interval)
+        while True:
+            await asyncio.sleep(interval)
+            await warm(force=True, timeout=timeout, ttl=interval)
+    except asyncio.CancelledError:
+        return
 
 
 async def list_models(timeout: float = 30) -> list[ModelOption]:
@@ -210,10 +362,20 @@ async def _agy_models(timeout: float) -> list[ModelOption]:
 
 
 async def _agy_models_safe(timeout: float) -> list[ModelOption]:
-    """Query ``agy models``; return ``[]`` if ``agy`` is absent or unauthenticated."""
+    """Query ``agy models``; return ``[]`` if ``agy`` is absent or unauthenticated.
+
+    If ``agy`` is signed in and fails transiently during a refresh, keep the previously cached
+    ``agy`` models rather than dropping them from the catalog.
+    """
     try:
         return await _agy_models(timeout)
     except Exception:
+        token_mtime = _agy_token_mtime()
+        if token_mtime is not None and _cache is not None and _cache[1] == token_mtime:
+            kept = [o for o in _cache[2] if o.backend == "agy"]
+            if kept:
+                log.warning("Could not refresh models from agy; keeping %d cached model(s)", len(kept), exc_info=True)
+                return kept
         log.debug("Could not list models from agy", exc_info=True)
         return []
 

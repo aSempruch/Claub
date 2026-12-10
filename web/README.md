@@ -399,7 +399,10 @@ Where it differs from section 8:
 - **A new conversation picks its model before its first message** (protocol 2.21, Alan 2026-12-09): a draft
   shows a Model field under "Starts in" (placeholder: the topic's model), and the Model command (`<leader>co`)
   on a draft sets it; it goes as `model_override` on `POST /conversations`, so the first turn already runs on
-  it (`DraftOwn` in `src/ui/Conversation.tsx`; test `e2e/ops.spec.ts`).
+  it (`DraftOwn` in `src/ui/Conversation.tsx`; test `e2e/ops.spec.ts`). The `GET /models` catalog is persisted
+  in IndexedDB `meta` (`models`, `models_at`) for 6 hours (`MODELS_TTL_MS` in `src/ui/app.ts`), warmed when
+  the app comes online, and re-pinned locally whenever `Settings.pinned_models` changes (`applyPinnedModels`),
+  so pickers draw immediately without waiting or shifting.
 - **Messages from different times are divided** (Alan, 2026-12-01): an agent-side message after the
   agent's own message from another turn, or more than a minute after it, gets a hairline and room
   above (`startsRun` in `src/model/runs.ts`, the row's `run` class), as the Android app does

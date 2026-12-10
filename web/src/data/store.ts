@@ -2,9 +2,10 @@
 // outbox, drafts, read marks not yet sent, the running turns' live activity). Feed items are
 // state, not events, so applying one twice or out of order is safe: the higher `seq` wins.
 import type {
-  ActivityFrame, ActivityItem, Conversation, FeedItem, Message, Pin, PinsChange, Reminder, ReplyDeltaFrame, Routed, Schedule,
+  ActivityFrame, ActivityItem, Conversation, FeedItem, Message, ModelOption, Pin, PinsChange, Reminder, ReplyDeltaFrame, Routed, Schedule,
   Server, Settings, SyncResponse, Topic, UsageFrame,
 } from "@protocol";
+import { applyPinnedModels } from "../model/modelinfo.ts";
 import { NoPersistence, type Outgoing, type Persistence, type Snapshot } from "./db.ts";
 
 export type Connection =
@@ -51,6 +52,10 @@ export class Store {
   pinsSeq = 0;
   settings: Settings | null = null;
   server: Server | null = null;
+  /** Cached model catalog from `GET /models`, persisted in IndexedDB `meta` across reloads. */
+  models: ModelOption[] = [];
+  /** Epoch ms when `models` was last refreshed from the server (0 if never). */
+  modelsAt = 0;
   /** The subscription's usage (2.10), from the newest `usage` frame; not stored on the device. */
   usage: UsageFrame | null = null;
   /** Messages of the conversations opened in this session, sorted by `order`. */
@@ -157,6 +162,8 @@ export class Store {
     }
     this.settings = s.settings;
     this.server = s.server;
+    this.models = applyPinnedModels(s.models ?? [], s.settings?.pinned_models);
+    this.modelsAt = s.modelsAt ?? 0;
     this.outbox = s.outbox;
     for (const d of s.drafts) this.drafts.set(d.id, d.text);
     this.reads = new Map(Object.entries(s.reads));
@@ -184,6 +191,10 @@ export class Store {
     this.pinsSeq = sync.pins.seq;
     this.settings = sync.settings;
     this.server = sync.server;
+    if (this.models.length) {
+      this.models = applyPinnedModels(this.models, sync.settings.pinned_models);
+      p.setMeta("models", this.models);
+    }
     p.put("topics", sync.topics);
     p.put("conversations", sync.conversations);
     p.put("reminders", sync.reminders);
@@ -213,6 +224,15 @@ export class Store {
     this.server = server;
     this.persistence.setMeta("server", server);
     this.changed();
+  }
+
+  /** Stores a freshly fetched model catalog in memory and IndexedDB. */
+  setModels(models: ModelOption[], at: number): void {
+    this.models = applyPinnedModels(models, this.settings?.pinned_models);
+    this.modelsAt = at;
+    this.persistence.setMeta("models", this.models);
+    this.persistence.setMeta("models_at", at);
+    this.notify();
   }
 
   /** The server's clock as it answered (`now`): how far it is from this one. */
@@ -264,6 +284,11 @@ export class Store {
     if (this.settings && settings.seq < this.settings.seq) return;
     this.settings = settings;
     this.persistence.setMeta("settings", settings);
+    if (this.models.length) {
+      this.models = applyPinnedModels(this.models, settings.pinned_models);
+      this.persistence.setMeta("models", this.models);
+    }
+    this.changed();
   }
 
   applyTopic(t: Topic): void {
