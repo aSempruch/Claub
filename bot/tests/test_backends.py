@@ -123,3 +123,28 @@ async def test_switching_backend_mid_conversation_recaps_and_skips_idle_compacti
         runtime.archives.close()
     finally:
         store.close()
+
+
+def test_core_small_model_for_picks_agy_for_gemini_conversations(tmp_path: Path, monkeypatch) -> None:
+    from claude_assistant.claub_core import ClaubCore
+    from claude_assistant.heartbeat import DEFAULT_AGY_TRIAGE_MODEL, DEFAULT_TRIAGE_MODEL
+    monkeypatch.delenv("CLAUB_HEARTBEAT_MODEL", raising=False)
+    store = Store.open(tmp_path / "data" / "claub.sqlite3")
+    try:
+        layout = make_topics(store, tmp_path, ("main",), channels={"main": "100"})
+        config = AssistantConfig(model="sonnet")
+        runtime = AgentRuntime(
+            config=config, layout=layout, store=store, config_dir=None, mcp_config=None, all_skills=[],
+        )
+        core = ClaubCore(config=config, runtime=runtime)
+        claude_conv = runtime.new_conversation("main", "chat")
+        gemini_conv = runtime.new_conversation("main", "chat")
+        runtime.set_conversation_model(gemini_conv, "gemini-4-neon")
+        with patch("claude_assistant.heartbeat.agy_available", return_value=True):
+            assert core.small_model_for("main", claude_conv) == DEFAULT_TRIAGE_MODEL
+            assert core.small_model_for("main", gemini_conv) == DEFAULT_AGY_TRIAGE_MODEL
+        with patch("claude_assistant.heartbeat.agy_available", return_value=False):
+            assert core.small_model_for("main", gemini_conv) == DEFAULT_TRIAGE_MODEL
+        runtime.archives.close()
+    finally:
+        store.close()

@@ -461,6 +461,27 @@ def test_with_titles_off_a_conversation_keeps_the_title_cut_from_its_message(tmp
         h.close()
 
 
+def test_gemini_conversation_retitles_with_agy_triage_model(tmp_path, monkeypatch) -> None:
+    """A new app conversation on a Gemini model requests its title from the fast agy triage model."""
+    from claude_assistant import heartbeat as hb_module
+    monkeypatch.delenv("CLAUB_HEARTBEAT_MODEL", raising=False)
+    monkeypatch.setattr(hb_module, "agy_available", lambda: True)
+    h = Harness(tmp_path, monkeypatch)
+    seen: list[str | None] = []
+
+    async def capture_title(source, model):
+        seen.append(model)
+        return "Model Switching"
+
+    monkeypatch.setattr(app_module, "generate_title", capture_title)
+    try:
+        cid = h.send("How does model switching work?", model_override="gemini-4-neon")
+        eventually(lambda: h.store.conversations.get(cid).title == "Model Switching")
+        assert seen == [hb_module.DEFAULT_AGY_TRIAGE_MODEL]
+    finally:
+        h.close()
+
+
 def test_post_note_and_has_conversation(h) -> None:
     h.register()
     cid = h.open()

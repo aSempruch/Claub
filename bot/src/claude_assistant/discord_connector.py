@@ -480,17 +480,20 @@ class DiscordConnector:
         self._spawn(self._retitle(thread, title_source), "Retitling a thread")
         return thread
 
-    async def _title(self, title_source: str) -> str:
+    async def _title(self, title_source: str, agent: str | None = None, conv: str | None = None) -> str:
         """A thread name for *title_source*: the small model's title, else (``titles.enabled: false``, or the
         call failed) the name cut from it."""
-        title = await generate_title(title_source, self.core.small_model) if self.core.config.titles_enabled else None
+        model = self.core.small_model_for(agent, conv) if agent else self.core.small_model
+        title = await generate_title(title_source, model) if self.core.config.titles_enabled else None
         return title or provisional_title(title_source)
 
     async def _retitle(self, thread: discord.Thread, title_source: str) -> None:
         if not self.core.config.titles_enabled:
             return  # titles.enabled: false keeps the name cut from the message, with no model call
         try:
-            title = await generate_title(title_source, self.core.small_model)
+            agent_name, conv = self._resolve(thread)
+            model = self.core.small_model_for(agent_name, conv) if agent_name else self.core.small_model
+            title = await generate_title(title_source, model)
             if title:
                 self._save_title(thread, title)
             if title and title != thread.name:
@@ -517,7 +520,7 @@ class DiscordConnector:
         if channel is None:
             log.error("Channel not found for agent %s", agent)
             return None
-        title = await self._title(title_source)
+        title = await self._title(title_source, agent, conversation_id)
         try:
             starter = await self._send_response(channel, agent, f"{_STARTER_ICONS[kind]} **{title}**")
             # A webhook's message is not bound to the bot's connection, so the

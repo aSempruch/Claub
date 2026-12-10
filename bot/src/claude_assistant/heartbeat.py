@@ -21,6 +21,7 @@ import math
 import os
 import random
 import re
+import shutil
 import tempfile
 import time
 from collections.abc import Awaitable, Callable
@@ -29,12 +30,13 @@ from pathlib import Path
 
 
 from claude_assistant.archive import ConversationArchive
-from claude_assistant.backends import BACKEND_AGY, parse_model
+from claude_assistant.backends import BACKEND_AGY, BACKEND_CLAUDE, parse_model
 from claude_assistant.firing_history import FiringHistory
 from claude_assistant.health import Health
 from claude_assistant.memory_tidy import tidy_due
 from claude_assistant.quiet_hours import QuietHours
 from claude_assistant.schedule_store import ScheduleStore
+from claude_assistant.usage_limit import is_notice
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +48,26 @@ MAX_HEARTBEAT_ESCALATIONS_PER_DAY = 4
 TRIAGE_TIMEOUT_S = 60.0
 
 DEFAULT_TRIAGE_MODEL = "claude-haiku-4-5-20251001"
+DEFAULT_AGY_TRIAGE_MODEL = "gemini-4-hydrogen-low"
+
+
+def agy_available() -> bool:
+    """Whether the Antigravity CLI is installed and signed in on this server."""
+    if shutil.which("agy") is None:
+        return False
+    return (Path.home() / ".gemini" / "antigravity-cli" / "antigravity-oauth-token").is_file()
+
+
+def triage_model_for(default_model: str | None, backend: str | None) -> str | None:
+    """Small one-shot model for a conversation on *backend*.
+
+    When no custom ``CLAUB_HEARTBEAT_MODEL`` overrides the default and ``agy`` is signed in,
+    conversations running on ``agy`` use a fast Gemini model directly instead of consuming
+    Claude quota (or failing when Claude's session limit is exhausted).
+    """
+    if backend == BACKEND_AGY and default_model == DEFAULT_TRIAGE_MODEL and agy_available():
+        return DEFAULT_AGY_TRIAGE_MODEL
+    return default_model
 
 # After an agent's schedule chain ends, it is asked to rebuild it once, between
 # these many hours after the last firing.
@@ -168,28 +190,26 @@ async def _kill(proc, group: bool = False) -> None:
         pass
 
 
-async def run_triage(
+async def _run_triage_once(
     prompt: str,
     model: str | None,
-    timeout_s: float = TRIAGE_TIMEOUT_S,
-    cwd: Path | None = None,
-    extra_args: tuple[str, ...] = (),
-    own_group: bool = False,
-) -> str | None:
-    """Run the one-shot triage subprocess. Returns raw stdout, or None on failure.
-
-    A plain ``claude -p`` in the server's environment: ``--model`` only when
-    *model* is given (``ClaubCore.small_model``). The prompt goes on
-    stdin, never in argv (where ``ps`` shows it to every user of the host).
-    cwd defaults to the system temp dir so the CLI picks up no workspace
-    CLAUDE.md bootstrap — triage context stays slim by construction. Runs
-    alongside any other CLI: every instance runs on a fixed token, which no
-    CLI refreshes.
-    """
-    workdir = cwd or Path(tempfile.gettempdir())
+    *,
+    timeout_s: float,
+    workdir: Path,
+    extra_args: tuple[str, ...],
+    own_group: bool,
+) -> tuple[str | None, bool]:
+    """Run one triage subprocess. Returns ``(stdout_or_none, hit_usage_limit)``."""
     backend, cli_model = parse_model(model)
     if backend == BACKEND_AGY:
-        argv = ["agy", "-p", "--output-format", "text", *(("--model", cli_model) if cli_model else ())]
+        if not prompt.strip():
+            return None, False
+        # ``agy -p`` takes a prompt string as its flag argument; piping stdin without ``-p``
+        # runs non-interactively in print mode while keeping the prompt out of argv.
+        argv = [
+            "agy", "--output-format", "text", "--disable-slash-commands",
+            *(("--model", cli_model) if cli_model else ()),
+        ]
     else:
         argv = ["claude", "-p", *(("--model", cli_model) if cli_model else ()), "--no-session-persistence", *extra_args]
     try:
@@ -202,28 +222,77 @@ async def run_triage(
             **({"start_new_session": True} if own_group else {}),
         )
     except Exception:
-        log.warning("Failed to spawn heartbeat triage process", exc_info=True)
-        return None
+        log.warning("Failed to spawn heartbeat triage process (%s)", backend, exc_info=True)
+        return None, False
     try:
         stdout, stderr = await asyncio.wait_for(proc.communicate(input=prompt.encode()), timeout=timeout_s)
     except (asyncio.TimeoutError, TimeoutError):
-        log.warning("Heartbeat triage timed out after %.0fs", timeout_s)
+        log.warning("Heartbeat triage timed out after %.0fs (%s)", timeout_s, backend)
         await _kill(proc, own_group)
-        return None
+        return None, False
     except asyncio.CancelledError:
         # The caller gave up (its own timeout): the CLI must not run on unwatched.
         await asyncio.shield(_kill(proc, own_group))
         raise
     except Exception:
-        log.warning("Heartbeat triage communicate failed", exc_info=True)
+        log.warning("Heartbeat triage communicate failed (%s)", backend, exc_info=True)
         await _kill(proc, own_group)
-        return None
+        return None, False
+    err_text = stderr.decode(errors="replace").strip()
+    out_text = stdout.decode(errors="replace")
     if proc.returncode != 0:
-        log.warning(
-            "Heartbeat triage exited %s: %s", proc.returncode, stderr.decode(errors="replace")[:300]
-        )
+        detail = (err_text or out_text.strip())[:300]
+        log.warning("Heartbeat triage exited %s (%s): %s", proc.returncode, backend, detail)
+        return None, is_notice(detail)
+    if is_notice(out_text):
+        log.warning("Heartbeat triage hit usage limit (%s): %s", backend, out_text.strip()[:300])
+        return None, True
+    return out_text, False
+
+
+async def run_triage(
+    prompt: str,
+    model: str | None,
+    timeout_s: float = TRIAGE_TIMEOUT_S,
+    cwd: Path | None = None,
+    extra_args: tuple[str, ...] = (),
+    own_group: bool = False,
+) -> str | None:
+    """Run the one-shot triage subprocess. Returns raw stdout, or None on failure.
+
+    Runs ``claude -p`` or ``agy`` in the server's environment: ``--model`` only when
+    *model* is given (``ClaubCore.small_model``). The prompt goes on
+    stdin, never in argv (where ``ps`` shows it to every user of the host).
+    cwd defaults to the system temp dir so the CLI picks up no workspace
+    CLAUDE.md bootstrap — triage context stays slim by construction. Runs
+    alongside any other CLI: every instance runs on a fixed token, which no
+    CLI refreshes. When the chosen backend fails with a usage-limit notice and
+    the other backend is available on this server, retries once on it within
+    the remaining *timeout_s* budget.
+    """
+    workdir = cwd or Path(tempfile.gettempdir())
+    deadline = time.monotonic() + timeout_s
+    out, limited = await _run_triage_once(
+        prompt, model, timeout_s=timeout_s, workdir=workdir, extra_args=extra_args, own_group=own_group,
+    )
+    if out is not None or not limited:
+        return out
+    backend, _ = parse_model(model)
+    fallback: str | None = None
+    if backend == BACKEND_CLAUDE and agy_available():
+        fallback = DEFAULT_AGY_TRIAGE_MODEL
+    elif backend == BACKEND_AGY and shutil.which("claude") is not None:
+        fallback = DEFAULT_TRIAGE_MODEL
+    if fallback is None:
         return None
-    return stdout.decode(errors="replace")
+    remaining = deadline - time.monotonic()
+    if remaining <= 0.5:
+        return None
+    log.info("One-shot triage (%s) hit usage limit; retrying with %s", model or backend, fallback)
+    out, _ = await _run_triage_once(
+        prompt, fallback, timeout_s=remaining, workdir=workdir, extra_args=extra_args, own_group=own_group,
+    )
+    return out
 
 
 def missed_one_shots_text(missed: list, *, for_user: bool = False) -> str:

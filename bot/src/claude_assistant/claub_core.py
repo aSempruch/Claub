@@ -32,6 +32,7 @@ import aiohttp
 import uvicorn
 
 from claude_assistant.agent_runtime import AGENT_DIED, AgentRuntime, Cleared
+from claude_assistant.backends import backend_of
 from claude_assistant.backup import BackupBusy, dated_directories, run_backup
 from claude_assistant.claude_process import AuthenticationError
 from claude_assistant.config import AssistantConfig, HeartbeatConfig, resolve_voice_name, validate_model
@@ -43,7 +44,7 @@ from claude_assistant.embedded_mcp import combine_mcp_apps, create_voice_server,
 from claude_assistant.file_sender import extract_files
 from claude_assistant.firing_history import FiringHistory
 from claude_assistant.health import Health
-from claude_assistant.heartbeat import DEFAULT_TRIAGE_MODEL, HeartbeatLoop, missed_one_shots_text
+from claude_assistant.heartbeat import DEFAULT_TRIAGE_MODEL, HeartbeatLoop, missed_one_shots_text, triage_model_for
 from claude_assistant.idle_compaction import IdleConversation
 from claude_assistant.integrity import summary as integrity_summary
 from claude_assistant.mcp_server import create_mcp_server
@@ -235,6 +236,12 @@ class ClaubCore:
         self._link_task: asyncio.Task | None = None
         # Secrets agents' tools ask the user for (``secret_requests``), with the app: set at start.
         self.secrets: SecretRequests | None = None
+
+    def small_model_for(self, agent: str | None = None, conv: str | None = None) -> str | None:
+        """One-shot model for *agent* / *conv*: matches ``agy`` conversations to a fast Gemini model when available."""
+        if agent is None:
+            return self.small_model
+        return triage_model_for(self.small_model, backend_of(self.runtime.effective_model(agent, conv)))
 
     # --- Connector ---
 

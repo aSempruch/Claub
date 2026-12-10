@@ -585,7 +585,7 @@ class AppConnector:
     async def _retitle(self, agent: str, conversation_id: str, title_source: str) -> None:
         if not self.core.config.titles_enabled:
             return  # titles.enabled: false keeps the provisional title, with no model call
-        title = await generate_title(title_source, self.core.small_model)
+        title = await generate_title(title_source, self.core.small_model_for(agent, conversation_id))
         if title:
             self.core.runtime.set_title(agent, conversation_id, title)
 
