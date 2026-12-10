@@ -95,8 +95,9 @@ test("a running turn shows its activity and can be stopped; a reply is drawn as 
   // narration reads as plain text, no bullet; only the latest is in full text colour
   await expect(live.locator(".step-narration")).toHaveText(["Searching first.", "Checking your notes."]);
   await expect(live.locator(".step-narration.latest")).toHaveText("Checking your notes.");
-  // no bottom aurora glow; active tool itself carries the live spinning node and shimmer
+  // no bottom aurora glow; active tool carries the live spinning node and shimmer, composer shows the edge beam
   await expect(page.locator('[data-pane="conv"] .aurora')).toHaveCount(0);
+  await expect(page.locator('[data-pane="conv"] .composer')).toHaveAttribute("data-beam", "working");
   await expect(live.locator(".liveitem.now")).toHaveCount(1);
   await expect(live.locator(".liveitem.now b.shimmer")).toHaveText("Read");
   await expect(live.locator(".chip")).toHaveCount(0);
@@ -106,6 +107,7 @@ test("a running turn shows its activity and can be stopped; a reply is drawn as 
 
   await keys(page, "Control+c");
   await expect(live).toHaveCount(0);
+  await expect(page.locator('[data-pane="conv"] .composer')).toHaveAttribute("data-beam", "idle");
   await expect(page.locator('[data-pane="home"] .row[data-key^="rec:"] .meta', { hasText: "working" })).toHaveCount(0);
   await expect(row(page, "conv", "never said")).toHaveCount(0);
 

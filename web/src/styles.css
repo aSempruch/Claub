@@ -141,7 +141,7 @@ button.arrow:not(:disabled):hover { background: var(--surface-2); }
 .mark.running { width: 10px; height: 10px; border-radius: 50%; background: conic-gradient(#7c83ff, #b57cff, #ff7cc8, #7c83ff); -webkit-mask: radial-gradient(circle, transparent 2.6px, #000 3.1px); mask: radial-gradient(circle, transparent 2.6px, #000 3.1px); animation: spin 1.6s linear infinite; }
 .mark.waiting { color: var(--text-3); display: inline-flex; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .mark.running, .liveitem.now .step-node, .shimmer, .spark, .caretblink { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .mark.running, .liveitem.now .step-node, .shimmer, .spark, .caretblink, .composer, .composer::before { animation: none !important; } }
 
 .row.two { align-items: flex-start; padding-top: 6px; padding-bottom: 6px; gap: 0; }
 .row.two > .mark, .row.two > .lead { margin: 6px 10px 0 2px; }
@@ -387,9 +387,73 @@ button.seg:hover { text-decoration: underline; }
 .md th { font-weight: 500; color: var(--text-2); }
 .md hr { border: 0; border-top: 1px solid var(--hairline); margin: 14px 0; }
 
+@property --beam-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+@keyframes beam-spin { to { --beam-angle: 360deg; } }
+@keyframes beam-edge { 0% { background-position: 0% 50%; transform: scaleX(0.68); } 100% { background-position: 100% 50%; transform: scaleX(1); } }
+
 .boxwrap { padding: 6px 20px 12px var(--gutter); }
-.composer { display: flex; align-items: flex-end; gap: 6px; background: var(--surface); border: 1px solid var(--hairline-2); border-radius: 22px; padding: 6px 6px 6px 6px; }
+.composer { position: relative; display: flex; align-items: flex-end; gap: 6px; background: var(--surface); border: 1px solid var(--hairline-2); border-radius: 22px; padding: 6px 6px 6px 6px; transition: border-color 220ms ease; }
 .composer:focus-within { border-color: var(--accent); }
+/* Razor-sharp animated live-gradient beam tracing the composer rim while a turn runs (Option 2). */
+.composer.beam-working, .composer.beam-writing, .composer.beam-queued {
+  border: 1.5px solid transparent;
+  padding: 5.5px;
+  background-origin: border-box;
+  background-clip: padding-box, border-box, border-box;
+}
+.composer.beam-working {
+  background-image:
+    linear-gradient(var(--surface), var(--surface)),
+    conic-gradient(from var(--beam-angle), transparent 0deg, transparent 185deg, #7c83ff 255deg, #b57cff 305deg, #ff7cc8 345deg, transparent 360deg),
+    linear-gradient(var(--hairline-2), var(--hairline-2));
+  animation: beam-spin 2.5s linear infinite;
+}
+.composer.beam-writing {
+  background-image:
+    linear-gradient(var(--surface), var(--surface)),
+    conic-gradient(from var(--beam-angle), transparent 0deg, transparent 220deg, rgba(124, 131, 255, 0.55) 280deg, rgba(181, 124, 255, 0.55) 318deg, rgba(255, 124, 200, 0.5) 348deg, transparent 360deg),
+    linear-gradient(var(--hairline-2), var(--hairline-2));
+  animation: beam-spin 3.6s linear infinite;
+}
+.composer.beam-queued {
+  background-image:
+    linear-gradient(var(--surface), var(--surface)),
+    conic-gradient(from var(--beam-angle), transparent 0deg, transparent 220deg, var(--text-2) 320deg, transparent 360deg),
+    linear-gradient(var(--hairline-2), var(--hairline-2));
+  animation: beam-spin 4.4s linear infinite;
+}
+/* Tight 2px top-lip light bloom hugging the composer's top edge (never a screen-wide underglow). */
+.composer::before {
+  content: "";
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  top: -1px;
+  height: 2px;
+  border-radius: 99px;
+  pointer-events: none;
+  opacity: 0;
+  filter: blur(3.5px);
+  transition: opacity 350ms ease;
+}
+.composer.beam-working::before {
+  opacity: 0.72;
+  background: linear-gradient(90deg, transparent, #7c83ff, #b57cff, #ff7cc8, transparent);
+  background-size: 200% 100%;
+  animation: beam-edge 2.2s ease-in-out infinite alternate;
+}
+.composer.beam-writing::before {
+  opacity: 0.32;
+  background: linear-gradient(90deg, transparent, #7c83ff, #b57cff, #ff7cc8, transparent);
+  background-size: 200% 100%;
+  animation: beam-edge 3.2s ease-in-out infinite alternate;
+}
+.composer.beam-queued::before {
+  opacity: 0.25;
+  background: linear-gradient(90deg, transparent, var(--text-2), transparent);
+  background-size: 200% 100%;
+  animation: beam-edge 3.8s ease-in-out infinite alternate;
+}
 .composer textarea { flex: 1; resize: none; background: none; border: 0; outline: none; padding: 6px 0; font-size: 14.5px; line-height: 20px; max-height: 220px; }
 .composer textarea::placeholder { color: var(--text-3); }
 .startsin { display: flex; align-items: center; gap: 8px; margin: 0 6px 6px 16px; }
@@ -562,6 +626,7 @@ button.seg:hover { text-decoration: underline; }
 .shell.narrow .pill, .shell.narrow .pill.small, .shell.narrow .askbtn { min-height: 44px; height: auto; padding: 0 16px; }
 .shell.narrow .newconv { width: 44px; height: 44px; margin: -4px -8px -4px 0; opacity: 1; }
 .shell.narrow .composer { padding: 4px; border-radius: 26px; align-items: flex-end; }
+.shell.narrow .composer.beam-working, .shell.narrow .composer.beam-writing, .shell.narrow .composer.beam-queued { padding: 3.5px; }
 .shell.narrow .composer textarea { padding: 11px 0; line-height: 22px; }
 .shell.narrow .sendbtn, .shell.narrow .attachbtn { width: 44px; height: 44px; }
 .shell.narrow .pickedfile { min-height: 40px; }

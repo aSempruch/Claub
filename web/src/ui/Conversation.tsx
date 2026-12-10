@@ -342,6 +342,7 @@ function MessageBox(props: { app: App; convId: string }) {
     box.current.focus();
   });
   const running = !!conv && conv.run !== "idle";
+  const beam = !conv || conv.run === "idle" ? "idle" : conv.run === "queued" ? "queued" : app.store.liveTurn(convId)?.text ? "writing" : "working";
   const files = useRef<HTMLInputElement>(null);
   const picked = app.attaching.of(convId);
   const sendable = app.canSend(convId, text);
@@ -377,7 +378,7 @@ function MessageBox(props: { app: App; convId: string }) {
         ))}
       </div>
     )}
-    <div class="composer">
+    <div class={"composer" + (beam !== "idle" ? " beam-" + beam : "")} data-beam={beam}>
       <input ref={files} type="file" multiple hidden data-testid="attach-input"
         onChange={(e) => {
           const el = e.target as HTMLInputElement;

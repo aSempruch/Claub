@@ -127,14 +127,17 @@ test("the reply streams: live activity, then the text as it is written, then the
   await keys(page, "Enter", "Escape");
 
   const live = page.locator("[data-live]");
+  const composer = page.locator('[data-pane="conv"] .composer');
   await expect(live.locator(".liveitem").first()).toHaveText("Readcalendar/week.md");
   await expect(live).toHaveAttribute("aria-label", /^working/);
   await expect(live).toHaveAttribute("data-run", "working");
+  await expect(composer).toHaveAttribute("data-beam", "working");
   // the text as it is written: a part first, never the stored message yet
   const written = live.locator(".provisional");
   await expect(written).toBeVisible({ timeout: 8000 });
   await expect(live).toHaveAttribute("aria-label", "writing");
   await expect(live).toHaveAttribute("data-run", "writing");
+  await expect(composer).toHaveAttribute("data-beam", "writing");
   const partial = (await written.innerText()).trim();
   expect(reply.startsWith(partial.slice(0, 20))).toBe(true);
   await expect(page.locator('[data-pane="conv"] .row.msg.agent', { hasText: "Friday is open" })).toHaveCount(0);
