@@ -1,6 +1,6 @@
 // The local copy, in IndexedDB: what makes the app open at once and read offline. One object
 // store per resource, a `meta` store for the cursor and the singletons, and the outbox and drafts.
-import type { Attachment, Conversation, Message, Pins, Reminder, Schedule, Server, Settings, Topic } from "@protocol";
+import type { Attachment, Conversation, Message, ModelOption, Pins, Reminder, Schedule, Server, Settings, Topic } from "@protocol";
 
 export interface Outgoing {
   client_id: string;
@@ -39,6 +39,8 @@ export interface Snapshot {
   outbox: Outgoing[];
   drafts: { id: string; text: string }[];
   reads: Record<string, string>;
+  models?: ModelOption[];
+  modelsAt?: number;
 }
 
 export type Table = "topics" | "conversations" | "messages" | "reminders" | "schedules" | "outbox" | "drafts";
@@ -134,16 +136,17 @@ export class Db implements Persistence {
     const tx = (await this.db).transaction(["topics", "conversations", "reminders", "schedules", "outbox", "drafts", "meta"]);
     const all = <T>(table: string) => req(tx.objectStore(table).getAll() as IDBRequest<T[]>);
     const meta = <T>(key: string) => req(tx.objectStore("meta").get(key) as IDBRequest<T | undefined>);
-    const [topics, conversations, reminders, schedules, outbox, drafts, seq, pins, settings, server, reads] = await Promise.all([
+    const [topics, conversations, reminders, schedules, outbox, drafts, seq, pins, settings, server, reads, models, modelsAt] = await Promise.all([
       all<Topic>("topics"), all<Conversation>("conversations"), all<Reminder>("reminders"), all<Schedule>("schedules"),
       all<Outgoing>("outbox"), all<{ id: string; text: string }>("drafts"),
       meta<number>("seq"), meta<Pins>("pins"), meta<Settings>("settings"), meta<Server>("server"),
-      meta<Record<string, string>>("reads"),
+      meta<Record<string, string>>("reads"), meta<ModelOption[]>("models"), meta<number>("models_at"),
     ]);
     outbox.sort((a, b) => a.created_at - b.created_at);
     return {
       seq: seq ?? null, topics, conversations, reminders, schedules, pins: pins ?? null, settings: settings ?? null,
       server: server ?? null, outbox, drafts, reads: reads ?? {},
+      models: Array.isArray(models) ? models : [], modelsAt: typeof modelsAt === "number" ? modelsAt : 0,
     };
   }
 
@@ -196,7 +199,7 @@ export class Db implements Persistence {
 /** No local copy: for tests of the store alone, and for a browser that refuses IndexedDB. */
 export class NoPersistence implements Persistence {
   async load(): Promise<Snapshot> {
-    return { seq: null, topics: [], conversations: [], reminders: [], schedules: [], pins: null, settings: null, server: null, outbox: [], drafts: [], reads: {} };
+    return { seq: null, topics: [], conversations: [], reminders: [], schedules: [], pins: null, settings: null, server: null, outbox: [], drafts: [], reads: {}, models: [], modelsAt: 0 };
   }
   put(): void {}
   remove(): void {}

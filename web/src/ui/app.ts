@@ -99,11 +99,17 @@ function loadSaved(): Saved {
   }
 }
 
+/** How long a client-cached `GET /models` catalog stays fresh without re-fetching (6 hours). */
+export const MODELS_TTL_MS = 6 * 60 * 60 * 1000;
+/** Retry interval when the catalog is empty (e.g., transient failure or older server). */
+const MODELS_EMPTY_BACKOFF_MS = 60_000;
+
 export class App {
   store: Store;
   sync: Sync;
-  models: ModelOption[] | null = null;
   private modelsRequest: Promise<ModelOption[]> | null = null;
+  private modelsCheckedAt = 0;
+  private wasOnline = false;
   calls: CallManager;
   keys: KeyEngine;
   keyState: KeyState = { pending: [], count: null, menu: false };
@@ -487,6 +493,13 @@ export class App {
 
   /** After every change of the store: follow a new conversation to its stored id, keep things valid. */
   private settle(): void {
+    const online = this.store.conn === "online";
+    if (online && !this.wasOnline) {
+      this.wasOnline = true;
+      void this.loadModels();
+    } else if (!online) {
+      this.wasOnline = false;
+    }
     if (this.heldForStart.size) this.sendHeldForStart();
     if (this.convId?.startsWith("new:")) {
       const made = this.store.created.get(this.convId.slice(4));
@@ -1352,15 +1365,32 @@ export class App {
     this.redraw();
   }
 
-  loadModels(): Promise<ModelOption[]> {
+  get models(): ModelOption[] {
+    return this.store.models;
+  }
+
+  loadModels(opts: { force?: boolean } = {}): Promise<ModelOption[]> {
+    const now = this.store.now() * 1000;
+    if (!opts.force) {
+      if (this.store.models.length > 0 && now - this.store.modelsAt < MODELS_TTL_MS) {
+        return Promise.resolve(this.store.models);
+      }
+      if (this.store.models.length === 0 && this.modelsCheckedAt > 0 && now - this.modelsCheckedAt < MODELS_EMPTY_BACKOFF_MS) {
+        return Promise.resolve(this.store.models);
+      }
+    }
     if (this.modelsRequest) return this.modelsRequest;
     const req = this.sync.models()
       .then((list) => {
-        this.models = list;
-        this.redraw();
-        return list;
+        const at = this.store.now() * 1000;
+        this.modelsCheckedAt = at;
+        if (list.length > 0) this.store.setModels(list, at);
+        return this.store.models;
       })
-      .catch(() => this.models ?? [])
+      .catch(() => {
+        this.modelsCheckedAt = this.store.now() * 1000;
+        return this.store.models;
+      })
       .finally(() => {
         if (this.modelsRequest === req) this.modelsRequest = null;
       });

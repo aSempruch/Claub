@@ -1,7 +1,7 @@
 // What is drawn over the panes: the which-key menu, one-line prompts, the row menu, topic
 // settings and Settings.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Device, Json, LogEntry, ModelOption } from "@protocol";
+import type { Device, Json, LogEntry } from "@protocol";
 import { ApiError, NetworkError } from "../data/api.ts";
 import { stamp } from "../model/fmt.ts";
 import { shortModelLabel, visibleModels } from "../model/modelinfo.ts";
@@ -65,14 +65,9 @@ export function EffortChoices(props: { current: string | null; onPick: (value: s
  *  The pinned ones (2.24) show; the rest wait behind a "More" pill. */
 export function ModelChoices(props: { current: string | null; onPick: (value: string) => void; clearLabel?: string; onClear?: () => void }) {
   const app = useApp();
-  const [models, setModels] = useState<ModelOption[] | null>(app.models);
-  useEffect(() => {
-    let alive = true;
-    app.loadModels().then((list) => { if (alive) setModels(list); });
-    return () => { alive = false; };
-  }, []);
+  useEffect(() => { void app.loadModels(); }, []);
   const [expanded, setExpanded] = useState(false);
-  const list = models ?? [];
+  const list = app.models;
   if (!list.length && !props.clearLabel) return null;
   const { shown, more } = visibleModels(list, props.current, expanded);
   const pins = list.some((m) => m.pinned);
@@ -537,23 +532,17 @@ const CONNECTION: Record<string, string> = {
  */
 function PinnedModels() {
   const app = useApp();
-  const [models, setModels] = useState<ModelOption[] | null>(app.models);
   const [error, setError] = useState("");
-  useEffect(() => {
-    let alive = true;
-    app.loadModels().then((list) => { if (alive) setModels(list); });
-    return () => { alive = false; };
-  }, []);
+  useEffect(() => { void app.loadModels(); }, []);
   const pins = app.store.settings?.pinned_models;
   if (!pins) return <div class="kv"><span class="meta">This server does not pin models.</span></div>;
-  const list = models ?? [];
+  const list = app.models;
   const byValue = new Map(list.map((m) => [m.value, m]));
   const ordered = [...pins.map((v) => byValue.get(v) ?? { value: v, label: v, backend: "" }), ...list.filter((m) => !pins.includes(m.value))];
   const save = (next: string[] | null) => {
     setError("");
     app.sync.patchSettings({ pinned_models: next })
-      .then(() => { app.models = null; return app.loadModels(); })
-      .then((list) => setModels(list))
+      .then(() => app.loadModels({ force: true }))
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   };
   return (

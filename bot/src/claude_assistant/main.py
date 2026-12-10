@@ -17,6 +17,7 @@ from claude_assistant.app_connector import AppConnector
 from claude_assistant.auth_probe import require_auth
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.config import discover_skills, load_config
+from claude_assistant import model_catalog
 from claude_assistant.machines import ensure_machines, reset_run_dir
 from claude_assistant.discord_connector import DiscordConnector
 from claude_assistant.firing_history import FiringHistory
@@ -197,6 +198,11 @@ def main() -> None:
     except StartupRefused as exc:
         log.error("Not starting: %s", exc)
         sys.exit(2)
+    # Persist the CLI model catalog in SQLite meta so GET /models is instant across restarts.
+    model_catalog.configure_cache(
+        read=lambda: store.meta("model_catalog"),
+        write=lambda data: store.set_meta("model_catalog", data),
+    )
     # Each machine's top-level topic and folders; a machine topic's folder still in the workspace moves out.
     ensure_machines(store, layout, config.machines)
     # Their run folders, which an earlier run may have left private files (secrets) in, start empty.
@@ -231,6 +237,7 @@ def main() -> None:
         reach=reach,
         integrity=integrity,
         backup_dir=backup_dir,
+        warm_models=True,
     )
     if token:
         core.attach(DiscordConnector(core, token))

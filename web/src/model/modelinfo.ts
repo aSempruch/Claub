@@ -1,4 +1,4 @@
-import type { Conversation } from "@protocol";
+import type { Conversation, ModelOption } from "@protocol";
 
 const EFFORT_WORDS = new Set(["low", "medium", "high", "xhigh", "max"]);
 
@@ -48,6 +48,21 @@ export function modelName(id: string): string {
     return out.join(" ");
   }
   return id;
+}
+
+/**
+ * Re-orders and marks *list* with *pinned* first (in *pinned*'s order), matching the server's `with_pins`.
+ * Leaves *list* untouched when *pinned* is absent (an older server that does not pin models).
+ */
+export function applyPinnedModels(list: ModelOption[], pinned: readonly string[] | null | undefined): ModelOption[] {
+  if (!pinned || !list.length) return list;
+  const rank = new Map(pinned.map((v, i) => [v, i]));
+  const first = list.filter((m) => rank.has(m.value)).sort((a, b) => rank.get(a.value)! - rank.get(b.value)!);
+  const rest = list.filter((m) => !rank.has(m.value));
+  return [
+    ...first.map((m) => ({ ...m, pinned: true })),
+    ...rest.map((m) => ({ ...m, pinned: false })),
+  ];
 }
 
 /**

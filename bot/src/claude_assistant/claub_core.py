@@ -164,6 +164,7 @@ class ClaubCore:
         health: Health | None = None,
         integrity: dict[Path, str] | None = None,
         backup_dir: Path | None = None,
+        warm_models: bool = False,
     ) -> None:
         self.config = config
         self.runtime = runtime
@@ -234,6 +235,8 @@ class ClaubCore:
         # Reminder deliveries that failed since the escalation loop last reported.
         self._reach_errors: list[str] = []
         self._link_task: asyncio.Task | None = None
+        self._warm_models = warm_models
+        self._models_task: asyncio.Task | None = None
         # Secrets agents' tools ask the user for (``secret_requests``), with the app: set at start.
         self.secrets: SecretRequests | None = None
 
@@ -357,6 +360,10 @@ class ClaubCore:
         self._mcp_server_task = asyncio.create_task(self._start_mcp_server())
         self._mcp_server_task.add_done_callback(partial(self._report_stopped, "mcp_server"))
         self._link_task = asyncio.create_task(self._probe_links())
+        if self._warm_models:
+            from claude_assistant import model_catalog  # noqa: PLC0415
+
+            self._models_task = asyncio.create_task(model_catalog.refresh_forever())
         if self.backup_dir is not None:
             self._backup_task = asyncio.create_task(self._back_up_daily())
         if self.reach is not None and self.config.schedules_enabled:
@@ -529,6 +536,11 @@ class ClaubCore:
             self._reach_task.cancel()
         if self._link_task:
             self._link_task.cancel()
+        if self._models_task:
+            self._models_task.cancel()
+        from claude_assistant import model_catalog  # noqa: PLC0415
+
+        model_catalog.cancel_background_refresh()
         if self._backup_task:
             self._backup_task.cancel()
         for task in self._browser_releases:
