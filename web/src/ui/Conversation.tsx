@@ -4,7 +4,7 @@ import type { ActivityItem, Conversation, Message } from "@protocol";
 import { backgroundTasks, ranFor, taskKind } from "../model/background.ts";
 import { linkWhere, pinnedLinks, withoutLink } from "../model/pinned.ts";
 import { activityLine, elapsed, stamp } from "../model/fmt.ts";
-import { modelInfo, resolveDefaultEffort } from "../model/modelinfo.ts";
+import { modelChoiceFor, modelInfo, resolveDefaultEffort } from "../model/modelinfo.ts";
 import type { App, ConvRow } from "./app.ts";
 import { useApp, useLiveReply, useTick } from "./hooks.ts";
 import { conversationMenu } from "./Home.tsx";
@@ -511,6 +511,9 @@ function DraftOwn(props: { app: App; draftId: string }) {
     resolvedEffort: resolved?.effort,
     modelEfforts: app.store.settings?.model_efforts,
   });
+  // With no choice of its own, what it will run on shows chosen; tapping that keeps following the topic.
+  const shownModel = chosenModel.trim() || modelChoiceFor(app.models, typeof model === "string" ? model : null);
+  const shownEffort = chosenEffort || defaultEffort;
   return (
     <>
       <label class="startsin">
@@ -531,9 +534,9 @@ function DraftOwn(props: { app: App; draftId: string }) {
       </label>
       <div class="draft-models">
         <ModelChoices
-          current={chosenModel.trim() || null}
+          current={shownModel}
           onPick={(v) => {
-            if (chosenModel.trim() === v) app.draftModels.delete(draftId);
+            if (shownModel === v) app.draftModels.delete(draftId);
             else app.draftModels.set(draftId, v);
             app.redraw();
           }}
@@ -542,14 +545,13 @@ function DraftOwn(props: { app: App; draftId: string }) {
       <div class="startsin" aria-label="Effort">
         <span class="meta">Effort</span>
         <EffortChoices
-          current={chosenEffort || null}
+          current={shownEffort}
           onPick={(v) => {
-            if (chosenEffort === v) app.draftEfforts.delete(draftId);
+            if (shownEffort === v) app.draftEfforts.delete(draftId);
             else app.draftEfforts.set(draftId, v);
             app.redraw();
           }}
         />
-        {!chosenEffort && defaultEffort && <span class="meta">({defaultEffort})</span>}
       </div>
     </>
   );

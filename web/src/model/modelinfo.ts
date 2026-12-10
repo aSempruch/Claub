@@ -124,6 +124,26 @@ export function visibleModels<M extends { value: string; pinned?: boolean }>(
   return { shown, more: list.length - shown.length };
 }
 
+/**
+ * The pill in *list* for *model* (the model a draft will start on): its exact value, then without a
+ * `[variant]` suffix, then the same name (`claude-opus-5-5` is the "Opus 5.5" pill), then a bare Claude
+ * family alias (`opus`) as that family's first pill. Null when none matches.
+ */
+export function modelChoiceFor(list: { value: string; label: string }[], model: string | null | undefined): string | null {
+  const id = model?.trim();
+  if (!id) return null;
+  const exact = list.find((m) => m.value === id);
+  if (exact) return exact.value;
+  const base = id.replace(/\[.*]$/, "");
+  const bare = list.find((m) => m.value === base);
+  if (bare) return bare.value;
+  const name = modelName(base);
+  const named = list.find((m) => shortModelLabel(m) === name || modelName(m.value) === name);
+  if (named) return named.value;
+  if (/^[a-z]+$/i.test(base)) return list.find((m) => m.value.startsWith(`claude-${base}-`))?.value ?? null;
+  return null;
+}
+
 /** Short pill label for a `ModelOption` from `GET /models`. */
 export function shortModelLabel(option: { value: string; label: string }): string {
   const head = option.label.split(" — ")[0]?.trim();

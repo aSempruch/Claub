@@ -456,12 +456,19 @@ test("model pickers show the pinned models, the rest behind More, and Settings c
   await row(page, "home", "Research").getByRole("button", { name: "New conversation in Research" }).click();
   const choices = page.locator(".draft-models .model-choices");
   await expect(choices.getByRole("button")).toHaveText(["Opus 5.5", "Sonnet 5", "Gemini 4 Neon", "More (4)"]);
+  // with nothing picked, what the draft will run on (the topic's model and effort) shows chosen
+  await expect(choices.getByRole("button", { pressed: true })).toHaveText(["Opus 5.5"]);
+  const efforts = page.locator('[aria-label="Effort"] .effort-choices');
+  await expect(efforts.getByRole("button", { pressed: true })).toHaveCount(1);
+  await choices.getByRole("button", { name: "Opus 5.5" }).click();
+  await expect(choices.getByRole("button", { pressed: true })).toHaveText(["Opus 5.5"]);
   await choices.getByRole("button", { name: "More (4)" }).click();
   await expect(choices.getByRole("button", { name: "Haiku 4.5" })).toBeVisible();
   await choices.getByRole("button", { name: "Haiku 4.5" }).click();
   await choices.getByRole("button", { name: "Fewer" }).click();
   // the current choice stays in view though not pinned
   await expect(choices.getByRole("button")).toHaveText(["Opus 5.5", "Sonnet 5", "Gemini 4 Neon", "Haiku 4.5", "More (3)"]);
+  await expect(choices.getByRole("button", { pressed: true })).toHaveText(["Haiku 4.5"]);
 
   await page.locator("#message-box").press("Escape");
   await keys(page, "Space", "u", "s");

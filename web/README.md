@@ -404,7 +404,9 @@ Where it differs from section 8:
   the app comes online, and re-pinned locally whenever `Settings.pinned_models` changes (`applyPinnedModels`),
   so pickers draw immediately without waiting or shifting. Settings also configures per-model default effort
   levels (`Settings.model_efforts`, protocol 2.27, `PATCH /settings` merged per model id), and drafts + Topic
-  Settings reflect the resolved default effort live (`resolveDefaultEffort`).
+  Settings reflect the resolved default effort live (`resolveDefaultEffort`). Until the draft picks its own,
+  the model and effort pills it will run on show chosen (the topic's model matched to a pill by `modelChoiceFor`;
+  Alan 2026-12-10); tapping one of those keeps following the topic.
 - **Messages from different times are divided** (Alan, 2026-12-01): an agent-side message after the
   agent's own message from another turn, or more than a minute after it, gets a hairline and room
   above (`startsRun` in `src/model/runs.ts`, the row's `run` class), as the Android app does

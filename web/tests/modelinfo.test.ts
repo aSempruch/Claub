@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyPinnedModels, modelDefaultEffort, modelInfo, modelName, resolveDefaultEffort, shortModelLabel, visibleModels } from "../src/model/modelinfo.ts";
+import { applyPinnedModels, modelChoiceFor, modelDefaultEffort, modelInfo, modelName, resolveDefaultEffort, shortModelLabel, visibleModels } from "../src/model/modelinfo.ts";
 import { NoPersistence } from "../src/data/db.ts";
 import { Store } from "../src/data/store.ts";
 import { App, MODELS_TTL_MS } from "../src/ui/app.ts";
@@ -186,5 +186,21 @@ describe("per-model default effort (2.27)", () => {
       resolvedEffort: { value: "low", from: "t_1" },
       modelEfforts: efforts,
     })).toBe("low");
+  });
+});
+
+describe("modelChoiceFor", () => {
+  const catalog = [
+    { value: "claude-opus-5-5", label: "Opus 5.5 — For complex work" },
+    { value: "sonnet", label: "Sonnet 5" },
+    { value: "gemini-4-neon", label: "Gemini 4 Neon" },
+  ];
+  it("finds the pill of the model a draft will start on", () => {
+    expect(modelChoiceFor(catalog, "claude-opus-5-5")).toBe("claude-opus-5-5");
+    expect(modelChoiceFor(catalog, "claude-opus-5-5[1m]")).toBe("claude-opus-5-5");
+    expect(modelChoiceFor(catalog, "opus")).toBe("claude-opus-5-5");
+    expect(modelChoiceFor(catalog, "claude-sonnet-5")).toBe("sonnet");
+    expect(modelChoiceFor(catalog, "haiku")).toBeNull();
+    expect(modelChoiceFor(catalog, null)).toBeNull();
   });
 });
