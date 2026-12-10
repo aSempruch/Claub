@@ -283,14 +283,15 @@ function RoutedLine(props: { app: App; convId: string }) {
 }
 
 /** The model the last turn ran on and how full its context is (2.17), plus any conversation effort override (2.23). */
-function ModelInfo({ conv }: { conv: Conversation }) {
-  const { model, pct, level } = modelInfo(conv);
+function ModelInfo({ conv, topicModel }: { conv: Conversation; topicModel?: string | null }) {
+  const { model, pct, level } = modelInfo(conv, topicModel);
   const effort = conv.effort_override ?? null;
   if (model === null && pct === null && effort === null) return null;
   const effortText = effort ? (EFFORT_LABELS[effort] ?? effort) : null;
+  const rawModel = conv.model || conv.model_override || topicModel;
   return (
     <span class="modelinfo" data-testid="model-info"
-      title={`${conv.model || conv.model_override || "Model unknown"}${effort ? ` · effort: ${effort}` : ""}${pct === null ? "" : ` · ${pct}% of the context window in use`} (as of the last turn)`}>
+      title={`${rawModel || "Model unknown"}${effort ? ` · effort: ${effort}` : ""}${pct === null ? "" : ` · ${pct}% of the context window in use`}${conv.model ? " (as of the last turn)" : ""}`}>
       {model !== null && <span class="m">{model}</span>}
       {effortText !== null && <span class="m">{effortText}</span>}
       {pct !== null && <span class={"pct " + level}>{pct}%</span>}
@@ -342,6 +343,7 @@ function MessageBox(props: { app: App; convId: string }) {
     box.current.focus();
   });
   const running = !!conv && conv.run !== "idle";
+  const beam = !conv || conv.run === "idle" ? "idle" : conv.run === "queued" ? "queued" : app.store.liveTurn(convId)?.text ? "writing" : "working";
   const files = useRef<HTMLInputElement>(null);
   const picked = app.attaching.of(convId);
   const sendable = app.canSend(convId, text);
@@ -377,7 +379,7 @@ function MessageBox(props: { app: App; convId: string }) {
         ))}
       </div>
     )}
-    <div class="composer">
+    <div class={"composer" + (beam !== "idle" ? " beam-" + beam : "")} data-beam={beam}>
       <input ref={files} type="file" multiple hidden data-testid="attach-input"
         onChange={(e) => {
           const el = e.target as HTMLInputElement;
@@ -590,6 +592,7 @@ export function ConversationPane() {
   const rows = app.convRows();
   const n = numbering(app, "conv");
   const topicId = app.convTopicId();
+  const topicModel = app.store.topics.get(topicId ?? "")?.resolved?.model?.value ?? null;
   const path = conv?.topic_path.length ? conv.topic_path : app.pathOf(topicId);
   const pending = id.startsWith("new:") ? app.store.outbox.find((o) => o.client_id === id.slice(4)) : undefined;
   const routing = pending?.kind === "route";
@@ -617,7 +620,7 @@ export function ConversationPane() {
           </div>
         </div>
         <span class="grow" />
-        {conv && <ModelInfo conv={conv} />}
+        {conv && <ModelInfo conv={conv} topicModel={topicModel} />}
         {conv && app.canCall({ conversationId: conv.id }) && (
           <IconButton label="Call (Space v v)" onClick={() => app.act("call", null, { convId: conv.id })}><Phone size={16} /></IconButton>
         )}
