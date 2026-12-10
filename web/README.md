@@ -66,7 +66,7 @@ src/call/     pcm.ts      the call's frames: 16 kHz s16le, 20 ms; resampling, fr
               audio.ts    getUserMedia (echo cancellation, noise suppression) and the worklet
               mic.ts      the system default input, followed mid-call
               session.ts  one call's audio socket          manager.ts  the call state machine
-src/dictate/  session.ts  one dictation's /dictate sockets     dictations.ts  the app's one dictation
+src/dictate/  session.ts  one dictation's /dictate sockets     dictations.ts  the app's dictations, queued
 src/push.ts   Web Push for this browser
 public/sw.js  the service worker
 scripts/      serve.mjs (static files + proxy), fake.mjs, control.mjs, seed.mjs, demo.mjs
@@ -133,8 +133,15 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   "Transcribing…", until Claub has them all; then they go through the outbox as a typed message would. A message
   typed meanwhile is held and goes after them (on a new conversation's box, into the one they start; `typed-during-dictation.test.ts`)
   (Ask's dialog closes and the pane follows the routed message if it is still where it was). The
-  dictation belongs to the app (`App.dictations`), so leaving the conversation does not stop it; one
-  runs at a time, never during a call. **The `d` key** (Alan, 2026-12-10; a bare key, since it is pressed all day) starts a dictation
+  dictation belongs to the app (`App.dictations`), so leaving the conversation does not stop it; never
+  during a call. **Dictations queue** (Alan, 2026-12-10): one listens at a time, but the mic is there while
+  others are still transcribing (in this box or any other), and tapping it while one listens elsewhere
+  stops and sends that one first. They are sent in the order they were started, each once every earlier
+  one is, whatever their conversations; each waits in its thread, dimmed, meanwhile, with messages typed
+  between them ("After the dictation…") in their places (`Dictations.after`). On a new conversation's box
+  the later ones (and typed ones) go into the conversation the first starts (`App.startedFrom`). Tests:
+  `typed-during-dictation.test.ts` "queued dictations", `dictate.test.ts` "Dictations, queued",
+  `e2e/dictate.spec.ts` (another conversation's mic while one listens). **The `d` key** (Alan, 2026-12-10; a bare key, since it is pressed all day) starts a dictation
   into the open conversation (a topic with none open: a new conversation's box) and, while one listens, stops it as Stop and send does;
   in the message box it is a letter (`e2e/dictate.spec.ts`). A dropped socket keeps the words, audio waits in the page (up to
   ten minutes) and a new socket is opened with backoff; with `dictate_resume` every socket names the

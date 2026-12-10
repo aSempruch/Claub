@@ -158,7 +158,7 @@ function MessageRow(props: { app: App; row: ConvRow; n: Numbering }) {
   if (row.kind === "earlier") {
     return <RowShell app={app} pane="conv" rowKey={row.key} n={n} class="earlier"><span class="title">Earlier messages…</span></RowShell>;
   }
-  if (row.kind === "dictating") return <DictatingRow text={row.text} />;
+  if (row.kind === "dictating") return <DictatingRow text={row.text} typed={row.typed} />;
   if (row.kind === "outgoing") {
     const o = row.out;
     return (

@@ -298,12 +298,11 @@ function controller(audio = new FakeAudio()) {
 }
 
 describe("Dictations", () => {
-  it("one at a time; the box shows it, and the text is delivered to its target", async () => {
+  it("the box shows it, and the text is delivered to its target", async () => {
     const { d, delivered, audio, awake, last } = controller();
     const target: DictationTarget = { kind: "new", topicId: "t1" };
     expect(targetKey(target)).toBe("draft:t1");
     expect(await d.start(target)).toBe(true);
-    expect(await d.start({ kind: "ask" })).toBe(false);
     expect(d.of("draft:t1")?.state.phase).toBe("listening");
     expect(d.of("c1")).toBeNull();
     expect(awake()).toBe(1);
@@ -312,7 +311,8 @@ describe("Dictations", () => {
     last().text({ type: "partial", text: "buy milk" });
     expect(d.of("draft:t1")?.state.text).toBe("buy milk");
     d.stop();
-    expect(d.of("draft:t1")?.state.phase).toBe("finishing");
+    expect(d.of("draft:t1")).toBeNull(); // the box is back
+    expect(d.waiting("draft:t1").map((w) => w.state.phase)).toEqual(["finishing"]);
     expect(awake()).toBe(0);
     last().text({ type: "final", text: "buy milk and eggs" });
     expect(delivered).toEqual([[target, "buy milk and eggs"]]);
@@ -349,6 +349,68 @@ describe("Dictations", () => {
     d.resume();
     expect(audio.revived).toBe(1);
     expect(sockets).toHaveLength(2);
+  });
+});
+
+describe("Dictations, queued", () => {
+  it("a second one started while the first is transcribing is sent after it", async () => {
+    const { d, delivered, sockets } = controller();
+    await d.start({ kind: "conversation", id: "c1" });
+    sockets[0].open();
+    sockets[0].text({ type: "partial", text: "first" });
+    d.stop();
+    expect(d.active).toBeNull();
+    expect(await d.start({ kind: "conversation", id: "c2" })).toBe(true);
+    sockets[1].open();
+    sockets[1].text({ type: "partial", text: "second" });
+    d.stop();
+    expect(d.waiting("c1").map((w) => w.state.text)).toEqual(["first"]);
+    // The second is transcribed first, but waits, its words shown, for the first.
+    sockets[1].text({ type: "final", text: "Second." });
+    expect(delivered).toEqual([]);
+    expect(d.waiting("c2").map((w) => w.state.text)).toEqual(["Second."]);
+    sockets[0].text({ type: "final", text: "First." });
+    expect(delivered.map(([t, text]) => [targetKey(t), text])).toEqual([["c1", "First."], ["c2", "Second."]]);
+    expect(d.queue).toEqual([]);
+  });
+
+  it("starting while one listens stops and sends that one first", async () => {
+    const { d, delivered, sockets } = controller();
+    await d.start({ kind: "conversation", id: "c1" });
+    sockets[0].open();
+    sockets[0].text({ type: "partial", text: "one" });
+    await d.start({ kind: "conversation", id: "c2" });
+    expect(sockets[0].ends).toBe(1);
+    expect(d.of("c2")?.state.phase).toBe("listening");
+    expect(d.waiting("c1")).toHaveLength(1);
+    // Cancelled while the first is still transcribing: gone at once.
+    d.cancel();
+    expect(d.active).toBeNull();
+    expect(d.queue.map((q) => q.key)).toEqual(["c1"]);
+    sockets[0].text({ type: "final", text: "One." });
+    expect(delivered.map(([t, text]) => [targetKey(t), text])).toEqual([["c1", "One."]]);
+    expect(d.queue).toEqual([]);
+    expect(delivered).toHaveLength(1);
+  });
+
+  it("a message held for a dictation goes right after it, before the next", async () => {
+    const { d, delivered, sockets } = controller();
+    const sent: string[] = [];
+    await d.start({ kind: "conversation", id: "c1" });
+    sockets[0].open();
+    sockets[0].text({ type: "partial", text: "first" });
+    d.stop();
+    expect(d.after(["c9"], () => undefined)).toBeNull();
+    expect(d.after(["c1"], () => sent.push(`typed after ${delivered.length}`))).toBe(d.queue[0].id);
+    await d.start({ kind: "conversation", id: "c2" });
+    sockets[1].open();
+    sockets[1].text({ type: "partial", text: "second" });
+    d.stop();
+    sockets[1].text({ type: "final", text: "Second." });
+    expect(sent).toEqual([]);
+    sockets[0].text({ type: "final", text: "First." });
+    expect(sent).toEqual(["typed after 1"]);
+    expect(delivered).toHaveLength(2);
   });
 });
 

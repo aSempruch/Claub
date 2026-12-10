@@ -36,7 +36,7 @@ window.addEventListener("online", () => app.sync.reconnect());
 // A call ends with the page (closed, reloaded, navigated away); leaving asks first while one runs.
 window.addEventListener("pagehide", () => app.calls.pageHide());
 window.addEventListener("beforeunload", (e) => {
-  if (app.calls.session || app.dictations.active) e.preventDefault();
+  if (app.calls.session || app.dictations.queue.length) e.preventDefault();
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;

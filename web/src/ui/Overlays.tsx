@@ -149,7 +149,7 @@ function Prompt(props: { overlay: Extract<Overlay, { kind: "prompt" }> }) {
           <span class="meta">Enter: {o.action.toLowerCase()} · Esc cancels</span><span class="grow" />
           <button class="pill" onClick={() => app.closeOverlay()}>Cancel</button>
           {o.dictate && !text.trim() && app.can("dictate") && !dictating && (
-            <button class="pill" disabled={!!app.dictations.active} onClick={() => app.dictate(o.dictate!)}><Mic size={14} /> Dictate</button>
+            <button class="pill" disabled={app.dictations.starting} onClick={() => app.dictate(o.dictate!)}><Mic size={14} /> Dictate</button>
           )}
           {!dictating && <button class="pill primary" disabled={!text.trim()} onClick={submit}>{o.action}</button>}
         </div>

@@ -160,3 +160,26 @@ test("the d key starts a dictation and stops it (Stop and send), from the keyboa
   const messages = (await control.get(`/conversations/${s.plan.id}/messages`)).messages;
   expect(messages.filter((m: { role: string; text: string }) => m.role === "user" && m.text === TRANSCRIPT)).toHaveLength(1);
 });
+
+test("starting a dictation in another conversation while one listens sends that one and queues the next behind it", async ({ page }) => {
+  const s = await seedSmall();
+  await control.post("/_test/voice", { transcript: TRANSCRIPT });
+  await open(page, `/#/c/${s.plan.id}`);
+  await page.getByRole("button", { name: "Dictate" }).click();
+  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me/);
+
+  // Over to the other conversation: the first still listens there; the mic here starts the next.
+  await page.locator('[data-pane="home"] .row', { hasText: "Compare index funds" }).first().click();
+  await expect(page.locator('[data-pane="conv"] h2')).toHaveText("Compare index funds");
+  await expect(bar(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Dictate" }).click();
+  await expect(bar(page)).toBeVisible();
+  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me/);
+  await page.getByRole("button", { name: "Stop and send" }).click();
+  await expect(page.getByTestId("dictating")).toHaveCount(0);
+
+  for (const id of [s.plan.id, s.funds.id]) {
+    const messages = (await control.get(`/conversations/${id}/messages`)).messages;
+    expect(messages.filter((m: { role: string; text: string }) => m.role === "user" && m.text.startsWith("remind me"))).toHaveLength(1);
+  }
+});

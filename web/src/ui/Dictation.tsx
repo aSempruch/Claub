@@ -87,24 +87,28 @@ export function DictationBar(props: { app: App; box: string }) {
 export function MicButton(props: { app: App; box: string }) {
   const { app, box } = props;
   if (!app.can("dictate")) return null;
-  const busy = !!app.dictations.active;
+  // Another dictation listening is stopped and sent first; this one queues behind it.
+  const listening = !!app.dictations.active;
   const uploading = !app.attaching.settled(box);
   return (
-    <button class="sendbtn micbtn" aria-label="Dictate" disabled={busy || uploading}
-      title={busy ? "A dictation is running" : uploading ? "Files are still uploading" : app.attaching.of(box).length ? "Dictate a message to send with the files" : "Dictate a message"}
+    <button class="sendbtn micbtn" aria-label="Dictate" disabled={app.dictations.starting || uploading}
+      title={uploading ? "Files are still uploading" : listening ? "Send the dictation running and dictate here" : app.attaching.of(box).length ? "Dictate a message to send with the files" : "Dictate a message"}
       onClick={() => app.dictate(box)}>
       <Mic size={17} />
     </button>
   );
 }
 
-/** Dictated words after Stop and send, in the thread until Claub has all of them. */
-export function DictatingRow(props: { text: string }) {
+/**
+ * Dictated words after Stop and send, in the thread until Claub has all of them (and the dictations
+ * before them are sent); `typed`: a message typed meanwhile, which goes after them.
+ */
+export function DictatingRow(props: { text: string; typed?: boolean }) {
   return (
-    <div class="row msg user pending dictating" data-testid="dictating">
+    <div class="row msg user pending dictating" data-testid={props.typed ? "held" : "dictating"}>
       <div class="bubblewrap">
         {props.text.trim() && <div class="bubble">{props.text}</div>}
-        <div class="sendstate"><span class="spinner" aria-hidden="true" />Transcribing…</div>
+        <div class="sendstate"><span class="spinner" aria-hidden="true" />{props.typed ? "After the dictation…" : "Transcribing…"}</div>
       </div>
     </div>
   );

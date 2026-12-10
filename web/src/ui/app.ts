@@ -72,7 +72,8 @@ export type ConvRow =
       /** A divider goes above it: the agent's message after its own from another turn or over a minute earlier (`startsRun`). */ run?: boolean }
   | { key: string; kind: "outgoing"; out: Outgoing }
   /** Dictated words after Stop and send, waiting for the rest of Claub's transcript. */
-  | { key: string; kind: "dictating"; text: string };
+  /** Dictated words still being transcribed, or (`typed`) a message typed meanwhile, waiting to go after them. */
+  | { key: string; kind: "dictating"; text: string; typed?: boolean };
 
 export type Theme = "system" | "dark" | "light";
 
@@ -386,8 +387,7 @@ export class App {
     const id = this.convId;
     // Of the live turn only which it is and whether its reply has started count (`inlineSteers`), not the text as it grows.
     const live = id ? this.store.liveTurn(id) : undefined;
-    const dictating = id ? this.dictations.of(id) : null;
-    const deps = [id, live, live?.turn_id, !live?.text, dictating?.state.phase, dictating?.state.text];
+    const deps = [id, live, live?.turn_id, !live?.text, this.dictations.queue, this.held];
     return this.memo("conv", deps, () => {
       if (!id) return [];
       const rows: ConvRow[] = [];
@@ -407,7 +407,7 @@ export class App {
         }
       }
       for (const out of this.store.outgoingFor(id)) rows.push({ key: `o:${out.client_id}`, kind: "outgoing", out });
-      if (dictating?.state.phase === "finishing") rows.push({ key: "d:dictating", kind: "dictating", text: dictating.state.text });
+      rows.push(...this.waitingRows(id));
       return rows;
     });
   }
@@ -946,7 +946,6 @@ export class App {
         const box = this.convId && !this.convId.startsWith("new:") ? this.convId : topic ? `draft:${topic}` : null;
         if (!box) return this.say("Open a conversation or a topic to dictate into.");
         if (!this.can("dictate")) return this.say("This server cannot hear dictation.");
-        if (this.dictations.active) return this.say("A dictation is already running.");
         if (box.startsWith("draft:") && this.convId !== box) this.draftConversation(topic!);
         else { this.pane = "conv"; this.redraw(); }
         return this.dictate(box);
@@ -1685,7 +1684,7 @@ export class App {
   dictate(box: string): void {
     if (!this.can("dictate")) return this.say("This server cannot hear dictation.");
     if (this.calls.session || this.calls.dialing) return this.say("Not during a call.");
-    if (this.dictations.active) return this.say("A dictation is already running.");
+    if (this.dictations.starting) return;
     const target: DictationTarget = box === "ask" ? { kind: "ask" } : box.startsWith("draft:") ? { kind: "new", topicId: box.slice(6) } : { kind: "conversation", id: box };
     void this.dictations.start(target);
   }
@@ -1698,7 +1697,7 @@ export class App {
     if (d.key === "ask") {
       this.dictationFrom = this.convId;
       if (this.overlay?.kind === "prompt") this.overlay = null;
-      if (this.dictations.active) this.say("Transcribing… it is sent when Claub has all of it.");
+      if (this.dictations.queue.length) this.say("Transcribing… it is sent when Claub has all of it.");
     }
     this.redraw();
   }
@@ -1711,56 +1710,79 @@ export class App {
     const box = targetKey(target);
     const files = this.attaching.ready(box);
     this.attaching.clear(box);
-    if (target.kind === "conversation") {
-      this.sync.send(target.id, text, files);
-      if (this.convId === target.id) {
-        this.wantBottom = true;
-        this.scroll = { pane: "conv", block: "end" };
-      }
-    } else if (target.kind === "new") {
-      const clientId = this.sync.startConversation(target.topicId, text, this.takeDraftOwn(box), files);
-      this.dictatedStart = { box, clientId };
-      if (this.convId === box) this.showPending(clientId);
-    } else {
+    if (target.kind === "ask") {
       const clientId = this.sync.route(text);
       if (this.convId === this.dictationFrom && !this.overlay) this.showPending(clientId);
+      return;
+    }
+    this.sendInto(box, text, files);
+    if (target.kind === "conversation" && this.convId === target.id) {
+      this.wantBottom = true;
+      this.scroll = { pane: "conv", block: "end" };
     }
   }
 
   /**
-   * Messages typed in a box while its dictation was still being transcribed, by box. They go after the
-   * dictated words, and into the conversation those start (2026-12-09: a typed message went first and,
-   * on a new conversation, started one of its own beside the dictated one).
+   * Messages typed in a box while its dictations were still being transcribed, in order, each after
+   * the dictation it waits for (`after`). They go after those words, and into the conversation they
+   * start (2026-12-09: a typed message went first and, on a new conversation, started one of its own).
    */
-  private heldForDictation = new Map<string, { text: string; files: Attachment[] }[]>();
+  private held: { after: number; box: string; key: string; text: string }[] = [];
+  private nextHeld = 1;
   /** Held messages waiting for the conversation their first message is making, by its `client_id`. */
   private heldForStart = new Map<string, { text: string; files: Attachment[] }[]>();
-  /** The conversation the last dictation started: its box and first message's `client_id`. */
-  private dictatedStart: { box: string; clientId: string } | null = null;
+  /**
+   * The conversation a new conversation's box (`draft:<topic>`) is making, by box: the `client_id` of
+   * its first message. Its later dictations and messages typed meanwhile go into it, not a new one.
+   */
+  private startedFrom = new Map<string, string>();
 
-  /** A dictation is over: what was typed meanwhile follows its words. */
+  /** Sends `text` from the box: into its conversation, the one its first message is making, or as that first message. */
+  private sendInto(box: string, text: string, files: Attachment[]): void {
+    if (!box.startsWith("draft:")) {
+      this.sync.send(box, text, files);
+      return;
+    }
+    const started = this.startedFrom.get(box);
+    if (started) {
+      const list = this.heldForStart.get(started) ?? [];
+      list.push({ text, files });
+      this.heldForStart.set(started, list);
+      this.sendHeldForStart();
+      return;
+    }
+    const clientId = this.sync.startConversation(box.slice(6), text, this.takeDraftOwn(box), files);
+    this.startedFrom.set(box, clientId);
+    if (this.convId === box) this.showPending(clientId);
+  }
+
+  /** A dictation is over: once its box has none left, its next message makes a conversation of its own again. */
   private dictationEnded(target: DictationTarget): void {
     const box = targetKey(target);
-    const started = this.dictatedStart?.box === box ? this.dictatedStart.clientId : null;
-    this.dictatedStart = null;
-    const held = this.heldForDictation.get(box);
-    this.heldForDictation.delete(box);
-    if (!held?.length) return;
-    if (target.kind === "conversation") {
-      for (const m of held) this.sync.send(target.id, m.text, m.files);
-    } else if (target.kind === "new") {
-      if (started) {
-        this.heldForStart.set(started, held);
-      } else {
-        // Nothing dictated: the first typed message starts the conversation itself.
-        const [first, ...rest] = held;
-        const clientId = this.sync.startConversation(target.topicId, first.text, this.takeDraftOwn(box), first.files);
-        if (rest.length) this.heldForStart.set(clientId, rest);
-        if (this.convId === box) this.showPending(clientId);
-      }
-      this.sendHeldForStart();
-    }
+    if (!this.dictations.queue.some((d) => d.key === box)) this.startedFrom.delete(box);
     this.redraw();
+  }
+
+  /** The boxes whose dictations show in the pane `id`: its own, and a new conversation's box once it is being made. */
+  private boxesOf(id: string): string[] {
+    const boxes = [id];
+    for (const [box, clientId] of this.startedFrom) {
+      if (id === `new:${clientId}` || this.store.created.get(clientId) === id) boxes.push(box);
+    }
+    return boxes;
+  }
+
+  /** The pane's dictations still being transcribed, each followed by what was typed after it. */
+  private waitingRows(id: string): ConvRow[] {
+    const boxes = this.boxesOf(id);
+    const rows: ConvRow[] = [];
+    const held = this.held.filter((h) => boxes.includes(h.box));
+    for (const d of this.dictations.queue) {
+      if (!boxes.includes(d.key) || d === this.dictations.active) continue;
+      rows.push({ key: `d:${d.id}`, kind: "dictating", text: d.state.text });
+      for (const h of held) if (h.after === d.id) rows.push({ key: `h:${h.key}`, kind: "dictating", text: h.text, typed: true });
+    }
+    return rows;
   }
 
   /** Sends the held messages whose conversation now exists. */
@@ -1799,11 +1821,16 @@ export class App {
     const files = this.attaching.ready(id);
     this.attaching.clear(id);
     this.wantBottom = true;
-    if (this.dictations.of(id)) {
-      // Its dictation is still being transcribed: that was sent first, so this waits and goes after it.
-      const held = this.heldForDictation.get(id) ?? [];
-      held.push({ text: text.trim(), files });
-      this.heldForDictation.set(id, held);
+    const key = String(this.nextHeld++);
+    const box = this.boxesOf(id).at(-1)!;
+    const typed = text.trim();
+    const after = this.dictations.after(this.boxesOf(id), () => {
+      this.held = this.held.filter((h) => h.key !== key);
+      this.sendInto(box, typed, files);
+    });
+    if (after !== null) {
+      // Its dictations are still being transcribed: they were sent first, so this waits and goes after them.
+      this.held = [...this.held, { after, box, key, text: typed }];
       this.store.setDraft(id, "");
       this.say("Sent after the dictated words, once Claub has them.");
       this.redraw();
