@@ -713,9 +713,15 @@ button.seg:hover { text-decoration: underline; }
   .pane.home .panehead > .titlecol { flex-direction: column; align-items: flex-start; gap: 3px; }
   .pane.home .titlecol > h1 { max-width: 100%; font-size: 22px; line-height: 28px; text-align: left; }
   .pane.home .panehead h1.systemtitle .link { line-height: 28px; }
-  .pane.home .titlecol .usage { flex-direction: row; flex-wrap: wrap; gap: 10px; margin-left: 0; }
-  .pane.home .titlecol .usagewins { flex-direction: row; gap: 10px; }
-  .pane.home .titlecol .usagelabel { min-width: 0; }
+  /* A table (2026-12-10): one row per provider, its 5h and week side by side, each column aligned across rows. */
+  .pane.home .titlecol .usage { display: grid; grid-template-columns: repeat(7, auto); justify-content: start;
+    align-items: center; column-gap: 5px; row-gap: 4px; margin-left: 0; }
+  .pane.home .titlecol .usagegroup, .pane.home .titlecol .usagewins, .pane.home .titlecol .usagewin { display: contents; }
+  .pane.home .titlecol .usagebadge { grid-column: 1; margin-right: 0; }
+  .pane.home .titlecol .usage:not(.multi) { grid-template-columns: repeat(6, auto); }
+  .pane.home .titlecol .usagelabel { min-width: 0; text-align: right; }
+  .pane.home .titlecol .usagewin:nth-child(2) .usagelabel { margin-left: 8px; }
+  .pane.home .titlecol .usagepct { text-align: right; }
 }
 
 /* The subscription's usage beside the title (2.10; multi-provider in 2.20): windows stacked per provider. */
