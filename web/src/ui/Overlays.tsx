@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Device, Json, LogEntry, ModelOption } from "@protocol";
 import { ApiError, NetworkError } from "../data/api.ts";
 import { stamp } from "../model/fmt.ts";
-import { shortModelLabel } from "../model/modelinfo.ts";
+import { shortModelLabel, visibleModels } from "../model/modelinfo.ts";
 import { GROUPS, keyDef, showKey } from "../keys/keymap.ts";
 import type { App, Overlay } from "./app.ts";
 import { useApp } from "./hooks.ts";
@@ -60,7 +60,8 @@ export function EffortChoices(props: { current: string | null; onPick: (value: s
   );
 }
 
-/** Clickable model pills from `GET /models` (Claude, Gemini, `agy/…`), shared by conversation prompt, draft and topic settings. */
+/** Clickable model pills from `GET /models` (Claude, Gemini, `agy/…`), shared by conversation prompt, draft and topic settings.
+ *  The pinned ones (2.24) show; the rest wait behind a "More" pill. */
 export function ModelChoices(props: { current: string | null; onPick: (value: string) => void; clearLabel?: string; onClear?: () => void }) {
   const app = useApp();
   const [models, setModels] = useState<ModelOption[] | null>(app.models);
@@ -69,14 +70,17 @@ export function ModelChoices(props: { current: string | null; onPick: (value: st
     app.loadModels().then((list) => { if (alive) setModels(list); });
     return () => { alive = false; };
   }, []);
+  const [expanded, setExpanded] = useState(false);
   const list = models ?? [];
   if (!list.length && !props.clearLabel) return null;
+  const { shown, more } = visibleModels(list, props.current, expanded);
+  const pins = list.some((m) => m.pinned);
   return (
     <span class="choices model-choices">
       {props.clearLabel && props.onClear && (
         <button class="pill small" onClick={props.onClear}>{props.clearLabel}</button>
       )}
-      {list.map((m) => (
+      {shown.map((m) => (
         <button
           key={m.value}
           class={"pill small" + (props.current === m.value ? " primary" : "")}
@@ -87,6 +91,11 @@ export function ModelChoices(props: { current: string | null; onPick: (value: st
           {shortModelLabel(m)}
         </button>
       ))}
+      {pins && (more > 0 || expanded) && (
+        <button class="pill small model-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Fewer" : `More (${more})`}
+        </button>
+      )}
     </span>
   );
 }

@@ -3,17 +3,26 @@
     {
       "value": "opus",
       "label": "Opus 5.5 — For complex work and everyday tasks",
-      "backend": "claude"
+      "backend": "claude",
+      "pinned": true
     },
     {
       "value": "sonnet",
       "label": "Sonnet 5 — Efficient for routine tasks",
-      "backend": "claude"
+      "backend": "claude",
+      "pinned": true
     },
     {
       "value": "gemini-4-neon",
       "label": "Gemini 4 Neon",
-      "backend": "agy"
+      "backend": "agy",
+      "pinned": true
+    },
+    {
+      "value": "haiku",
+      "label": "Haiku 4.5 — Fastest for quick answers",
+      "backend": "claude",
+      "pinned": false
     }
   ]
 }

@@ -134,3 +134,24 @@ async def test_get_models_caches_and_invalidates_when_agy_auth_appears(monkeypat
     assert [m.value for m in third] == ["opus", "gemini-4-neon"]
     assert calls == 2
     catalog.clear_cache()
+
+
+async def test_list_models_puts_the_pinned_models_first(monkeypatch):
+    """Opus, Sonnet and Gemini 4 Neon come first, in that order, marked pinned; the rest keep their order."""
+    import claude_assistant.model_catalog as catalog
+    from claude_assistant.model_catalog import ModelOption
+
+    async def fake_claude(timeout):
+        return [ModelOption("claude-fable-5-1", "Fable 5.1"), ModelOption("haiku", "Haiku"),
+                ModelOption("sonnet", "Sonnet"), ModelOption("opus", "Opus")]
+
+    async def fake_agy(timeout):
+        return [ModelOption("gemini-4-carbon", "Gemini 4 Carbon"), ModelOption("gemini-4-neon", "Gemini 4 Neon")]
+
+    monkeypatch.setattr(catalog, "_claude_models", fake_claude)
+    monkeypatch.setattr(catalog, "_agy_models_safe", fake_agy)
+    models = await list_models()
+    assert [(o.value, o.pinned) for o in models] == [
+        ("opus", True), ("sonnet", True), ("gemini-4-neon", True),
+        ("claude-fable-5-1", False), ("haiku", False), ("gemini-4-carbon", False),
+    ]

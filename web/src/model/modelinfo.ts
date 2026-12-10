@@ -50,6 +50,19 @@ export function modelName(id: string): string {
   return id;
 }
 
+/**
+ * Which model pills a picker shows (2.24): the pinned ones, plus the current choice when it is not
+ * pinned; `more` counts the ones behind the "More" toggle. Expanded, or when the server pins none
+ * (older than 2.24), every model shows.
+ */
+export function visibleModels<M extends { value: string; pinned?: boolean }>(
+  list: M[], current: string | null, expanded: boolean,
+): { shown: M[]; more: number } {
+  if (expanded || !list.some((m) => m.pinned)) return { shown: list, more: 0 };
+  const shown = list.filter((m) => m.pinned || m.value === current);
+  return { shown, more: list.length - shown.length };
+}
+
 /** Short pill label for a `ModelOption` from `GET /models`. */
 export function shortModelLabel(option: { value: string; label: string }): string {
   const head = option.label.split(" — ")[0]?.trim();

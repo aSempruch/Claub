@@ -228,6 +228,6 @@ def test_the_server_and_the_fake_speak_the_schemas_version() -> None:
 
     from claude_assistant.app_wire import PROTOCOL as SERVER
     version = _schema()["x-protocol"]
-    assert SERVER == version == {"major": 2, "minor": 23}
+    assert SERVER == version == {"major": 2, "minor": 24}
     fake = (PROTOCOL / "fake" / "fake_claub.py").read_text()
     assert re.search(r'^PROTOCOL = \{"major": 2, "minor": (\d+)\}', fake, re.M).group(1) == str(version["minor"])

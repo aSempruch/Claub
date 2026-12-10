@@ -1,5 +1,6 @@
 {
   "value": "gemini-4-neon",
   "label": "Gemini 4 Neon",
-  "backend": "agy"
+  "backend": "agy",
+  "pinned": true
 }

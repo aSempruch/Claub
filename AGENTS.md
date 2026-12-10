@@ -362,7 +362,7 @@ Configured under `hooks.start` and `hooks.stop` in `claub.yaml`, for every proce
 
 **Stop** (`AgentRuntime.stop_conversation`) interrupts one conversation's running turn (`interrupt()`, keeping its process and session); if the turn has not ended 10 s later, that conversation's process alone is killed and the turn ends dropped. Its waiting turns are dropped too. Discord `/stop` in a thread stops that conversation, in the agent's channel every running conversation of the agent; the app's stop, its conversation. Nothing else is touched, the browser included.
 
-Channel commands (`/clear`, `/stop`, `/compact`, `/model`) are Discord slash commands, registered globally at startup by `_sync_slash_commands`; `/model` autocompletes from `model_catalog.py`. They are documented in [`README.md`](README.md#channel-commands).
+Channel commands (`/clear`, `/stop`, `/compact`, `/model`) are Discord slash commands, registered globally at startup by `_sync_slash_commands`; `/model` autocompletes from `model_catalog.py`, whose `PINNED_MODELS` (Opus, Sonnet, Gemini 4 Neon) come first everywhere models are listed; `GET /models` marks them `pinned` (2.24), and the web and Android pickers show only those plus the current choice until "More" is tapped. They are documented in [`README.md`](README.md#channel-commands).
 
 ## Storage
 

@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 23}
+PROTOCOL = {"major": 2, "minor": 24}
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
 FEATURES = [
@@ -2997,13 +2997,13 @@ async def on_cleanup(app: web.Application) -> None:
 
 async def list_models(req: web.Request) -> web.Response:
     return web.json_response({"models": [
-        {"value": "opus", "label": "Opus 5.5 — For complex work and everyday tasks", "backend": "claude"},
-        {"value": "sonnet", "label": "Sonnet 5 — Efficient for routine tasks", "backend": "claude"},
-        {"value": "haiku", "label": "Haiku 4.5 — Fastest for quick answers", "backend": "claude"},
-        {"value": "gemini-4-neon", "label": "Gemini 4 Neon", "backend": "agy"},
-        {"value": "gemini-4-carbon", "label": "Gemini 4 Carbon", "backend": "agy"},
-        {"value": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen", "backend": "agy"},
-        {"value": "agy/claude-opus-5-5", "label": "Claude Opus 5.5 (agy)", "backend": "agy"},
+        {"value": "opus", "label": "Opus 5.5 — For complex work and everyday tasks", "backend": "claude", "pinned": True},
+        {"value": "sonnet", "label": "Sonnet 5 — Efficient for routine tasks", "backend": "claude", "pinned": True},
+        {"value": "gemini-4-neon", "label": "Gemini 4 Neon", "backend": "agy", "pinned": True},
+        {"value": "haiku", "label": "Haiku 4.5 — Fastest for quick answers", "backend": "claude", "pinned": False},
+        {"value": "gemini-4-carbon", "label": "Gemini 4 Carbon", "backend": "agy", "pinned": False},
+        {"value": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen", "backend": "agy", "pinned": False},
+        {"value": "agy/claude-opus-5-5", "label": "Claude Opus 5.5 (agy)", "backend": "agy", "pinned": False},
     ]})
 
 

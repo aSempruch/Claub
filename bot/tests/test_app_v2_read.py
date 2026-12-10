@@ -112,7 +112,7 @@ def test_a_too_old_client_gets_426_with_the_minimum(h) -> None:
 
 def test_sync_names_the_protocol_and_the_capabilities(h) -> None:
     server = h.get("/sync").json()["server"]
-    assert server["protocol"] == {"major": 2, "minor": 23}
+    assert server["protocol"] == {"major": 2, "minor": 24}
     assert server["capabilities"] == ["instructions", "route", "top_level"]
     assert server["push"] == {"fcm": "ok", "webpush": "none"}
 
@@ -124,6 +124,7 @@ def test_models_returns_catalog(h, monkeypatch) -> None:
         return [
             model_catalog.ModelOption("opus", "Opus 5.5"),
             model_catalog.ModelOption("gemini-4-neon", "Gemini 4 Neon"),
+            model_catalog.ModelOption("haiku", "Haiku"),
         ]
 
     monkeypatch.setattr(model_catalog, "get_models", fake_get_models)
@@ -131,8 +132,9 @@ def test_models_returns_catalog(h, monkeypatch) -> None:
     v2_valid("ModelsResponse", body)
     assert body == {
         "models": [
-            {"value": "opus", "label": "Opus 5.5", "backend": "claude"},
-            {"value": "gemini-4-neon", "label": "Gemini 4 Neon", "backend": "agy"},
+            {"value": "opus", "label": "Opus 5.5", "backend": "claude", "pinned": True},
+            {"value": "gemini-4-neon", "label": "Gemini 4 Neon", "backend": "agy", "pinned": True},
+            {"value": "haiku", "label": "Haiku", "backend": "claude", "pinned": False},
         ],
     }
 

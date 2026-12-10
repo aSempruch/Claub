@@ -5,6 +5,9 @@ request without starting a turn). Antigravity CLI (``agy``) reports its catalog 
 ``agy models`` (collapsing effort-suffixed entries into base models so they pair with
 Claub's ``effort`` setting, and prefixing non-Gemini models with ``agy/`` so they do not
 collide with Claude Code's names).
+
+A few models are pinned (``PINNED_MODELS``): listed first, in that order, and marked so
+the apps show them and put the rest behind a "More" toggle.
 """
 from __future__ import annotations
 
@@ -33,6 +36,10 @@ _EFFORT_SLUG_SUFFIX = re.compile(r"-(?:low|medium|high|xhigh|max)$", re.IGNORECA
 _EFFORT_LABEL_SUFFIX = re.compile(r"\s*\((?:Low|Medium|High|XHigh|Max)\)\s*$", re.IGNORECASE)
 _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _COLUMN_SPLIT = re.compile(r"\t+|\s{2,}")
+
+# The models pickers show first; the rest go behind "More". The CLI aliases follow each
+# family's newest model.
+PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 
 # Cached catalog for HTTP /models callers (coalesced per refresh, invalidated on agy sign-in).
 _CACHE_TTL_S = 300.0
@@ -63,6 +70,10 @@ class ModelOption:
     @property
     def backend(self) -> str:
         return backend_of(self.value)
+
+    @property
+    def pinned(self) -> bool:
+        return self.value in PINNED_MODELS
 
 
 async def get_models(*, force: bool = False, timeout: float = 30, ttl: float = _CACHE_TTL_S) -> list[ModelOption]:
@@ -99,7 +110,13 @@ async def list_models(timeout: float = 30) -> list[ModelOption]:
         if option.value not in seen:
             seen.add(option.value)
             merged.append(option)
-    return merged
+    return pinned_first(merged)
+
+
+def pinned_first(options: list[ModelOption]) -> list[ModelOption]:
+    """*options* with the pinned ones first, in ``PINNED_MODELS`` order; the rest keep theirs."""
+    pinned = sorted((o for o in options if o.pinned), key=lambda o: PINNED_MODELS.index(o.value))
+    return pinned + [o for o in options if not o.pinned]
 
 
 def _option(value: str, name: str | None, description: str | None = None) -> ModelOption:

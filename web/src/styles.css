@@ -485,6 +485,7 @@ button.seg:hover { text-decoration: underline; }
 .prompt-dialog .model-choices, .prompt-dialog .effort-choices { padding: 8px 14px 2px; }
 .draft-models { margin: 2px 0 6px; }
 .draft-models:empty { display: none; }
+.model-more { border-style: dashed; color: var(--text-2); }
 .connections { display: flex; flex-direction: column; gap: 2px; }
 .connections > div { display: flex; flex-wrap: wrap; align-items: center; }
 .connections .tools { flex-basis: 100%; display: flex; flex-direction: column; gap: 2px; padding: 2px 0 4px 22px; }
