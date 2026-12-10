@@ -33,6 +33,7 @@ from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
 PROTOCOL = {"major": 2, "minor": 24}
+DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
 FEATURES = [
@@ -222,7 +223,8 @@ class State:
         self.reset_at = seq
         self.pins: dict[str, Any] = {"items": [], "seq": seq}
         self.settings: dict[str, Any] = {"quiet_hours": None, "escalation": dict(ESCALATION),
-                                         "default_ceiling": "nag", "seq": seq}
+                                         "default_ceiling": "nag", "pinned_models": list(DEFAULT_PINNED_MODELS),
+                                         "seq": seq}
         self.devices: dict[str, dict] = {}
         self.presence: dict[tuple, dict] = {}  # (socket, device id) -> its last presence frame
         # The newest message held in each conversation while Alan is active on it.
@@ -2079,6 +2081,12 @@ async def patch_settings(request: web.Request) -> web.Response:
         raise Refusal(400, "bad_request", "default_ceiling must be a step")
     if "quiet_hours" in body and body["quiet_hours"] is not None and not isinstance(body["quiet_hours"], dict):
         raise Refusal(400, "bad_request", "quiet_hours must be an object or null")
+    pins = body.get("pinned_models")
+    if pins is not None and (not isinstance(pins, list) or not all(isinstance(v, str) and v.strip() for v in pins)
+                             or len(set(pins)) > 20):
+        raise Refusal(400, "bad_request", "pinned_models must be a list of model names or null")
+    if "pinned_models" in body:
+        s.settings["pinned_models"] = list(DEFAULT_PINNED_MODELS) if pins is None else list(dict.fromkeys(v.strip() for v in pins))
     for k, v in (body.get("escalation") or {}).items():
         if k in ESCALATION:
             s.settings["escalation"][k] = ESCALATION[k] if v is None else int(v)
@@ -2995,16 +3003,24 @@ async def on_cleanup(app: web.Application) -> None:
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
+FAKE_MODELS = [
+    {"value": "opus", "label": "Opus 5.5 — For complex work and everyday tasks", "backend": "claude"},
+    {"value": "sonnet", "label": "Sonnet 5 — Efficient for routine tasks", "backend": "claude"},
+    {"value": "haiku", "label": "Haiku 4.5 — Fastest for quick answers", "backend": "claude"},
+    {"value": "gemini-4-neon", "label": "Gemini 4 Neon", "backend": "agy"},
+    {"value": "gemini-4-carbon", "label": "Gemini 4 Carbon", "backend": "agy"},
+    {"value": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen", "backend": "agy"},
+    {"value": "agy/claude-opus-5-5", "label": "Claude Opus 5.5 (agy)", "backend": "agy"},
+]
+
+
 async def list_models(req: web.Request) -> web.Response:
-    return web.json_response({"models": [
-        {"value": "opus", "label": "Opus 5.5 — For complex work and everyday tasks", "backend": "claude", "pinned": True},
-        {"value": "sonnet", "label": "Sonnet 5 — Efficient for routine tasks", "backend": "claude", "pinned": True},
-        {"value": "gemini-4-neon", "label": "Gemini 4 Neon", "backend": "agy", "pinned": True},
-        {"value": "haiku", "label": "Haiku 4.5 — Fastest for quick answers", "backend": "claude", "pinned": False},
-        {"value": "gemini-4-carbon", "label": "Gemini 4 Carbon", "backend": "agy", "pinned": False},
-        {"value": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen", "backend": "agy", "pinned": False},
-        {"value": "agy/claude-opus-5-5", "label": "Claude Opus 5.5 (agy)", "backend": "agy", "pinned": False},
-    ]})
+    """The fake catalog, the settings' ``pinned_models`` first and marked (2.24)."""
+    pins = S(req).settings["pinned_models"]
+    rank = {v: i for i, v in enumerate(pins)}
+    first = sorted((m for m in FAKE_MODELS if m["value"] in rank), key=lambda m: rank[m["value"]])
+    rest = [m for m in FAKE_MODELS if m["value"] not in rank]
+    return web.json_response({"models": [{**m, "pinned": True} for m in first] + [{**m, "pinned": False} for m in rest]})
 
 
 def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Application:

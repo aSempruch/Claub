@@ -1459,6 +1459,13 @@
         "default_ceiling": {
           "$ref": "#/$defs/Step"
         },
+        "pinned_models": {
+          "description": "Model ids (`ModelOption.value`) every model picker shows first, in this order; the rest go behind \"More\". `GET /models` marks them `pinned`. Added in 2.24 (an older server leaves it out).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "seq": {
           "type": "integer"
         }
@@ -3717,6 +3724,16 @@
         },
         "default_ceiling": {
           "$ref": "#/$defs/Step"
+        },
+        "pinned_models": {
+          "description": "Replaces the pinned models (at most 20, duplicates dropped); null restores the default (Opus, Sonnet, Gemini 4 Neon). Added in 2.24.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [],
@@ -3822,7 +3839,7 @@
           "type": "string"
         },
         "pinned": {
-          "description": "One of the few models a picker shows first; the rest go behind a \"More\" toggle. Pinned models come first in `ModelsResponse.models`. Added in 2.24 (an older server leaves it out: show every model).",
+          "description": "One of `Settings.pinned_models`, which a picker shows first; the rest go behind a \"More\" toggle. Pinned models come first in `ModelsResponse.models`, in that setting's order. Added in 2.24 (an older server leaves it out: show every model).",
           "type": "boolean"
         }
       },

@@ -19,6 +19,7 @@ from typing import Any
 
 from starlette.responses import JSONResponse
 
+from claude_assistant.model_catalog import DEFAULT_PINNED_MODELS
 from claude_assistant.schedule_words import summary as schedule_summary
 from claude_assistant.store import Store
 from claude_assistant.store.conversations import Conversation, pinned_ids
@@ -310,6 +311,7 @@ class Wire:
             "bubble_to_nag_s": 3600, "nag_to_call_s": 3600, "nag_repeat_s": 1800, "snooze_s": 1800, "ring_s": 45}
         return {"quiet_hours": quiet, "escalation": {k: int(v) for k, v in escalation.items()},
                 "default_ceiling": settings.default_ceiling.label if settings is not None else DEFAULT_CEILING,
+                "pinned_models": list(settings.pinned_models if settings is not None else DEFAULT_PINNED_MODELS),
                 "seq": row[1] if row else 0}
 
     def push_json(self) -> dict:

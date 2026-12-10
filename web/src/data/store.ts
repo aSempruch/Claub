@@ -242,12 +242,7 @@ export class Store {
           this.persistence.setMeta("pins", item.pins);
         }
         break;
-      case "settings":
-        if (!this.settings || item.settings.seq >= this.settings.seq) {
-          this.settings = item.settings;
-          this.persistence.setMeta("settings", item.settings);
-        }
-        break;
+      case "settings": this.applySettings(item.settings); break;
       case "deleted": this.applyDeleted(item.kind, item.id); break;
       case "_unknown":
         // A newer server's item type: ignored, but the cursor moves past it.
@@ -262,6 +257,13 @@ export class Store {
     this.applyFeed({ type: "pins", seq: change.pins.seq, pins: change.pins });
     for (const t of change.topics) this.applyTopic(t);
     for (const c of change.conversations) this.applyConversation(c);
+  }
+
+  /** Instance settings from the feed or a `PATCH /settings` answer, unless older than what is here. */
+  applySettings(settings: Settings): void {
+    if (this.settings && settings.seq < this.settings.seq) return;
+    this.settings = settings;
+    this.persistence.setMeta("settings", settings);
   }
 
   applyTopic(t: Topic): void {

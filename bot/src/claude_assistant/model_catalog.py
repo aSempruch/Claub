@@ -6,8 +6,9 @@ request without starting a turn). Antigravity CLI (``agy``) reports its catalog 
 Claub's ``effort`` setting, and prefixing non-Gemini models with ``agy/`` so they do not
 collide with Claude Code's names).
 
-A few models are pinned (``PINNED_MODELS``): listed first, in that order, and marked so
-the apps show them and put the rest behind a "More" toggle.
+A few models are pinned (the instance setting ``pinned_models``, ``DEFAULT_PINNED_MODELS`` until
+changed): ``with_pins`` lists them first, in that order, and marks them, so the apps show them and
+put the rest behind a "More" toggle.
 """
 from __future__ import annotations
 
@@ -20,8 +21,8 @@ import shutil
 import signal
 import tempfile
 import time
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -37,9 +38,9 @@ _EFFORT_LABEL_SUFFIX = re.compile(r"\s*\((?:Low|Medium|High|XHigh|Max)\)\s*$", r
 _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _COLUMN_SPLIT = re.compile(r"\t+|\s{2,}")
 
-# The models pickers show first; the rest go behind "More". The CLI aliases follow each
-# family's newest model.
-PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
+# The models pickers show first until the ``pinned_models`` setting says otherwise. The CLI
+# aliases follow each family's newest model.
+DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 
 # Cached catalog for HTTP /models callers (coalesced per refresh, invalidated on agy sign-in).
 _CACHE_TTL_S = 300.0
@@ -66,14 +67,11 @@ def clear_cache() -> None:
 class ModelOption:
     value: str  # what /model receives and Claub's backend router accepts
     label: str  # what the autocomplete menu shows
+    pinned: bool = False  # set by ``with_pins``
 
     @property
     def backend(self) -> str:
         return backend_of(self.value)
-
-    @property
-    def pinned(self) -> bool:
-        return self.value in PINNED_MODELS
 
 
 async def get_models(*, force: bool = False, timeout: float = 30, ttl: float = _CACHE_TTL_S) -> list[ModelOption]:
@@ -110,13 +108,14 @@ async def list_models(timeout: float = 30) -> list[ModelOption]:
         if option.value not in seen:
             seen.add(option.value)
             merged.append(option)
-    return pinned_first(merged)
+    return merged
 
 
-def pinned_first(options: list[ModelOption]) -> list[ModelOption]:
-    """*options* with the pinned ones first, in ``PINNED_MODELS`` order; the rest keep theirs."""
-    pinned = sorted((o for o in options if o.pinned), key=lambda o: PINNED_MODELS.index(o.value))
-    return pinned + [o for o in options if not o.pinned]
+def with_pins(options: list[ModelOption], pinned: Sequence[str]) -> list[ModelOption]:
+    """*options* with those named in *pinned* marked and first, in *pinned*'s order; the rest keep theirs."""
+    rank = {value: i for i, value in enumerate(pinned)}
+    first = sorted((o for o in options if o.value in rank), key=lambda o: rank[o.value])
+    return [replace(o, pinned=True) for o in first] + [replace(o, pinned=False) for o in options if o.value not in rank]
 
 
 def _option(value: str, name: str | None, description: str | None = None) -> ModelOption:

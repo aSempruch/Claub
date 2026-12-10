@@ -13,5 +13,10 @@
     "ring_s": 45
   },
   "default_ceiling": "nag",
+  "pinned_models": [
+    "opus",
+    "sonnet",
+    "gemini-4-neon"
+  ],
   "seq": 4001
 }

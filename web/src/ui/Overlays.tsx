@@ -521,6 +521,50 @@ const CONNECTION: Record<string, string> = {
   signed_out: "Signed out", too_old: "This build is too old for the server",
 };
 
+/**
+ * Settings' pinned models (2.24): every model, the pinned first; a tap pins one (last) or unpins it.
+ * Every picker shows the pinned ones and puts the rest behind "More".
+ */
+function PinnedModels() {
+  const app = useApp();
+  const [models, setModels] = useState<ModelOption[] | null>(app.models);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    app.loadModels().then((list) => { if (alive) setModels(list); });
+    return () => { alive = false; };
+  }, []);
+  const pins = app.store.settings?.pinned_models;
+  if (!pins) return <div class="kv"><span class="meta">This server does not pin models.</span></div>;
+  const list = models ?? [];
+  const byValue = new Map(list.map((m) => [m.value, m]));
+  const ordered = [...pins.map((v) => byValue.get(v) ?? { value: v, label: v, backend: "" }), ...list.filter((m) => !pins.includes(m.value))];
+  const save = (next: string[] | null) => {
+    setError("");
+    app.sync.patchSettings({ pinned_models: next })
+      .then(() => { app.models = null; return app.loadModels(); })
+      .then((list) => setModels(list))
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  };
+  return (
+    <>
+      <div class="kv pinned-models"><span>Pinned</span><span class="choices">
+        {ordered.map((m) => {
+          const on = pins.includes(m.value);
+          return (
+            <button key={m.value} class={"pill small" + (on ? " primary" : "")} aria-pressed={on} title={`${m.label} (${m.value})`}
+              onClick={() => save(on ? pins.filter((v) => v !== m.value) : [...pins, m.value])}>
+              {shortModelLabel(m)}
+            </button>
+          );
+        })}
+        <button class="pill small model-more" onClick={() => save(null)}>Default</button>
+      </span></div>
+      {error && <div class="kv"><span class="meta">{error}</span></div>}
+    </>
+  );
+}
+
 function Settings() {
   const app = useApp();
   const [devices, setDevices] = useState<Device[] | null>(null);
@@ -562,6 +606,8 @@ function Settings() {
           <div class="kv"><span>Quiet hours</span><span>{s?.quiet_hours ? `${s.quiet_hours.start} to ${s.quiet_hours.end}, at most ${s.quiet_hours.ceiling}` : "none"}</span></div>
           <div class="kv"><span>Escalation</span><span>{s ? `bubble to nag ${Math.round(s.escalation.bubble_to_nag_s / 60)} min · nag to call ${Math.round(s.escalation.nag_to_call_s / 60)} min · snooze ${Math.round(s.escalation.snooze_s / 60)} min` : ""}</span></div>
           <div class="kv"><span>Loudest step</span><span>{s?.default_ceiling ?? ""}</span></div>
+          <div class="section">Models</div>
+          <PinnedModels />
           <div class="section">Devices</div>
           {devices === null ? <div class="kv"><span class="meta">Loading…</span></div>
             : devices.length === 0 ? <div class="kv"><span class="meta">No device is registered for notifications.</span></div>

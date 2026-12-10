@@ -22,7 +22,7 @@ from claude_assistant.config import validate_model
 from claude_assistant.connector import Notice, Request, VoiceCall
 from claude_assistant.discord_voice import DiscordVoiceEndpoint
 from claude_assistant.file_sender import extract_files
-from claude_assistant.model_catalog import ModelOption, list_models
+from claude_assistant.model_catalog import ModelOption, list_models, with_pins
 from claude_assistant.reach import Reminder
 from claude_assistant.reply_summary import flatten
 from claude_assistant.router import Router
@@ -674,7 +674,8 @@ class DiscordConnector:
 
     def _model_choices(self, current: str) -> list[ModelOption]:
         """/model autocomplete entries matching what the user has typed so far."""
-        options = [*self._model_options, ModelOption("reset", "reset — back to the claub.yaml model")]
+        options = [*with_pins(self._model_options, self.core.pinned_models()),
+                   ModelOption("reset", "reset — back to the claub.yaml model")]
         needle = current.strip().lower()
         # Discord shows at most 25 choices.
         return [o for o in options if needle in o.value.lower() or needle in o.label.lower()][:25]

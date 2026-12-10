@@ -2,7 +2,7 @@
 // (`/changes`), then the events socket. Also the outbox (sends with client ids, repeated until the
 // server answers, never duplicated), the read marks, and the requests the screens make.
 import {
-  decode, type Attachment, type Call, type Conversation, type LogEntry, type Message, type ModelOption, type PatchConversationRequest, type Pin, type PinKind, type ReminderAction,
+  decode, type Attachment, type Call, type Conversation, type LogEntry, type Message, type ModelOption, type PatchConversationRequest, type PatchSettingsRequest, type Pin, type PinKind, type ReminderAction,
   type SecretRequest, type Topic, type TopicSettings,
 } from "@protocol";
 import { Api, ApiError, NetworkError, uuid, type TextAnswer } from "./api.ts";
@@ -607,6 +607,11 @@ export class Sync {
   /** Replaces it if it is still the version read (`If-Match`): `412` when it changed underneath, `413` when too large. */
   putInstructions(id: string, text: string, etag: string | null): Promise<TextAnswer> {
     return this.api.text("PUT", `/topics/${id}/instructions`, { body: text, ifMatch: etag ?? '""' });
+  }
+
+  /** `PATCH /settings`; its answer is applied at once (the feed brings the same). */
+  async patchSettings(patch: PatchSettingsRequest): Promise<void> {
+    this.store.applySettings((await this.api.request("PATCH", "/settings", "Settings", { body: patch })).body);
   }
 
   async patchTopic(id: string, patch: { title?: string; locked?: boolean; settings?: TopicSettings }): Promise<void> {

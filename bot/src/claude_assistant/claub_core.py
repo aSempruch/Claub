@@ -1689,6 +1689,13 @@ class ClaubCore:
         await self._withdraw(r)
         log.info("One-off message %s for %s closed after a day", r.id, r.agent)
 
+    def pinned_models(self) -> tuple[str, ...]:
+        """The models pickers show first (``Settings.pinned_models``; the default without a reach engine)."""
+        if self.reach is None:
+            from claude_assistant.model_catalog import DEFAULT_PINNED_MODELS
+            return DEFAULT_PINNED_MODELS
+        return self.reach.settings().pinned_models
+
     async def update_settings(self, patch: dict) -> Settings:
         """Apply a ``PATCH /settings`` body and save it; ``ValueError`` for a bad value, saving nothing.
 

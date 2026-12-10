@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from enum import IntEnum
 from zoneinfo import ZoneInfo
 
+from claude_assistant.model_catalog import DEFAULT_PINNED_MODELS
 from claude_assistant.store import Store
 
 log = logging.getLogger(__name__)
@@ -196,6 +197,8 @@ class Settings:
     escalation: Escalation = field(default_factory=Escalation)
     # The ceiling a topic has when nothing up its chain sets one (protocol v2's ``Settings.default_ceiling``).
     default_ceiling: Step = Step.NAG
+    # The models every picker shows first, the rest behind "More" (protocol 2.24's ``Settings.pinned_models``).
+    pinned_models: tuple[str, ...] = DEFAULT_PINNED_MODELS
 
     def to_json(self) -> dict:
         """As the settings row keeps them."""
@@ -203,6 +206,7 @@ class Settings:
             "quiet_hours": self.quiet_hours.to_json() if self.quiet_hours else None,
             "escalation": self.escalation.to_json(),
             "default_ceiling": self.default_ceiling.label,
+            "pinned_models": list(self.pinned_models),
         }
 
     @classmethod
@@ -227,7 +231,24 @@ class Settings:
             out.escalation = self.escalation.merged(patch["escalation"])
         if "default_ceiling" in patch:
             out.default_ceiling = Step.parse(patch["default_ceiling"])
+        if "pinned_models" in patch:
+            out.pinned_models = _pinned_models(patch["pinned_models"])
         return out
+
+
+MAX_PINNED_MODELS = 20
+
+
+def _pinned_models(value: object) -> tuple[str, ...]:
+    """``pinned_models`` from a patch: model ids in order, duplicates dropped; null restores the default."""
+    if value is None:
+        return DEFAULT_PINNED_MODELS
+    if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() and len(v) <= 200 for v in value):
+        raise ValueError(f"pinned_models must be a list of model names or null, got {value!r}")
+    out = tuple(dict.fromkeys(v.strip() for v in value))
+    if len(out) > MAX_PINNED_MODELS:
+        raise ValueError(f"pinned_models takes at most {MAX_PINNED_MODELS} models")
+    return out
 
 
 # --- The rules ---

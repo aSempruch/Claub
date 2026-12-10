@@ -582,6 +582,8 @@ data class Settings(
     @SerialName("quiet_hours") val quietHours: QuietHours?,
     val escalation: Escalation,
     @SerialName("default_ceiling") val defaultCeiling: Step,
+    /** Model ids (`ModelOption.value`) every model picker shows first, in this order; the rest go behind "More". `GET /models` marks them `pinned`. Added in 2.24 (an older server leaves it out). */
+    @SerialName("pinned_models") val pinnedModels: List<String>? = null,
     val seq: Long,
 )
 
@@ -1405,6 +1407,8 @@ data class PatchSettingsRequest(
     /** Merged per key; a null key restores its default. */
     val escalation: Map<String, Long?>? = null,
     @SerialName("default_ceiling") val defaultCeiling: Step? = null,
+    /** A List<String> or JSON null; absent when null. Replaces the pinned models (at most 20, duplicates dropped); null restores the default (Opus, Sonnet, Gemini 4 Neon). Added in 2.24. */
+    @SerialName("pinned_models") val pinnedModels: JsonElement? = null,
 )
 
 /** `GET /status`: Claub's status JSON, as v1. */
@@ -1447,7 +1451,7 @@ data class ModelOption(
     val label: String,
     /** Which CLI backend runs this model (`claude` or `agy`). */
     val backend: String,
-    /** One of the few models a picker shows first; the rest go behind a "More" toggle. Pinned models come first in `ModelsResponse.models`. Added in 2.24 (an older server leaves it out: show every model). */
+    /** One of `Settings.pinned_models`, which a picker shows first; the rest go behind a "More" toggle. Pinned models come first in `ModelsResponse.models`, in that setting's order. Added in 2.24 (an older server leaves it out: show every model). */
     val pinned: Boolean? = null,
 )
 

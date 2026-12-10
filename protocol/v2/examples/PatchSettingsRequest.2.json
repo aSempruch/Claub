@@ -1,3 +1,7 @@
 {
-  "default_ceiling": "bubble"
+  "default_ceiling": "bubble",
+  "pinned_models": [
+    "opus",
+    "gemini-4-neon"
+  ]
 }

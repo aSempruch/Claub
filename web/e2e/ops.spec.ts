@@ -446,3 +446,28 @@ test("a busy topic lists only its last four hours in the tree; Show older adds f
   await expect(page.locator(".convhead h2")).not.toHaveText("New conversation");
   await expect(home.locator(".row.tree.conv", { hasText: "Fresh one" })).toBeVisible();
 });
+
+test("model pickers show the pinned models, the rest behind More, and Settings chooses which are pinned (2.24)", async ({ page }) => {
+  await seedSmall();
+  await open(page);
+  await row(page, "home", "Research").getByRole("button", { name: "New conversation in Research" }).click();
+  const choices = page.locator(".draft-models .model-choices");
+  await expect(choices.getByRole("button")).toHaveText(["Opus 5.5", "Sonnet 5", "Gemini 4 Neon", "More (4)"]);
+  await choices.getByRole("button", { name: "More (4)" }).click();
+  await expect(choices.getByRole("button", { name: "Haiku 4.5" })).toBeVisible();
+  await choices.getByRole("button", { name: "Haiku 4.5" }).click();
+  await choices.getByRole("button", { name: "Fewer" }).click();
+  // the current choice stays in view though not pinned
+  await expect(choices.getByRole("button")).toHaveText(["Opus 5.5", "Sonnet 5", "Gemini 4 Neon", "Haiku 4.5", "More (3)"]);
+
+  await page.locator("#message-box").press("Escape");
+  await keys(page, "Space", "u", "s");
+  const pinned = page.getByRole("dialog", { name: "Settings" }).locator(".pinned-models");
+  await pinned.getByRole("button", { name: "Sonnet 5" }).click();
+  await expect.poll(async () => (await control.get("/settings")).pinned_models).toEqual(["opus", "gemini-4-neon"]);
+  await pinned.getByRole("button", { name: "Gemini 4 Carbon" }).click();
+  await expect.poll(async () => (await control.get("/settings")).pinned_models).toEqual(["opus", "gemini-4-neon", "gemini-4-carbon"]);
+  await expect(pinned.getByRole("button", { pressed: true })).toHaveText(["Opus 5.5", "Gemini 4 Neon", "Gemini 4 Carbon"]);
+  await pinned.getByRole("button", { name: "Default" }).click();
+  await expect.poll(async () => (await control.get("/settings")).pinned_models).toEqual(["opus", "sonnet", "gemini-4-neon"]);
+});

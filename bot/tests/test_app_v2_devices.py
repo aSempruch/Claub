@@ -149,6 +149,30 @@ def test_patch_settings_sets_quiet_hours_and_escalation_and_announces_it(h) -> N
     off = h.client.patch("/app/v2/settings", json={"quiet_hours": None, "escalation": {"snooze_s": None}}, headers=h.headers)
     assert off.json()["quiet_hours"] is None and off.json()["escalation"]["snooze_s"] == 1800
     for bad in ({"quiet_hours": {"start": "25:00", "end": "07:00", "ceiling": "bubble"}}, {"escalation": {"snooze_s": -1}},
-                {"default_ceiling": "loud"}):
+                {"default_ceiling": "loud"}, {"pinned_models": "opus"}, {"pinned_models": ["opus", ""]},
+                {"pinned_models": [f"m{i}" for i in range(21)]}):
         r = h.client.patch("/app/v2/settings", json=bad, headers=h.headers)
         assert r.status_code == 400 and r.json()["error"] == "bad_request", r.text
+
+
+def test_patch_settings_chooses_the_pinned_models_which_models_lists_first(h, monkeypatch) -> None:
+    """``pinned_models`` (2.24): Opus, Sonnet and Gemini 4 Neon until changed; ``GET /models`` follows it."""
+    from claude_assistant import model_catalog
+
+    async def fake_get_models(*, force: bool = False):
+        return [model_catalog.ModelOption(v, v) for v in ("opus", "claude-fable-5-1", "haiku", "sonnet", "gemini-4-neon")]
+
+    monkeypatch.setattr(model_catalog, "get_models", fake_get_models)
+    assert h.get("/settings").json()["pinned_models"] == ["opus", "sonnet", "gemini-4-neon"]
+    pinned = lambda: [(m["value"], m["pinned"]) for m in h.get("/models").json()["models"]]  # noqa: E731
+    assert pinned()[:3] == [("opus", True), ("sonnet", True), ("gemini-4-neon", True)]
+
+    r = h.client.patch("/app/v2/settings", json={"pinned_models": ["haiku", " opus", "haiku"]}, headers=h.headers)
+    assert r.status_code == 200, r.text
+    v2_valid("Settings", r.json())
+    assert r.json()["pinned_models"] == ["haiku", "opus"]
+    assert pinned() == [("haiku", True), ("opus", True), ("claude-fable-5-1", False), ("sonnet", False),
+                        ("gemini-4-neon", False)]
+
+    back = h.client.patch("/app/v2/settings", json={"pinned_models": None}, headers=h.headers)
+    assert back.json()["pinned_models"] == ["opus", "sonnet", "gemini-4-neon"]
