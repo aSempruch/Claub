@@ -58,10 +58,10 @@ export function shortModelLabel(option: { value: string; label: string }): strin
 
 /**
  * What the conversation's top bar says about its last turn (2.17): the model and how full the context is.
- * Before the first turn reports its model, the model chosen for the conversation stands in.
+ * Before the first turn reports its model, the model chosen for the conversation (or its topic's default) stands in.
  */
-export function modelInfo(c: Conversation): { model: string | null; pct: number | null; level: "" | "warn" | "high" } {
-  const raw = c.model || c.model_override;
+export function modelInfo(c: Conversation, topicModel?: string | null): { model: string | null; pct: number | null; level: "" | "warn" | "high" } {
+  const raw = c.model || c.model_override || topicModel;
   const model = raw ? modelName(raw) : null;
   const pct = typeof c.context_pct === "number" ? Math.round(c.context_pct) : null;
   const level = pct === null ? "" : pct >= 90 ? "high" : pct >= 75 ? "warn" : "";
