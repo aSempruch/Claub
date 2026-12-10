@@ -405,23 +405,23 @@ button.seg:hover { text-decoration: underline; }
 .composer.beam-working {
   background-image:
     linear-gradient(var(--surface), var(--surface)),
-    linear-gradient(90deg, rgba(124, 131, 255, 0.24) 0%, rgba(124, 131, 255, 0.82) 26%, rgba(181, 124, 255, 0.88) 44%, rgba(255, 124, 200, 0.78) 60%, rgba(124, 131, 255, 0.24) 82%, rgba(124, 131, 255, 0.24) 100%),
+    linear-gradient(90deg, rgba(124, 131, 255, 0.16) 0%, rgba(124, 131, 255, 0.16) 14%, rgba(124, 131, 255, 0.92) 30%, rgba(181, 124, 255, 1) 42%, rgba(255, 124, 200, 0.92) 54%, rgba(124, 131, 255, 0.16) 72%, rgba(124, 131, 255, 0.16) 100%),
     linear-gradient(var(--hairline-2), var(--hairline-2));
-  animation: beam-drift 6.5s linear infinite;
+  animation: beam-drift 3.2s linear infinite;
 }
 .composer.beam-writing {
   background-image:
     linear-gradient(var(--surface), var(--surface)),
-    linear-gradient(90deg, rgba(124, 131, 255, 0.14) 0%, rgba(124, 131, 255, 0.48) 26%, rgba(181, 124, 255, 0.52) 44%, rgba(255, 124, 200, 0.44) 60%, rgba(124, 131, 255, 0.14) 82%, rgba(124, 131, 255, 0.14) 100%),
+    linear-gradient(90deg, rgba(124, 131, 255, 0.1) 0%, rgba(124, 131, 255, 0.1) 14%, rgba(124, 131, 255, 0.56) 30%, rgba(181, 124, 255, 0.62) 42%, rgba(255, 124, 200, 0.52) 54%, rgba(124, 131, 255, 0.1) 72%, rgba(124, 131, 255, 0.1) 100%),
     linear-gradient(var(--hairline-2), var(--hairline-2));
-  animation: beam-drift 8.5s linear infinite;
+  animation: beam-drift 4.6s linear infinite;
 }
 .composer.beam-queued {
   background-image:
     linear-gradient(var(--surface), var(--surface)),
-    linear-gradient(90deg, transparent 0%, rgba(161, 161, 170, 0.48) 40%, rgba(161, 161, 170, 0.48) 55%, transparent 85%, transparent 100%),
+    linear-gradient(90deg, transparent 0%, transparent 18%, rgba(161, 161, 170, 0.58) 42%, rgba(161, 161, 170, 0.58) 54%, transparent 76%, transparent 100%),
     linear-gradient(var(--hairline-2), var(--hairline-2));
-  animation: beam-drift 9.5s linear infinite;
+  animation: beam-drift 5.6s linear infinite;
 }
 .composer textarea { flex: 1; resize: none; background: none; border: 0; outline: none; padding: 6px 0; font-size: 14.5px; line-height: 20px; max-height: 220px; }
 .composer textarea::placeholder { color: var(--text-3); }
