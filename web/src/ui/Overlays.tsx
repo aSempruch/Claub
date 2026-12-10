@@ -12,6 +12,7 @@ import { deviceId, disablePush, enablePush, pushState } from "../push.ts";
 import { NOTIFY_WORDS, PALETTE, PathText, tint } from "./parts.tsx";
 import { Chevron, Mic } from "./icons.tsx";
 import { DictationBar } from "./Dictation.tsx";
+import { typedBack } from "../dictate/dictations.ts";
 
 /** What can follow the keys typed so far; appears after a short pause, as which-key does. */
 export function WhichKey() {
@@ -110,6 +111,13 @@ function Prompt(props: { overlay: Extract<Overlay, { kind: "prompt" }> }) {
     input.current?.select();
   }, []);
   const dictating = !!o.dictate && app.dictations.of(o.dictate)?.state.phase === "listening";
+  // Text typed before a dictation that sent nothing comes back here, before what was typed since.
+  useEffect(() => {
+    if (o.dictate !== "ask" || app.askTyped === null) return;
+    const back = app.askTyped;
+    app.askTyped = null;
+    setText((t) => typedBack(back, t));
+  }, [app.draftsChanged]);
   const submitValue = (val: string) => {
     if (!val.trim()) return;
     app.overlay = null;
@@ -148,8 +156,10 @@ function Prompt(props: { overlay: Extract<Overlay, { kind: "prompt" }> }) {
         <div class="dialogfoot">
           <span class="meta">Enter: {o.action.toLowerCase()} · Esc cancels</span><span class="grow" />
           <button class="pill" onClick={() => app.closeOverlay()}>Cancel</button>
-          {o.dictate && !text.trim() && app.can("dictate") && !dictating && (
-            <button class="pill" disabled={app.dictations.starting} onClick={() => app.dictate(o.dictate!)}><Mic size={14} /> Dictate</button>
+          {o.dictate && app.can("dictate") && !dictating && (
+            <button class="pill" disabled={app.dictations.starting} onClick={() => {
+              if (app.dictate(o.dictate!, text)) setText(""); // what was typed is the start of the message
+            }}><Mic size={14} /> Dictate</button>
           )}
           {!dictating && <button class="pill primary" disabled={!text.trim()} onClick={submit}>{o.action}</button>}
         </div>

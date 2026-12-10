@@ -37,12 +37,12 @@ test("dictating in a conversation: the words as Claub hears them, then Stop and 
   await open(page, `/#/c/${s.plan.id}`);
   await expect(page.locator('[data-pane="conv"] h2')).toHaveText("Plan the week");
 
-  // the mic stands in send's place while the box is empty
+  // the mic stands in send's place while the box is empty, and beside send once it has text
   const mic = page.getByRole("button", { name: "Dictate" });
   await expect(mic).toBeVisible();
   await expect(page.getByRole("button", { name: "Send" })).toHaveCount(0);
   await page.locator("#message-box").fill("typed");
-  await expect(mic).toHaveCount(0);
+  await expect(mic).toBeVisible();
   await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
   await page.locator("#message-box").fill("");
 
@@ -78,9 +78,6 @@ test("files picked with an empty box: the mic stands beside send and the dictate
   await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
   const mic = page.getByRole("button", { name: "Dictate" });
   await expect(mic).toBeEnabled();
-  await page.locator("#message-box").fill("typed");
-  await expect(mic).toHaveCount(0);
-  await page.locator("#message-box").fill("");
 
   await mic.click();
   await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me/);
@@ -92,6 +89,60 @@ test("files picked with an empty box: the mic stands beside send and the dictate
   const sent = messages.filter((m: { role: string; text: string }) => m.role === "user" && m.text === TRANSCRIPT);
   expect(sent).toHaveLength(1);
   expect(sent[0].attachments.map((a: { name: string }) => a.name)).toEqual(["notes.txt"]);
+});
+
+test("typed text, then dictation: the message is the text and the words; Cancel gives the text back", async ({ page }) => {
+  const s = await seedSmall();
+  await control.post("/_test/voice", { transcript: TRANSCRIPT });
+  await open(page, `/#/c/${s.plan.id}`);
+  const box = page.locator("#message-box");
+  await box.fill("Pasted: https://example.com/a ");
+
+  // Cancel: the typed text is back in the box, and in its saved draft
+  await page.getByRole("button", { name: "Dictate" }).click();
+  await expect(box).toHaveCount(0);
+  await expect(page.getByTestId("dictation-text")).toHaveText(/^Pasted: https:\/\/example\.com\/a remind/);
+  await page.getByRole("button", { name: "Cancel dictation" }).click();
+  await expect(box).toHaveValue("Pasted: https://example.com/a ");
+
+  await page.getByRole("button", { name: "Dictate" }).click();
+  await expect(page.getByTestId("dictation-text")).toHaveText(/^Pasted: https:\/\/example\.com\/a remind me/);
+  await page.getByRole("button", { name: "Stop and send" }).click();
+  await expect(box).toHaveValue("");
+  await expect(page.getByTestId("dictating")).toContainText("Pasted: https://example.com/a remind");
+  const text = `Pasted: https://example.com/a ${TRANSCRIPT}`;
+  await expect(row(page, "conv", text).first()).toBeVisible();
+  const messages = (await control.get(`/conversations/${s.plan.id}/messages`)).messages;
+  expect(messages.filter((m: { role: string; text: string }) => m.role === "user" && m.text === text)).toHaveLength(1);
+  await page.reload();
+  await expect(page.locator("#message-box")).toHaveValue(""); // its draft went with it
+});
+
+test("files attached while a dictation listens go with its words", async ({ page }) => {
+  const s = await seedSmall();
+  await control.post("/_test/voice", { transcript: TRANSCRIPT });
+  await open(page, `/#/c/${s.plan.id}`);
+  await page.getByRole("button", { name: "Dictate" }).click();
+  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me/);
+  await expect(bar(page).getByRole("button", { name: "Attach files" })).toBeVisible();
+  await page.getByTestId("attach-input").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("dentist at 9") });
+  // a pasted file too, though there is no message box while it listens
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["png bytes"], "shot.png", { type: "image/png" }));
+    document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  const picked = page.getByLabel("Files to send");
+  await expect(picked.locator(".pickedfile")).toHaveText([/notes\.txt/, /shot\.png/]);
+  await expect(bar(page)).toBeVisible();
+  await page.getByRole("button", { name: "Stop and send" }).click();
+  const mine = page.locator('[data-pane="conv"] .row.msg.user', { hasText: TRANSCRIPT });
+  await expect(mine.getByRole("link", { name: "notes.txt" })).toBeVisible();
+  await expect(picked).toHaveCount(0);
+  const messages = (await control.get(`/conversations/${s.plan.id}/messages`)).messages;
+  const sent = messages.filter((m: { role: string; text: string }) => m.role === "user" && m.text === TRANSCRIPT);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].attachments.map((a: { name: string }) => a.name)).toEqual(["notes.txt", "shot.png"]);
 });
 
 test("Cancel drops the dictation and sends nothing", async ({ page }) => {
@@ -109,19 +160,20 @@ test("Cancel drops the dictation and sends nothing", async ({ page }) => {
   expect(messages.some((m: { text: string }) => m.text.includes("dentist about"))).toBe(false);
 });
 
-test("Ask by dictation: the dialog closes at Stop and send, and the routed message opens once it is in", async ({ page }) => {
+test("Ask by dictation (on typed text): the dialog closes at Stop and send, and the routed message opens once it is in", async ({ page }) => {
   const s = await seedSmall();
   await control.post("/_test/voice", { transcript: TRANSCRIPT });
   await control.route({ topic_id: s.id("Main"), conversation_id: null, reason: "it is a reminder" });
   await open(page);
   await keys(page, "Space", "a");
   const ask = page.getByRole("dialog", { name: "Ask" });
+  await page.keyboard.type("Note:");
   await ask.getByRole("button", { name: "Dictate" }).click();
-  await expect(ask.getByTestId("dictation-text")).toHaveText(/^remind me/);
+  await expect(ask.getByTestId("dictation-text")).toHaveText(/^Note: remind me/);
   await ask.getByRole("button", { name: "Stop and send" }).click();
   await expect(ask).toHaveCount(0);
   await expect(page.locator("[data-routed]")).toContainText("sent to");
-  await expect(row(page, "conv", TRANSCRIPT).first()).toBeVisible();
+  await expect(row(page, "conv", `Note: ${TRANSCRIPT}`).first()).toBeVisible();
 });
 
 test("a new conversation's first message by dictation", async ({ page }) => {

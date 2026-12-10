@@ -330,7 +330,8 @@ function MessageBox(props: { app: App; convId: string }) {
   const conv = app.conversation(convId);
   const [text, setText] = useState(app.store.drafts.get(convId) ?? "");
   const box = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => setText(app.store.drafts.get(convId) ?? ""), [convId]);
+  // The app changes the saved draft itself when a dictation takes the box's text or gives it back.
+  useEffect(() => setText(app.store.drafts.get(convId) ?? ""), [convId, app.draftsChanged]);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -360,26 +361,24 @@ function MessageBox(props: { app: App; convId: string }) {
       </div>
     );
   }
-  const stop = running && !text.trim() && picked.length === 0;
-  const dictating = app.dictations.of(convId);
-  if (dictating?.state.phase === "listening") return <div class="composerwrap"><DictationBar app={app} box={convId} /></div>;
-  // The mic takes send's place while the box is empty (beside Stop while a turn runs), and stands beside
-  // send while only files are picked: the dictated words go with them.
-  const mic = !text.trim() && app.can("dictate");
-  return (
-    <div class="composerwrap">
-    {picked.length > 0 && (
-      <div class="picked" aria-label="Files to send">
-        {picked.map((p) => (
-          <span key={p.key} class={"pickedfile " + p.state} title={p.error ?? `${p.name} · ${sizeText(p.size)}`}>
-            <Paperclip size={11} /><span class="t">{p.name}</span>
-            <span class="meta">{p.state === "uploading" ? "uploading…" : p.state === "failed" ? `not uploaded: ${p.error}` : sizeText(p.size)}</span>
-            <button class="x" aria-label={`Remove ${p.name}`} title="Remove" onClick={() => app.attaching.remove(convId, p.key)}>×</button>
-          </span>
-        ))}
-      </div>
-    )}
-    <div class={"composer" + (beam !== "idle" ? " beam-" + beam : "")} data-beam={beam}>
+  // Files a dictation sends (picked before its Stop and send) still show, but are not this box's to send.
+  const own = picked.filter((p) => p.owner === undefined).length;
+  const stop = running && !text.trim() && own === 0;
+  const listening = app.dictations.of(convId)?.state.phase === "listening";
+  const chips = picked.length > 0 && (
+    <div class="picked" aria-label="Files to send">
+      {picked.map((p) => (
+        <span key={p.key} class={"pickedfile " + p.state} title={p.error ?? `${p.name} · ${sizeText(p.size)}`}>
+          <Paperclip size={11} /><span class="t">{p.name}</span>
+          <span class="meta">{p.state === "uploading" ? "uploading…" : p.state === "failed" ? `not uploaded: ${p.error}` : sizeText(p.size)}</span>
+          <button class="x" aria-label={`Remove ${p.name}`} title="Remove" onClick={() => app.attaching.remove(convId, p.key)}>×</button>
+        </span>
+      ))}
+    </div>
+  );
+  // Files picked while a dictation listens go with its words (2026-12-10).
+  const attach = (
+    <>
       <input ref={files} type="file" multiple hidden data-testid="attach-input"
         onChange={(e) => {
           const el = e.target as HTMLInputElement;
@@ -390,6 +389,25 @@ function MessageBox(props: { app: App; convId: string }) {
       <button class="attachbtn" aria-label="Attach files" title="Attach files (or paste, or drop them here)" onClick={() => files.current?.click()}>
         <Paperclip size={16} />
       </button>
+    </>
+  );
+  if (listening) {
+    return (
+      <div class="composerwrap">
+        {chips}
+        <DictationBar app={app} box={convId} attach={attach} />
+        <PasteFiles app={app} box={convId} />
+      </div>
+    );
+  }
+  // The mic takes send's place while there is nothing to send (beside Stop while a turn runs), and stands
+  // beside send otherwise: the dictated words go after the typed text, with the files (2026-12-10).
+  const mic = app.can("dictate");
+  return (
+    <div class="composerwrap">
+    {chips}
+    <div class={"composer" + (beam !== "idle" ? " beam-" + beam : "")} data-beam={beam}>
+      {attach}
       <textarea
         id="message-box" ref={box} rows={1} value={text} placeholder="Message" aria-label="Message"
         onInput={(e) => {
@@ -422,7 +440,7 @@ function MessageBox(props: { app: App; convId: string }) {
           }
         }}
       />
-      {(stop || !mic || picked.length > 0) && (
+      {(stop || !mic || !!text.trim() || own > 0) && (
         <button class={"sendbtn" + (stop ? " stop" : "")} aria-label={stop ? "Stop" : "Send"} title={stop ? "Stop (Ctrl-c)" : "Send (Enter)"}
           disabled={!stop && !sendable} onClick={() => (stop ? app.act("stop") : send())}>
           {stop ? <span class="square" /> : <Send size={16} />}
@@ -432,6 +450,23 @@ function MessageBox(props: { app: App; convId: string }) {
     </div>
     </div>
   );
+}
+
+/** While a dictation listens there is no message box to paste into: a paste of files anywhere attaches them to it. */
+function PasteFiles(props: { app: App; box: string }) {
+  const { app, box } = props;
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const data = e.clipboardData;
+      const list = data?.files;
+      if (!list?.length || !pastesFiles(data!.getData("text/plain"), [...list].map((f) => f.name))) return;
+      e.preventDefault();
+      app.attaching.add(box, list);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [app, box]);
+  return null;
 }
 
 /** A narrow window on a touch screen (a phone): typing there is on the on-screen keyboard. */

@@ -12,6 +12,12 @@
 // - From Stop and send the box is back and the words wait in its thread, "Transcribing…", until
 //   Claub has them all; then `deliver` queues them in the outbox like a typed message. Whatever was
 //   heard is sent, also when it ended early. Nothing heard, or a failure, is said by `onNote`.
+// - Typed text mixes in (2026-12-10, as on Android): `start` takes what the box held as the start of
+//   the message (`joinTyped`); the bar and the waiting line show it before the words. Cancelled, or
+//   ended with nothing heard, it goes back to the box (`restore`), never lost.
+// - Files go with it (2026-12-10): those picked in its box before Stop and send are its own
+//   (`stopped`), and it is sent once they are uploaded (`ready`; `flush` again when that changes),
+//   still in its place in the queue.
 // - A phone's screen that locks suspends the page: the session keeps the words and its audio, and
 //   when the page is shown again the microphone is revived and the socket tried at once. While it
 //   listens the screen is kept on (the Screen Wake Lock API, where the browser has it), so a phone
@@ -32,6 +38,32 @@ export function targetKey(t: DictationTarget): string {
   return t.kind === "conversation" ? t.id : t.kind === "new" ? `draft:${t.topicId}` : "ask";
 }
 
+/**
+ * The message of a dictation started on typed text: the typed text, a space, the dictated words. A
+ * typed text ending in a new line takes no space; spaces and tabs at its end are dropped first.
+ */
+export function joinTyped(typed: string, dictated: string): string {
+  const t = typed.replace(/[ \t]+$/, "");
+  const d = dictated.trim();
+  if (!t.trim()) return d;
+  if (!d) return t;
+  return t.endsWith("\n") ? t + d : `${t} ${d}`;
+}
+
+/** The box after a dictation's typed text went back to it: that text, then (after a space) what was typed there since. */
+export function typedBack(typed: string, since: string): string {
+  if (!since.trim()) return typed;
+  const t = typed.replace(/[ \t]+$/, "");
+  return (t.endsWith("\n") ? t : `${t} `) + since.replace(/^[ \t]+/, "");
+}
+
+/** One dictation, as the app's hooks are told of it. */
+export interface DictationRef {
+  /** The order they started in; also names the files that go with it. */
+  id: number;
+  target: DictationTarget;
+}
+
 /** The microphone for one dictation: opened from the tap, then started by the session. */
 export interface DictationAudio {
   open(): Promise<void>;
@@ -47,11 +79,17 @@ export interface DictationsEnv {
   /** Whether the server resumes named dictations (`dictate_resume`). */
   resumable: () => boolean;
   /** Queues the text for the target (the outbox). */
-  deliver: (target: DictationTarget, text: string) => void;
+  deliver: (d: DictationRef, text: string) => void;
   /** Something to tell the user (the status line). */
   onNote: (text: string) => void;
+  /** It stopped listening, not cancelled (Stop and send, or a failure): the files picked in its box so far are its own. */
+  stopped?: (d: DictationRef) => void;
+  /** Whether it may be sent now (its files are uploaded). When that may have changed, call `flush`. */
+  ready?: (d: DictationRef) => boolean;
+  /** The typed text it started with goes back to its box: it was cancelled, heard nothing or never started. */
+  restore?: (d: DictationRef, typed: string) => void;
   /** The dictation is over: after [deliver] (and its followers) when it heard something, and when it heard nothing, failed or was cancelled. */
-  ended?: (target: DictationTarget) => void;
+  ended?: (d: DictationRef) => void;
   onChange: () => void;
   socket?: (url: string) => DictateSocket;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -73,6 +111,8 @@ export type Follower = () => void;
 
 interface Entry extends ActiveDictation {
   session: DictationSession | null;
+  /** What the box held when it started: the start of its message. */
+  typed: string;
   /** How it ended; it is delivered once every earlier one has been. */
   over: { text: string; reason: string | null } | null;
   followers: Follower[];
@@ -124,13 +164,14 @@ export class Dictations {
    * microphone was refused, or another is still being opened). One listening now is stopped and
    * sent first: one microphone.
    */
-  async start(target: DictationTarget): Promise<boolean> {
+  async start(target: DictationTarget, typed = ""): Promise<boolean> {
     if (this.starting) return false;
     this.listening?.session?.stop();
     this.starting = true;
+    if (!typed.trim()) typed = "";
     const entry: Entry = {
-      id: this.nextId++, target, key: targetKey(target), session: null, over: null, followers: [],
-      state: { phase: "listening", text: "", connected: false },
+      id: this.nextId++, target, key: targetKey(target), session: null, typed, over: null, followers: [],
+      state: { phase: "listening", text: joinTyped(typed, ""), connected: false },
     };
     this.entries.push(entry);
     this.listening = entry;
@@ -206,16 +247,19 @@ export class Dictations {
       this.listening = null;
       this.audio = null;
       this.letSleep();
+      if (!(state.phase === "over" && state.reason === CANCELLED)) this.env.stopped?.(this.ref(entry));
     }
     if (state.phase !== "over") {
-      entry.state = state;
+      entry.state = { ...state, text: joinTyped(entry.typed, state.text) };
       this.publish();
       return;
     }
     entry.session = null;
-    entry.over = { text: state.text.trim(), reason: state.reason };
-    // Ended: waits here, its words shown, for the ones before it.
-    entry.state = { phase: "finishing", text: state.text };
+    const heard = state.text.trim();
+    entry.over = { text: heard ? joinTyped(entry.typed, heard).trim() : "", reason: state.reason };
+    if (!heard) this.giveBack(entry);
+    // Ended: waits here, its words shown, for the ones before it (and for its files).
+    entry.state = { phase: "finishing", text: joinTyped(entry.typed, state.text) };
     this.flush();
   }
 
@@ -223,27 +267,55 @@ export class Dictations {
   private drop(entry: Entry): void {
     if (this.listening === entry) this.listening = null;
     entry.over = { text: "", reason: CANCELLED };
+    this.giveBack(entry);
     this.flush();
   }
 
-  /** Sends the ended dictations at the head of the queue, in order, each followed by what waits for it. */
-  private flush(): void {
-    while (this.entries[0]?.over) {
-      const entry = this.entries.shift()!;
-      const { text, reason } = entry.over!;
-      if (reason !== CANCELLED) {
-        if (text) {
-          try {
-            this.env.deliver(entry.target, text);
-          } catch (e) {
-            this.env.onNote(`The dictated message was not sent: ${e instanceof Error ? e.message : String(e)}`);
-          }
-        } else this.env.onNote("Nothing was heard.");
-      }
-      for (const send of entry.followers) send();
-      this.env.ended?.(entry.target);
+  /** Its typed text goes back to its box, at once: nothing of it will be sent. */
+  private giveBack(entry: Entry): void {
+    if (entry.typed) this.env.restore?.(this.ref(entry), entry.typed);
+  }
+
+  private ref(entry: Entry): DictationRef {
+    return { id: entry.id, target: entry.target };
+  }
+
+  /**
+   * Sends the ended dictations at the head of the queue, in order, each followed by what waits for
+   * it; one with words to send waits there until it is `ready` (its files are uploaded). Call it
+   * again when that may have changed.
+   */
+  flush(): void {
+    if (this.flushing) return; // asked again from a delivery: the loop below goes on with the next
+    this.flushing = true;
+    try {
+      this.sendReady();
+    } finally {
+      this.flushing = false;
     }
     this.publish();
+  }
+
+  private flushing = false;
+
+  private sendReady(): void {
+    for (;;) {
+      const entry = this.entries[0];
+      if (!entry?.over) break;
+      const { text, reason } = entry.over;
+      const sends = reason !== CANCELLED && !!text;
+      if (sends && this.env.ready && !this.env.ready(this.ref(entry))) break;
+      this.entries.shift();
+      if (sends) {
+        try {
+          this.env.deliver(this.ref(entry), text);
+        } catch (e) {
+          this.env.onNote(`The dictated message was not sent: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      } else if (reason !== CANCELLED) this.env.onNote("Nothing was heard.");
+      for (const send of entry.followers) send();
+      this.env.ended?.(this.ref(entry));
+    }
   }
 
   private publish(): void {

@@ -11,7 +11,7 @@ import { Db, NoPersistence, type Outgoing, type Persistence } from "../data/db.t
 import { Store } from "../data/store.ts";
 import { Sync } from "../data/sync.ts";
 import { Attaching } from "../model/attaching.ts";
-import { Dictations, screenWakeLock, targetKey, type DictationTarget } from "../dictate/dictations.ts";
+import { Dictations, screenWakeLock, targetKey, typedBack, type DictationRef, type DictationsEnv, type DictationTarget } from "../dictate/dictations.ts";
 import { KeyEngine, type KeyState } from "../keys/engine.ts";
 import { bindings } from "../keys/keymap.ts";
 import { EMPTY, flashSearch, flashStep, type FlashState, type Labelled } from "../keys/flash.ts";
@@ -182,7 +182,11 @@ export class App {
     }
     this.store = new Store(p);
     this.sync = new Sync(this.store, new Api());
-    this.attaching = new Attaching((file, name) => this.sync.api.upload(file, name), () => this.store.server?.limits ?? null, () => this.redraw());
+    // An upload that ends may let a dictation waiting for it go.
+    this.attaching = new Attaching((file, name) => this.sync.api.upload(file, name), () => this.store.server?.limits ?? null, () => {
+      if (this.dictations) this.dictations.flush();
+      else this.redraw();
+    });
     const api = this.sync.api;
     this.calls = new CallManager({
       api: {
@@ -206,8 +210,7 @@ export class App {
         return url.toString();
       },
       resumable: () => this.can("dictate_resume"),
-      deliver: (target, text) => this.deliverDictation(target, text),
-      ended: (target) => this.dictationEnded(target),
+      ...this.dictationHooks(),
       onNote: (text) => this.say(text),
       onChange: () => this.redraw(),
       keepAwake: screenWakeLock,
@@ -948,7 +951,8 @@ export class App {
         if (!this.can("dictate")) return this.say("This server cannot hear dictation.");
         if (box.startsWith("draft:") && this.convId !== box) this.draftConversation(topic!);
         else { this.pane = "conv"; this.redraw(); }
-        return this.dictate(box);
+        this.dictate(box);
+        return;
       }
       case "open": return this.open();
       case "unfold": return this.unfold();
@@ -1680,13 +1684,50 @@ export class App {
     return { startDir, model, effort };
   }
 
-  /** Starts dictating into the message box `box` (a conversation id, `draft:<topic>`, or `ask`). From the tap itself. */
-  dictate(box: string): void {
-    if (!this.can("dictate")) return this.say("This server cannot hear dictation.");
-    if (this.calls.session || this.calls.dialing) return this.say("Not during a call.");
-    if (this.dictations.starting) return;
+  /**
+   * Starts dictating into the message box `box` (a conversation id, `draft:<topic>`, or `ask`). From
+   * the tap itself. What the box holds (`typed`; a message box's saved draft by default) is the start
+   * of the message: the box is emptied, and it comes back if nothing is sent. False: it did not start
+   * (and took nothing).
+   */
+  dictate(box: string, typed = box === "ask" ? "" : this.store.drafts.get(box) ?? ""): boolean {
+    const refused = !this.can("dictate") ? "This server cannot hear dictation." : this.calls.session || this.calls.dialing ? "Not during a call." : null;
+    if (refused) {
+      this.say(refused);
+      return false;
+    }
+    if (this.dictations.starting) return false;
     const target: DictationTarget = box === "ask" ? { kind: "ask" } : box.startsWith("draft:") ? { kind: "new", topicId: box.slice(6) } : { kind: "conversation", id: box };
-    void this.dictations.start(target);
+    if (box !== "ask" && typed) {
+      this.store.setDraft(box, "");
+      this.draftsChanged++;
+    }
+    void this.dictations.start(target, typed);
+    return true;
+  }
+
+  /** Moves when the app changes a box's saved draft itself (a dictation takes it, or gives it back): the box shows it again. */
+  draftsChanged = 0;
+  /** Typed text a dictation in Ask gave back, for the Ask dialog to show (it keeps no saved draft). */
+  askTyped: string | null = null;
+
+  /** What the app does for its dictations; the tests hand the same to theirs. */
+  protected dictationHooks(): Pick<DictationsEnv, "deliver" | "ended" | "stopped" | "ready" | "restore"> {
+    return {
+      deliver: (d, text) => this.deliverDictation(d, text),
+      ended: (d) => this.dictationEnded(d),
+      stopped: (d) => this.attaching.claim(targetKey(d.target), d.id),
+      ready: (d) => this.attaching.settled(targetKey(d.target), d.id),
+      restore: (d, typed) => this.giveBackTyped(targetKey(d.target), typed),
+    };
+  }
+
+  /** A dictation sent nothing: the text typed before it goes back to its box, before what was typed there since. */
+  private giveBackTyped(box: string, typed: string): void {
+    if (box === "ask") this.askTyped = typedBack(typed, this.askTyped ?? "");
+    else this.store.setDraft(box, typedBack(typed, this.store.drafts.get(box) ?? ""));
+    this.draftsChanged++;
+    this.redraw();
   }
 
   /** Stop and send. In Ask the dialog closes; the words are sent (and followed there) once Claub has them all. */
@@ -1705,11 +1746,12 @@ export class App {
   /** Where the pane was when Ask's dictation was stopped: it follows the message only if it is still there. */
   private dictationFrom: string | null = null;
 
-  /** Sends dictated words, with the files picked in their box (they wait there while it is transcribed). */
-  private deliverDictation(target: DictationTarget, text: string): void {
+  /** Sends dictated words, with the files picked in their box until Stop and send (they wait there while it is transcribed). */
+  private deliverDictation(d: DictationRef, text: string): void {
+    const target = d.target;
     const box = targetKey(target);
-    const files = this.attaching.ready(box);
-    this.attaching.clear(box);
+    const files = this.attaching.ready(box, d.id);
+    this.attaching.took(box, d.id);
     if (target.kind === "ask") {
       const clientId = this.sync.route(text);
       if (this.convId === this.dictationFrom && !this.overlay) this.showPending(clientId);
@@ -1756,9 +1798,13 @@ export class App {
     if (this.convId === box) this.showPending(clientId);
   }
 
-  /** A dictation is over: once its box has none left, its next message makes a conversation of its own again. */
-  private dictationEnded(target: DictationTarget): void {
-    const box = targetKey(target);
+  /**
+   * A dictation is over: what is left of its files (a failed upload, or all when it sent nothing) is
+   * its box's again, and once the box has none left, its next message makes a conversation of its own again.
+   */
+  private dictationEnded(d: DictationRef): void {
+    const box = targetKey(d.target);
+    this.attaching.release(box, d.id);
     if (!this.dictations.queue.some((d) => d.key === box)) this.startedFrom.delete(box);
     this.redraw();
   }

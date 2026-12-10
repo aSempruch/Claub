@@ -1,7 +1,10 @@
 // The composer's dictation, as the Android app's `DictationBar`: while it listens the message box
 // is this bar instead (Cancel, a pulsing dot, "Listening" or "Connecting · your words are kept", a
 // scrolling waveform of the mic's loudness, the words Claub has heard so far, and one Stop and send
-// button). From Stop and send the box is back and the words wait in the thread ("Transcribing…").
+// button, after `attach`: the message box's paperclip). It shows the text typed before it (the start of
+// the message) and then the words. From Stop and send the box is back and the words wait in the thread
+// ("Transcribing…").
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { App } from "./app.ts";
 import { Mic, Send } from "./icons.tsx";
@@ -59,7 +62,7 @@ function Waveform(props: { app: App }) {
 }
 
 /** The bar that stands for the message box `box` while its dictation listens; null when none does. */
-export function DictationBar(props: { app: App; box: string }) {
+export function DictationBar(props: { app: App; box: string; attach?: ComponentChildren }) {
   const { app, box } = props;
   const d = app.dictations.of(box);
   if (!d || d.state.phase !== "listening") return null;
@@ -76,6 +79,7 @@ export function DictationBar(props: { app: App; box: string }) {
         </div>
         {text.trim() && <div class="dicttext" data-testid="dictation-text">{text.length > MAX_SHOWN ? "…" + text.slice(-MAX_SHOWN) : text}</div>}
       </div>
+      {props.attach}
       <button class="sendbtn" aria-label="Stop and send" title="Stop and send" disabled={starting} onClick={() => app.stopDictation()}>
         <Send size={16} />
       </button>
@@ -83,16 +87,19 @@ export function DictationBar(props: { app: App; box: string }) {
   );
 }
 
-/** The mic, in send's place while the box has nothing to send. Hidden when the server cannot hear dictation. */
+/**
+ * The mic: in send's place while the box has nothing to send, beside it otherwise (what was typed is
+ * the start of the dictated message, and the files go with it). Hidden when the server cannot hear dictation.
+ */
 export function MicButton(props: { app: App; box: string }) {
   const { app, box } = props;
   if (!app.can("dictate")) return null;
   // Another dictation listening is stopped and sent first; this one queues behind it.
   const listening = !!app.dictations.active;
-  const uploading = !app.attaching.settled(box);
+  const typed = !!app.store.drafts.get(box)?.trim();
   return (
-    <button class="sendbtn micbtn" aria-label="Dictate" disabled={app.dictations.starting || uploading}
-      title={uploading ? "Files are still uploading" : listening ? "Send the dictation running and dictate here" : app.attaching.of(box).length ? "Dictate a message to send with the files" : "Dictate a message"}
+    <button class="sendbtn micbtn" aria-label="Dictate" disabled={app.dictations.starting}
+      title={listening ? "Send the dictation running and dictate here" : typed ? "Dictate the rest of the message" : app.attaching.of(box).length ? "Dictate a message to send with the files" : "Dictate a message"}
       onClick={() => app.dictate(box)}>
       <Mic size={17} />
     </button>

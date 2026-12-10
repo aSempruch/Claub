@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CUT_SHORT, DictationSession, type DictateMic, type DictateSocket } from "../src/dictate/session.ts";
-import { Dictations, targetKey, type DictationAudio, type DictationTarget } from "../src/dictate/dictations.ts";
+import { Dictations, joinTyped, targetKey, typedBack, type DictationAudio, type DictationTarget } from "../src/dictate/dictations.ts";
 import { MicError } from "../src/call/audio.ts";
 
 class FakeSocket implements DictateSocket {
@@ -275,12 +275,19 @@ function controller(audio = new FakeAudio()) {
   const clock = new Clock();
   const delivered: [DictationTarget, string][] = [];
   const notes: string[] = [];
+  const restored: [string, string][] = [];
+  const stopped: number[] = [];
+  /** The dictations (by id) whose files are still uploading. */
+  const uploading = new Set<number>();
   let awake = 0;
   const d = new Dictations({
     audio: () => audio,
     url: (id) => `wss://x/dictate?dictation=${id}`,
     resumable: () => true,
-    deliver: (t, text) => delivered.push([t, text]),
+    deliver: (r, text) => delivered.push([r.target, text]),
+    restore: (r, typed) => restored.push([targetKey(r.target), typed]),
+    stopped: (r) => stopped.push(r.id),
+    ready: (r) => !uploading.has(r.id),
     onNote: (t) => notes.push(t),
     onChange: () => undefined,
     socket: (url) => {
@@ -294,7 +301,7 @@ function controller(audio = new FakeAudio()) {
       return () => void awake--;
     },
   });
-  return { d, sockets, clock, delivered, notes, audio, awake: () => awake, last: () => sockets[sockets.length - 1] };
+  return { d, sockets, clock, delivered, notes, restored, stopped, uploading, audio, awake: () => awake, last: () => sockets[sockets.length - 1] };
 }
 
 describe("Dictations", () => {
@@ -411,6 +418,104 @@ describe("Dictations, queued", () => {
     sockets[0].text({ type: "final", text: "First." });
     expect(sent).toEqual(["typed after 1"]);
     expect(delivered).toHaveLength(2);
+  });
+});
+
+describe("Dictations, on typed text", () => {
+  it("joins the typed text and the words: a space, or none after a new line; spaces and tabs at its end dropped", () => {
+    expect(joinTyped("see this: http://x", "what do you think")).toBe("see this: http://x what do you think");
+    expect(joinTyped("pasted \t ", " words ")).toBe("pasted words");
+    expect(joinTyped("line one\n", "words")).toBe("line one\nwords");
+    expect(joinTyped("line one\n  ", "words")).toBe("line one\nwords");
+    expect(joinTyped("", "words")).toBe("words");
+    expect(joinTyped("typed ", "")).toBe("typed");
+    expect(typedBack("typed", "")).toBe("typed");
+    expect(typedBack("typed ", "since")).toBe("typed since");
+    expect(typedBack("typed\n", "since")).toBe("typed\nsince");
+  });
+
+  it("the bar and the waiting line show the typed text, then the words; the message is both", async () => {
+    const { d, delivered, restored, last } = controller();
+    await d.start({ kind: "conversation", id: "c1" }, "Look at this:\n");
+    expect(d.of("c1")?.state.text).toBe("Look at this:\n");
+    last().open();
+    last().text({ type: "partial", text: "what is" });
+    expect(d.of("c1")?.state.text).toBe("Look at this:\nwhat is");
+    d.stop();
+    expect(d.waiting("c1").map((w) => w.state.text)).toEqual(["Look at this:\nwhat is"]);
+    last().text({ type: "final", text: "what is it" });
+    expect(delivered).toEqual([[{ kind: "conversation", id: "c1" }, "Look at this:\nwhat is it"]]);
+    expect(restored).toEqual([]);
+  });
+
+  it("cancelled, nothing heard, or a refused microphone: the typed text goes back to its box", async () => {
+    const { d, delivered, restored, notes, last } = controller();
+    await d.start({ kind: "conversation", id: "c1" }, "cancel me");
+    last().open();
+    last().text({ type: "partial", text: "words" });
+    d.cancel();
+    await d.start({ kind: "new", topicId: "t1" }, "nothing heard");
+    last().open();
+    d.stop();
+    last().text({ type: "final", text: "" });
+    expect(notes).toEqual(["Nothing was heard."]);
+    expect(delivered).toEqual([]);
+    expect(restored).toEqual([["c1", "cancel me"], ["draft:t1", "nothing heard"]]);
+
+    const refused = controller(new FakeAudio(new MicError("denied", "no mic")));
+    await refused.d.start({ kind: "conversation", id: "c2" }, "kept");
+    expect(refused.restored).toEqual([["c2", "kept"]]);
+  });
+
+  it("typed text that is only spaces is not a start", async () => {
+    const { d, restored } = controller();
+    await d.start({ kind: "conversation", id: "c1" }, "  \n ");
+    expect(d.of("c1")?.state.text).toBe("");
+    d.cancel();
+    expect(restored).toEqual([]);
+  });
+});
+
+describe("Dictations, with files", () => {
+  it("Stop and send names it to the app (its files); Cancel does not", async () => {
+    const { d, stopped } = controller();
+    await d.start({ kind: "conversation", id: "c1" });
+    d.cancel();
+    await d.start({ kind: "conversation", id: "c1" });
+    d.stop();
+    expect(stopped).toEqual([2]);
+  });
+
+  it("one whose files still upload waits, in its place, and the ones after it wait behind it", async () => {
+    const { d, delivered, uploading, sockets } = controller();
+    await d.start({ kind: "conversation", id: "c1" });
+    sockets[0].open();
+    sockets[0].text({ type: "partial", text: "first" });
+    const first = d.queue[0].id;
+    uploading.add(first);
+    await d.start({ kind: "conversation", id: "c2" });
+    sockets[1].open();
+    sockets[1].text({ type: "partial", text: "second" });
+    d.stop();
+    sockets[1].text({ type: "final", text: "Second." });
+    sockets[0].text({ type: "final", text: "First." });
+    expect(delivered).toEqual([]);
+    expect(d.waiting("c1").map((w) => w.state.text)).toEqual(["First."]);
+    d.flush(); // nothing changed yet
+    expect(delivered).toEqual([]);
+    uploading.delete(first);
+    d.flush();
+    expect(delivered.map(([t, text]) => [targetKey(t), text])).toEqual([["c1", "First."], ["c2", "Second."]]);
+    expect(d.queue).toEqual([]);
+  });
+
+  it("one that heard nothing does not wait for its files", async () => {
+    const { d, notes, uploading } = controller();
+    await d.start({ kind: "conversation", id: "c1" });
+    uploading.add(d.queue[0].id);
+    d.stop();
+    expect(notes).toEqual(["Nothing was heard."]);
+    expect(d.queue).toEqual([]);
   });
 });
 

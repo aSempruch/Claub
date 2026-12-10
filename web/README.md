@@ -123,8 +123,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   Rules: `src/model/attaching.ts`; tests `tests/attaching.test.ts`, `e2e/attach.spec.ts`.
 - **Dictation** (Alan's request 2026-11-30, as the Android app's; most of all for the phone's Home Screen
   app): the message box's mic (in send's place while there is nothing to send; beside Stop while a turn
-  runs; beside send while only files are picked, and then the files go with the dictated words, 2026-12-02,
-  as on Android) in a conversation, a new conversation's first message, and Ask's dialog ("Dictate"). It speaks
+  runs; beside send otherwise) in a conversation, a new conversation's first message, and Ask's dialog ("Dictate"). It speaks
   `WS /app/v2/dictate` like the Android app (`dictate/DictationSession` there): 20 ms frames of 16 kHz
   s16le from the call's worklet up, Claub's whole transcript so far down (`partial`), `{"type":"end"}`
   at Stop and send and the whole of it back (`final`). While it listens the box is a bar: Cancel, a
@@ -134,7 +133,18 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   typed meanwhile is held and goes after them (on a new conversation's box, into the one they start; `typed-during-dictation.test.ts`)
   (Ask's dialog closes and the pane follows the routed message if it is still where it was). The
   dictation belongs to the app (`App.dictations`), so leaving the conversation does not stop it; never
-  during a call. **Dictations queue** (Alan, 2026-12-10): one listens at a time, but the mic is there while
+  during a call. **Typed text and files** (Alan, 2026-12-10, as on Android): the mic is there when the box
+  has text, and starting takes that text (and its saved draft) as the start of the message: the bar shows
+  it and then the words, and the message is the text, a space (none after a new line; spaces and tabs at
+  its end dropped) and the words (`joinTyped`). Cancelled, or ended with nothing heard, the text goes back
+  into the box, before anything typed there since (`typedBack`; Ask's dialog gets it back too). Files go
+  with the dictated words: those picked before it or while it listens (the bar keeps the box's paperclip
+  and its chips; a paste or a drop of files attaches too), but not those picked after Stop and send, which
+  wait for the next message (`Attaching.claim` at Stop and send). The message waits, in its place in the
+  queue, until they are uploaded; one that failed is left off and its chip stays, and the chips of those
+  that went leave the box. Tests: `dictate.test.ts` "on typed text", "with files",
+  `typed-during-dictation.test.ts` "a dictation on typed text", "files picked for a dictation",
+  `e2e/dictate.spec.ts`. **Dictations queue** (Alan, 2026-12-10): one listens at a time, but the mic is there while
   others are still transcribing (in this box or any other), and tapping it while one listens elsewhere
   stops and sends that one first. They are sent in the order they were started, each once every earlier
   one is, whatever their conversations; each waits in its thread, dimmed, meanwhile, with messages typed
