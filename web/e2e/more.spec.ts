@@ -481,5 +481,9 @@ test("Recent's Show more sits under Recent, with Topics close below it", async (
     return label.y - (m.y + m.height);
   }).toBeLessThan(1);
   await expect(home.locator(".section", { hasText: /topics/i })).toHaveCSS("padding-top", "4px");
+  // On the right, out of the section labels' lane.
+  const box = (await more.boundingBox())!;
+  const text = (await more.locator(".title").boundingBox())!;
+  expect(text.x).toBeGreaterThan(box.x + box.width / 2);
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/recent-more.png` });
 });

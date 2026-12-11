@@ -195,9 +195,8 @@ button.seg:hover { text-decoration: underline; }
 .row.action.new-topic, .row.action.new-conversation, .row.action.older { color: var(--accent); }
 .row.action.show-closed .num { display: none; }
 .row.action.show-closed { padding-left: 14px; }
-/* Under Recent, in line with its label. */
-.row.action.more-recent, .row.action.fewer-recent { padding-left: calc(var(--gutter) + 6px); }
-.shell.narrow .row.action.more-recent, .shell.narrow .row.action.fewer-recent { padding-left: 18px; }
+/* Under Recent, on the right under the times: the left edge is the section labels' lane (Alan, 2026-12-11). */
+.row.action.more-recent, .row.action.fewer-recent { justify-content: flex-end; }
 .row.action.more-recent .num, .row.action.fewer-recent .num { display: none; }
 /* Recent's Show more/fewer row is already a gap: the next section starts close under it (Alan, 2026-12-11). */
 .row.action.more-recent + .section, .row.action.fewer-recent + .section { padding-top: 4px; }
