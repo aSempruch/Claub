@@ -227,7 +227,7 @@ export type Row =
   | { key: string; kind: "topic"; where: "tree" | "list"; topic: Topic; depth: number; guides: (TopicColor | null)[];
       folded: boolean; foldable: boolean; mark: MarkInfo; color: TopicColor | null }
   | { key: string; kind: "schedule"; schedule: Schedule }
-  | { key: string; kind: "action"; action: "new-topic" | "show-closed" | "older" | "trash" | "new-conversation"; label: string; depth: number;
+  | { key: string; kind: "action"; action: "new-topic" | "show-closed" | "older" | "trash" | "new-conversation" | "more-recent" | "fewer-recent"; label: string; depth: number;
       /** For a tree's "Show older": the topic whose conversations it reveals, and the guides of the rows above it. */
       topicId?: string; guides?: (TopicColor | null)[] };
 
@@ -264,6 +264,8 @@ export function needsYou(data: Data): Conversation[] {
 
 /** How many conversations Recent lists besides those that need Alan or work (who are always in it). */
 export const RECENT_N = 3;
+/** How many more conversations each "Show more" under Recent adds (Alan, 2026-12-11: more than three on demand). */
+export const RECENT_STEP = 10;
 
 /**
  * Whether the agent works in the conversation: a turn runs or waits, or something it started runs in the
@@ -274,16 +276,19 @@ export function isWorking(c: Conversation): boolean {
 }
 
 /**
- * Home's Recent: every live conversation that needs Alan or works, and the [RECENT_N] most recent other live
+ * Home's Recent: every live conversation that needs Alan or works, and the [RECENT_N] (plus [more]) most recent other live
  * ones, all newest first, so a conversation that only runs a long command sinks below one that just said
  * something (Alan, 2026-12-05: Running and Recent were one list). [inMode] narrows it to one half of Home.
+ * [left] is how many other live ones it leaves out, for "Show more".
  */
-export function recent(data: Data, inMode: (c: Conversation) => boolean = () => true): Conversation[] {
+export function recent(data: Data, inMode: (c: Conversation) => boolean = () => true, more = 0):
+  { shown: Conversation[]; left: number } {
   const live = [...data.conversations.values()].filter((c) => c.live && inMode(c))
     .sort((a, b) => b.last_activity_at - a.last_activity_at);
   const always = (c: Conversation) => c.bucket === "needs_you" || c.bucket === "running" || isWorking(c);
-  const others = live.filter((c) => !always(c)).slice(0, RECENT_N);
-  return live.filter((c) => always(c) || others.includes(c));
+  const rest = live.filter((c) => !always(c));
+  const others = new Set(rest.slice(0, RECENT_N + more));
+  return { shown: live.filter((c) => always(c) || others.has(c)), left: rest.length - others.size };
 }
 
 /** Every live conversation that works, those that also need Alan included, newest first (`]r` and `[r` step through them). */
@@ -378,6 +383,8 @@ export interface HomeOptions extends TreeConversationOptions {
   topLevel?: boolean;
   /** Which half of Home (2.8). Without a system topic everything is in agents. */
   mode?: Mode;
+  /** How many conversations "Show more" under Recent has added beyond the newest [RECENT_N]. */
+  moreRecent?: number;
 }
 
 /** Home, top to bottom: Pinned, Recent (what needs Alan, what works and the last few others), Topics. A section with nothing in it is not there. */
@@ -401,14 +408,18 @@ export function homeRows(tree: Tree, opts: HomeOptions): Row[] {
       }
     });
   }
-  const recents = recent(data, (c) => here(c.topic_id));
-  if (recents.length) {
+  const more = opts.moreRecent ?? 0;
+  const recents = recent(data, (c) => here(c.topic_id), more);
+  if (recents.shown.length) {
     rows.push({ key: "h:recent", kind: "header", label: "Recent", count: null });
-    for (const conv of recents) {
+    for (const conv of recents.shown) {
       // A working conversation's row says what runs; its reminder card waits until it stops.
       const reminder = conv.bucket === "needs_you" && !isWorking(conv) ? openReminder(data, conv.id) : null;
       rows.push({ key: `rec:${conv.id}`, kind: "conv", where: "recent", conv, depth: 0, guides: [], reminder });
     }
+    // "Show more" adds [RECENT_STEP] older live ones at a time; "Show fewer" goes back to the newest few.
+    if (recents.left > 0) rows.push({ key: "a:more-recent", kind: "action", action: "more-recent", label: `Show more (${recents.left})`, depth: 0 });
+    if (more > 0) rows.push({ key: "a:fewer-recent", kind: "action", action: "fewer-recent", label: "Show fewer", depth: 0 });
   }
   const folded = (id: string) => isFolded(tree, id, opts.folds);
   if (system) {

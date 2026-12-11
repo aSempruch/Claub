@@ -88,9 +88,28 @@ describe("tree", () => {
     const rows = homeRows(new Tree(d), { folds: {}, showClosed: false });
     const start = rows.findIndex((r) => r.key === "h:recent");
     const end = rows.findIndex((r) => r.key === "h:topics");
-    expect(rows.slice(start + 1, end).map((r) => r.key)).toEqual(["rec:busy", "rec:a", "rec:b", "rec:need", "rec:c", "rec:run", "rec:tests", "rec:old-need"]);
+    expect(rows.slice(start + 1, end).map((r) => r.key)).toEqual(["rec:busy", "rec:a", "rec:b", "rec:need", "rec:c", "rec:run", "rec:tests", "rec:old-need", "a:more-recent"]);
     const a = rows.find((r) => r.key === "rec:a");
     expect(a?.kind === "conv" && a.reminder).toBe(null);
+  });
+
+  it("lets Show more under Recent add older live ones ten at a time, and Show fewer go back (Alan, 2026-12-11)", () => {
+    const d = data();
+    for (let i = 0; i < 15; i++) d.conversations.set(`o${i}`, conversation(`o${i}`, "main", { last_activity_at: 9000 - i }));
+    const section = (moreRecent: number) => {
+      const rows = homeRows(new Tree(d), { folds: {}, showClosed: false, moreRecent });
+      return rows.slice(rows.findIndex((r) => r.key === "h:recent") + 1, rows.findIndex((r) => r.key === "h:topics"));
+    };
+    // 17 others (o0-o14, unread1, wait): three shown, fourteen left.
+    const first = section(0);
+    expect(first.filter((r) => r.kind === "conv").length).toBe(5); // need, run + three
+    expect(first.at(-1)).toMatchObject({ key: "a:more-recent", label: "Show more (14)" });
+    const second = section(10);
+    expect(second.filter((r) => r.kind === "conv").length).toBe(15);
+    expect(second.slice(-2).map((r) => r.kind === "action" && r.label)).toEqual(["Show more (4)", "Show fewer"]);
+    const all = section(20);
+    expect(all.filter((r) => r.kind === "conv").length).toBe(19);
+    expect(all.slice(-1).map((r) => r.key)).toEqual(["a:fewer-recent"]);
   });
 
   it("gives each row one guide line per unfolded ancestor, in that ancestor's colour", () => {

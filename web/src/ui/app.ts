@@ -17,7 +17,7 @@ import { bindings } from "../keys/keymap.ts";
 import { EMPTY, flashSearch, flashStep, type FlashState, type Labelled } from "../keys/flash.ts";
 import { cursorPoint, readScreen, type FlashScreen } from "./flash.ts";
 import {
-  OLDER_STEP, Tree, focusable, homeRows, isFolded, needsYou, openReminder, rowConversationId, rowTopicId, running, topicRows, treeConversations,
+  OLDER_STEP, RECENT_STEP, Tree, focusable, homeRows, isFolded, needsYou, openReminder, rowConversationId, rowTopicId, running, topicRows, treeConversations,
   type Mode, type Row,
 } from "../model/tree.ts";
 
@@ -128,6 +128,8 @@ export class App {
   older: Record<string, { next: string | null; more: boolean }> = {};
   /** Per topic, how many conversations the tree's "Show older" has added (while the tab lives). */
   shownOlder: Record<string, number> = {};
+  /** How many conversations "Show more" under Recent has added (this tab only; a reload goes back to the newest few). */
+  moreRecent = 0;
   /** What the pane beside Home shows: the conversation, or the topic details that were asked for. */
   right: "conv" | "topic" = "conv";
   private paging = new Set<string>();
@@ -295,9 +297,10 @@ export class App {
     const now = this.store.serverNow();
     const minute = Math.floor(now / 60);
     const mode = this.mode();
-    const deps = [minute, mode, this.saved.folds, this.saved.showClosed, this.shownOlder, this.older, this.convId];
+    const deps = [minute, mode, this.saved.folds, this.saved.showClosed, this.shownOlder, this.older, this.convId, this.moreRecent];
     return this.memo("home", deps, () => homeRows(this.tree, {
       folds: this.saved.folds, showClosed: this.saved.showClosed, topLevel: this.can("top_level"), mode,
+      moreRecent: this.moreRecent,
       ...this.treeConversationOptions(now),
     }));
   }
@@ -1479,6 +1482,10 @@ export class App {
         }
         if (row.action === "older") return row.topicId ? this.showOlder(row.topicId) : this.loadOlder();
         if (row.action === "trash") return this.loadOlder("trash");
+        if (row.action === "more-recent" || row.action === "fewer-recent") {
+          this.moreRecent = row.action === "more-recent" ? this.moreRecent + RECENT_STEP : 0;
+          return this.redraw();
+        }
     }
   }
 

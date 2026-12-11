@@ -42,7 +42,7 @@ describe("a conversation that needs Alan while it works", () => {
 
   it("is in Recent with the rest, and among what runs", () => {
     expect(running(data).map((c) => c.id)).toEqual(["w"]);
-    expect(recent(data).map((c) => c.id).sort()).toEqual(["n", "w"]);
+    expect(recent(data).shown.map((c) => c.id).sort()).toEqual(["n", "w"]);
     expect(isWorking(needsAndWorking) && !isWorking(needsOnly)).toBe(true);
   });
 });
