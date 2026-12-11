@@ -81,7 +81,7 @@ test("a running turn shows its activity and can be stopped; a reply is drawn as 
   await expect(row(page, "conv", "Monday: dentist")).toBeVisible();
 
   await control.script(s.plan.id, [
-    { outcome: "reply", text: "never said", run_s: 10, activity: [{ say: "Searching first." }, { tool: "WebSearch", detail: "dentists near me" }, { say: "Checking your notes." }, { tool: "Read", detail: "notes/health.md" }] },
+    { outcome: "reply", text: "never said", run_s: 10, activity: [{ say: "Searching first." }, { tool: "WebSearch", detail: "dentists near me" }, { tool: "Bash", detail: "docker ps", remote: "homelab" }, { say: "Checking your notes." }, { tool: "Read", detail: "notes/health.md" }] },
     { outcome: "reply", text: "Here you go:\n\n```python\nprint('hello')\n```\n\n- one\n- **two**", run_s: 0.05 },
   ]);
   await keys(page, "i");
@@ -91,7 +91,10 @@ test("a running turn shows its activity and can be stopped; a reply is drawn as 
   await expect(live).toHaveAttribute("role", "status");
   await expect(live).toHaveAttribute("aria-label", /^working/);
   await expect(live).toHaveAttribute("data-run", "working");
-  await expect(live.locator(".liveitem")).toHaveText(["WebSearchdentists near me", "Readnotes/health.md"]);
+  await expect(live.locator(".liveitem")).toHaveText(["WebSearchdentists near me", "Bashhomelabdocker ps", "Readnotes/health.md"]);
+  // a remote-workspace call (2.28) is its built-in tool with the workspace as a badge
+  await expect(live.locator(".step-remote")).toHaveText("homelab");
+  if (process.env.SHOT) await live.screenshot({ path: process.env.SHOT });
   // narration reads as plain text, no bullet; only the latest is in full text colour
   await expect(live.locator(".step-narration")).toHaveText(["Searching first.", "Checking your notes."]);
   await expect(live.locator(".step-narration.latest")).toHaveText("Checking your notes.");
