@@ -370,7 +370,8 @@ Where it differs from section 8:
   command sinks below one that just said something (Alan, 2026-12-05: Running and Recent were one list; a
   separate Running section had been his choice on 2026-11-28). Below it, "Show more (N)" adds three more of the
   other live ones at a time (`RECENT_STEP`) and "Show fewer" goes back to three (Alan, 2026-12-11); how many
-  are shown is the tab's own and a reload forgets it. `Space x x` jumps to the first one that needs
+  are shown is the tab's own and a reload forgets it. Those rows stay in line under Recent (not in the footer),
+  in line with its label, and Topics starts close below them (Alan, 2026-12-11; `e2e/more.spec.ts`). `Space x x` jumps to the first one that needs
   him there; `]r` / `[r` still step through what runs.
 - **One sidebar, no topic screen.** Home is the only list: beside it is the conversation, or a
   topic's details when they are asked for. On a topic row `l`, `za`, `zo` and `Enter` (and a click

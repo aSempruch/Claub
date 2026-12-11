@@ -321,7 +321,10 @@ export function Home() {
   const n = numbering(app, "home");
   const pins = rows.filter((r) => r.kind === "pin");
   const rest = rows.filter((r) => r.kind !== "pin" && r.key !== "h:pinned");
-  const footer = rest.filter((r) => r.kind === "action" && !r.topicId);
+  // The footer holds the tree's own actions (New topic, Show closed); a tree's "Show older" and Recent's
+  // "Show more"/"Show fewer" stay in line where they are.
+  const inFooter = (r: Row) => r.kind === "action" && !r.topicId && r.action !== "more-recent" && r.action !== "fewer-recent";
+  const footer = rest.filter(inFooter);
   return (
     <section class={"pane home" + (app.pane === "home" ? " focused" : "")} data-pane="home" aria-label="Home">
       <header class="panehead">
@@ -358,7 +361,7 @@ export function Home() {
             </div>
           </>
         )}
-        {rest.filter((r) => r.kind !== "action" || r.topicId).map((row) => <HomeRow key={row.key} app={app} row={row} n={n} />)}
+        {rest.filter((r) => !inFooter(r)).map((row) => <HomeRow key={row.key} app={app} row={row} n={n} />)}
         <div class="footrow">{footer.map((row) => <HomeRow key={row.key} app={app} row={row} n={n} />)}</div>
       </div>
       <FilterLine app={app} pane="home" />

@@ -461,3 +461,25 @@ test("Home follows the open conversation: Ctrl-o and Ctrl-i move its cursor, the
   await expect(cursor).toHaveAttribute("data-key", `tc:${s.plan.id}`);
   await expect(home.locator(`.row.open[data-key="tc:${s.plan.id}"]`)).toBeVisible();
 });
+
+// 2026-12-11, Alan: "Show more" sat in the footer beside "New topic", and on a phone Topics started far below it.
+test("Recent's Show more sits under Recent, with Topics close below it", async ({ page }) => {
+  const s = await seedSmall();
+  for (const n of [1, 2, 3]) await control.chat(s.id("Shopping"), `Errand ${n}`, "Noted.", { title: `Errand ${n}` });
+  await open(page);
+  const home = page.locator('[data-pane="home"]');
+  const more = home.locator('.row[data-key="a:more-recent"]');
+  await expect(more).toHaveText(/Show more \(\d+\)/);
+  // In line under Recent's last conversation, right before the Topics label, not in the footer.
+  await expect(home.locator(".footrow .row.action.more-recent")).toHaveCount(0);
+  await expect(more.locator("xpath=following-sibling::*[1]")).toHaveText(/topics/i);
+  await expect(more.locator("xpath=preceding-sibling::*[1]")).toHaveAttribute("data-key", /^rec:/);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await expect.poll(async () => {
+    const m = (await more.boundingBox())!;
+    const label = (await home.locator(".section", { hasText: /topics/i }).boundingBox())!;
+    return label.y - (m.y + m.height);
+  }).toBeLessThan(1);
+  await expect(home.locator(".section", { hasText: /topics/i })).toHaveCSS("padding-top", "4px");
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/recent-more.png` });
+});
