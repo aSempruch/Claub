@@ -33,9 +33,12 @@ KEEP = 50
 
 def activity_item(index: int, name: str, tool_input: Any, subagent: bool, workspace: Path | None = None) -> dict:
     info = tool_info(name, tool_input, workspace)
-    return {"id": f"a_{index}", "kind": "tool", "tool": info.tool, "server": info.server, "label": info.label,
+    item = {"id": f"a_{index}", "kind": "tool", "tool": info.tool, "server": info.server, "label": info.label,
             "detail": info.detail or None, "changing": info.changing, "subagent": bool(subagent),
             "text": None, "at": time.time()}
+    if info.remote:
+        item["remote"] = info.remote
+    return item
 
 
 def narration_item(index: int, text: str) -> dict:

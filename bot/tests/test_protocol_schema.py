@@ -210,7 +210,9 @@ def test_every_example_of_what_the_server_sends_carries_every_field() -> None:
     allowed = {"Error.details", "CancelPush.reminder_id", "CancelPush.call_id", "CancelPush.conversation_id",
                "CancelPush.through",
                # Absent on every agent's topic by design (2.15): only a machine's topics carry it.
-               "Topic.machine"}
+               "Topic.machine",
+               # Only on a remote-workspace call (2.28).
+               "ActivityItem.remote"}
     missing = []
     for path in sorted((root / "examples").glob("*.json")):
         name = path.name.split(".")[0]
@@ -228,6 +230,6 @@ def test_the_server_and_the_fake_speak_the_schemas_version() -> None:
 
     from claude_assistant.app_wire import PROTOCOL as SERVER
     version = _schema()["x-protocol"]
-    assert SERVER == version == {"major": 2, "minor": 27}
+    assert SERVER == version == {"major": 2, "minor": 28}
     fake = (PROTOCOL / "fake" / "fake_claub.py").read_text()
     assert re.search(r'^PROTOCOL = \{"major": 2, "minor": (\d+)\}', fake, re.M).group(1) == str(version["minor"])

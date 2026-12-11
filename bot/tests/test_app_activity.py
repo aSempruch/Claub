@@ -175,3 +175,36 @@ def test_a_step_reaches_the_socket_before_the_text_written_after_it() -> None:
                      ("reply_delta", "\n\n"), ("reply_delta", "The blue one.")]
     for frame in hub.frames:
         v2_valid("ServerFrame", frame)
+
+
+def test_a_remote_workspace_call_is_drawn_as_the_builtin_it_mirrors_on_its_workspace() -> None:
+    """remote-workspace tools look like Bash, Read, Edit… with the workspace they run on, not as MCP calls."""
+    from claude_assistant.turn_events import ToolInfo, tool_info
+
+    assert tool_info("mcp__remote-workspace__exec", {"workspace": "deploy", "command": "docker ps\n-a"}) == ToolInfo(
+        "Bash", None, "Bash", "docker ps -a", False, "deploy")
+    assert tool_info("mcp__remote-workspace__exec", {"target": "mac", "command": "ls"}).remote == "mac"
+    edit = tool_info("mcp__remote-workspace__edit_file", {"workspace": "ha", "path": "configuration.yaml"})
+    assert (edit.label, edit.detail, edit.changing, edit.remote) == ("Edit", "configuration.yaml", True, "ha")
+    assert tool_info("mcp__remote-workspace__edit_file", {"workspace": "ha", "files": [{}, {}]}).detail == "2 files"
+    assert tool_info("mcp__remote-workspace__search_files", {"workspace": "w", "pattern": "TODO"}).label == "Grep"
+    opened = tool_info("mcp__remote-workspace__open_workspace", {"target": "homelab", "root": "/srv", "name": "w"})
+    assert (opened.label, opened.detail, opened.remote) == ("Connect", "/srv", "homelab")
+    # A tool it doesn't know yet keeps its own name; one with no workspace is still remote.
+    new = tool_info("mcp__remote-workspace__tail_log", {"workspace": "w", "unit": "claub"})
+    assert (new.label, new.detail, new.remote, new.server) == ("tail_log", "claub", "w", None)
+    assert tool_info("mcp__remote-workspace__list_workspaces", {}).remote == "remote"
+    # Any other server, and the same tool names elsewhere, stay as they were.
+    other = tool_info("mcp__sandbox__exec", {"command": "ls"})
+    assert (other.server, other.label, other.remote) == ("sandbox", "sandbox.exec", None)
+    item = activity_item(1, "mcp__remote-workspace__read_file", {"workspace": "w", "path": "a.md"}, False)
+    assert (item["tool"], item["server"], item["remote"]) == ("Read", None, "w")
+    v2_valid("ActivityItem", item)
+    assert "remote" not in activity_item(2, "Read", {"file_path": "/a"}, False)
+
+
+def test_discord_names_the_workspace_of_a_remote_call() -> None:
+    from claude_assistant.discord_activity import describe_tool_call
+
+    call = describe_tool_call("mcp__remote-workspace__exec", {"workspace": "deploy", "command": "ls"})
+    assert call.head == "-# \N{PERSONAL COMPUTER} Bash on deploy" and call.preview == "ls"

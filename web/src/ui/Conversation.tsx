@@ -8,7 +8,7 @@ import { modelChoiceFor, modelInfo, resolveDefaultEffort } from "../model/modeli
 import type { App, ConvRow } from "./app.ts";
 import { useApp, useLiveReply, useTick } from "./hooks.ts";
 import { conversationMenu } from "./Home.tsx";
-import { Back, Chevron, ChevronUp, EditIcon, FileDoc, Fold, Globe, Layers, More, Paperclip, Phone, Pin, Plug, Restart, Search, Send, Spark, Terminal } from "./icons.tsx";
+import { Back, Chevron, ChevronUp, EditIcon, FileDoc, Fold, Globe, Layers, More, Paperclip, Phone, Pin, Plug, Restart, Search, Send, Server, Spark, Terminal } from "./icons.tsx";
 import { pastesFiles, sizeText } from "../model/attaching.ts";
 import { DictatingRow, DictationBar, MicButton } from "./Dictation.tsx";
 import { LiveThrottle, renderMarkdown } from "./markdown.ts";
@@ -108,6 +108,7 @@ function ToolStep(props: { item: ActivityItem; now: boolean; railTop: boolean; r
       <span class="step-body">
         <span class="step-ico" aria-hidden="true"><ToolIcon item={item} /></span>
         <b class={now ? "shimmer" : undefined}>{line.label}</b>
+        {item.remote && <span class="step-remote" title={`On ${item.remote}`}><Server />{item.remote}</span>}
         {item.subagent && <span class="step-sub">sub</span>}
         {line.detail && <span class="step-detail">{line.detail}</span>}
       </span>

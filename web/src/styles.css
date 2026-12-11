@@ -334,6 +334,9 @@ button.seg:hover { text-decoration: underline; }
 .liveitem b { font: 500 12px/18px var(--sans); color: var(--text-2); flex: none; }
 .liveitem.changing b { color: var(--text); }
 .liveitem.now b { font-weight: 600; color: var(--accent); }
+/* A remote-workspace call: the built-in tool's name, then the workspace it ran on. */
+.step-remote { display: inline-flex; align-items: center; gap: 3px; font: 500 10.5px/14px var(--mono); color: var(--accent); background: var(--accent-tint); border-radius: 4px; padding: 0 5px; align-self: center; flex: none; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-remote svg { flex: none; }
 .step-sub { font: 500 9.5px/12px var(--mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 4px; padding: 1px 4px; align-self: center; flex: none; }
 .step-detail { font: 400 11.5px/18px var(--mono); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 /* Expanded: the tool's name on its own line, its detail below at full width (a long name takes no column). */

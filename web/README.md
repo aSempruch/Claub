@@ -242,7 +242,9 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   composer's border at constant speed (silver and slower while queued, softened while writing). The running turn shows
   its latest 12 steps ("N earlier steps" shows the rest) and keeps them while the reply is written; a
   finished turn folds into a raised surface capsule (`ActivityFold`) that unfolds to the same rail.
-  Test: `e2e/more.spec.ts` "a running turn shows its activity…".
+  Test: `e2e/more.spec.ts` "a running turn shows its activity…". A remote-workspace call (protocol 2.28,
+  `ActivityItem.remote`) comes as the built-in tool it mirrors (`Bash`, `Read`, `Edit`…) and is drawn
+  as one, with an accent badge (server icon + workspace name, `.step-remote`) after the name (Alan 2026-12-10).
 - **Steered messages** (a send that joined the running turn) are drawn among that turn's live steps,
   before the first step that came after them (`at`), not under the message that started the turn;
   when the turn ends they return to the thread, and the turn's unfolded steps show them in place too

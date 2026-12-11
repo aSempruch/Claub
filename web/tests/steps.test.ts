@@ -43,6 +43,9 @@ describe("timeline rail helpers", () => {
     expect(toolCategory({ ...item("a", 1), tool: "WebFetch" })).toBe("web");
     expect(toolCategory({ ...item("a", 1), tool: "Bash" })).toBe("terminal");
     expect(toolCategory({ ...item("a", 1), tool: "exec", server: "remote-workspace" })).toBe("mcp");
+    // 2.28: a remote-workspace call comes as the built-in it mirrors, so it takes that one's icon.
+    expect(toolCategory({ ...item("a", 1), tool: "Bash", remote: "homelab" })).toBe("terminal");
+    expect(toolCategory({ ...item("a", 1), tool: "List", remote: "homelab" })).toBe("search");
   });
 
   it("computes turn span in whole seconds when at least 1s", () => {

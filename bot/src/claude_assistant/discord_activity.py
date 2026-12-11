@@ -107,7 +107,8 @@ def _call(info: ToolInfo, subagent: bool) -> ToolCall:
     icon = _ICONS.get(info.tool, _DEFAULT_ICON) if info.server is None else _DEFAULT_ICON
     nested = "\N{DOWNWARDS ARROW WITH TIP RIGHTWARDS} " if subagent else ""
     # The detail goes in a code span; it has no backticks to end it.
-    return ToolCall(f"-# {nested}{icon} {info.label}", info.detail, info.changing)
+    on = f" on {info.remote}" if info.remote else ""
+    return ToolCall(f"-# {nested}{icon} {info.label}{on}", info.detail, info.changing)
 
 
 def _narration(text: str) -> list[_Item]:

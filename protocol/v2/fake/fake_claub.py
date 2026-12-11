@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 27}
+PROTOCOL = {"major": 2, "minor": 28}
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
@@ -721,6 +721,8 @@ class State:
                     item = {"id": f"a_{i + 1}", "kind": "tool", "tool": tool, "server": None, "label": tool,
                             "detail": a.get("detail"), "changing": tool in ("Edit", "Write", "Bash"),
                             "subagent": False, "text": None, "at": self.now()}
+                    if a.get("remote"):  # a remote-workspace call (2.28)
+                        item["remote"] = a["remote"]
                 turn.items.append(item)
                 self.ephemeral({"type": "activity", "conversation_id": conv["id"], "turn_id": turn.id,
                                 "items": [item], "reset": False})

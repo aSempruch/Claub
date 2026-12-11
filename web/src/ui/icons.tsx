@@ -67,6 +67,10 @@ export const EditIcon = (p: { size?: number }) => (
 export const Plug = (p: { size?: number }) => (
   <Svg size={p.size ?? 13}><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z" /></Svg>
 );
+/** A host elsewhere: a remote-workspace call's badge. */
+export const Server = (p: { size?: number }) => (
+  <Svg size={p.size ?? 10}><rect x="3" y="4" width="18" height="7" rx="2" /><rect x="3" y="13" width="18" height="7" rx="2" /><path d="M7 7.5h.01M7 16.5h.01" /></Svg>
+);
 export const Globe = (p: { size?: number }) => (
   <Svg size={p.size ?? 13}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18" /></Svg>
 );

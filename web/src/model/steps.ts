@@ -34,8 +34,8 @@ export type ToolCategory = "mcp" | "file" | "search" | "edit" | "web" | "termina
 export function toolCategory(item: ActivityItem): ToolCategory {
   if (item.server) return "mcp";
   const name = (item.tool ?? item.label ?? "").toLowerCase();
-  if (name === "read" || name === "read_file" || name === "notebookread") return "file";
-  if (name === "grep" || name === "glob" || name === "websearch" || name === "search" || name === "search_files" || name === "find_files" || name === "list_directory") return "search";
+  if (name === "read" || name === "read_file" || name === "notebookread" || name === "download") return "file";
+  if (name === "grep" || name === "glob" || name === "websearch" || name === "search" || name === "search_files" || name === "find_files" || name === "list_directory" || name === "list") return "search";
   if (name === "edit" || name === "write" || name === "multiedit" || name === "notebookedit" || name === "edit_file" || name === "write_file") return "edit";
   if (name === "webfetch" || name.startsWith("browser_")) return "web";
   return "terminal";

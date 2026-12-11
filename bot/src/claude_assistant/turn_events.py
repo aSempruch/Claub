@@ -36,6 +36,20 @@ _CHANGING_TOOLS = {
     "Write", "Edit", "MultiEdit", "NotebookEdit",
     "write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content",
 }
+# The remote-workspace MCP server's tools mirror the built-in ones on another host, so a call of one
+# is drawn as that built-in tool on its workspace: tool -> (the built-in it mirrors, its detail key).
+# A server by another name, or none at all, is an ordinary MCP server.
+REMOTE_SERVER = "remote-workspace"
+_REMOTE_TOOLS = {
+    "exec": ("Bash", "command"), "read_file": ("Read", "path"), "write_file": ("Write", "path"),
+    "edit_file": ("Edit", "path"), "search_files": ("Grep", "pattern"), "find_files": ("Glob", "pattern"),
+    "list_directory": ("List", "path"), "download_file": ("Download", "path"),
+    "open_workspace": ("Connect", "root"), "close_workspace": ("Disconnect", None),
+    "list_workspaces": ("Workspaces", None), "open_terminal": ("Terminal", "command"),
+    "terminal_io": ("Terminal", "input"), "close_terminal": ("Terminal", None),
+    "list_terminals": ("Terminal", None), "request_sudo_access": ("Sudo", "reason"),
+}
+_REMOTE_CHANGING = {"write_file", "edit_file"}
 
 
 @dataclass(frozen=True)
@@ -77,7 +91,10 @@ class ToolInfo:
     a built-in tool); ``label`` names both (``hass.get_state``). ``detail``
     is the argument that says what the call is about, on one short line (a
     path relative to the workspace, a query, a command), or empty.
-    ``changing`` marks a call that changes a file.
+    ``changing`` marks a call that changes a file. ``remote`` names the
+    host or workspace a remote-workspace call runs on (``REMOTE_SERVER``);
+    such a call is described as the built-in tool it mirrors (``Bash``,
+    ``Read``), with no server.
     """
 
     tool: str
@@ -85,6 +102,7 @@ class ToolInfo:
     label: str
     detail: str
     changing: bool
+    remote: str | None = None
 
 
 def tool_info(name: str, tool_input: Any, workspace: Path | None = None) -> ToolInfo:
@@ -93,6 +111,8 @@ def tool_info(name: str, tool_input: Any, workspace: Path | None = None) -> Tool
     if name.startswith("mcp__"):
         server, _, tool = name[len("mcp__"):].partition("__")
         label = f"{server}.{tool}" if tool else server
+        if server == REMOTE_SERVER and tool:
+            return _remote_info(tool, tool_input if isinstance(tool_input, dict) else {})
     key = _DETAIL_KEYS.get(name)
     value = tool_input.get(key) if key and isinstance(tool_input, dict) else None
     if value is None and key is None and isinstance(tool_input, dict):
@@ -101,18 +121,33 @@ def tool_info(name: str, tool_input: Any, workspace: Path | None = None) -> Tool
             if isinstance(item, str) and item.strip():
                 key, value = candidate, item
                 break
-    detail = ""
-    if isinstance(value, str) and value.strip():
-        if key in _PATH_KEYS and workspace is not None:
-            prefix = workspace.as_posix().rstrip("/") + "/"
-            if value.startswith(prefix):
-                value = value[len(prefix):]
-        # One line; no backticks, so a client may show it as code (v2 has served it so since 2.0).
-        value = re.sub(r"\s+", " ", value.replace("`", "'")).strip()
-        if len(value) > DETAIL_CHARS:
-            value = value[:DETAIL_CHARS - 1] + "\N{HORIZONTAL ELLIPSIS}"
-        detail = value
-    return ToolInfo(tool, server, label, detail, name in _CHANGING_TOOLS)
+    if isinstance(value, str) and key in _PATH_KEYS and workspace is not None:
+        prefix = workspace.as_posix().rstrip("/") + "/"
+        if value.startswith(prefix):
+            value = value[len(prefix):]
+    return ToolInfo(tool, server, label, _one_line(value), name in _CHANGING_TOOLS)
+
+
+def _remote_info(tool: str, args: dict) -> ToolInfo:
+    """A remote-workspace call as the built-in tool it mirrors, on its workspace (or host)."""
+    builtin, key = _REMOTE_TOOLS.get(tool, (tool, None))
+    value = args.get(key) if key else None
+    if tool == "edit_file" and not value and isinstance(args.get("files"), list):
+        value = f"{len(args['files'])} files"
+    elif tool == "list_directory" and not value:
+        value = "."
+    elif tool not in _REMOTE_TOOLS:
+        value = next((v for k, v in args.items() if k not in ("workspace", "target") and isinstance(v, str) and v.strip()), None)
+    where = next((args[k] for k in ("workspace", "target", "name") if isinstance(args.get(k), str) and args[k].strip()), "")
+    return ToolInfo(builtin, None, builtin, _one_line(value), tool in _REMOTE_CHANGING, _one_line(where) or "remote")
+
+
+def _one_line(value: Any) -> str:
+    """*value* on one short line with no backticks (so a client may show it as code; v2 has since 2.0), or empty."""
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    value = re.sub(r"\s+", " ", value.replace("`", "'")).strip()
+    return value[:DETAIL_CHARS - 1] + "\N{HORIZONTAL ELLIPSIS}" if len(value) > DETAIL_CHARS else value
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,13 @@
+{
+  "id": "a_6",
+  "kind": "tool",
+  "tool": "Bash",
+  "server": null,
+  "label": "Bash",
+  "detail": "docker ps --format '{{.Names}}'",
+  "changing": false,
+  "subagent": false,
+  "text": null,
+  "at": 1794078002.4,
+  "remote": "homelab"
+}
