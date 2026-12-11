@@ -829,6 +829,8 @@ class State:
         if msg["role"] == "user" or msg["kind"] in ("activity", "note", "call") or msg["reminder_id"]:
             return
         conv = self.conversations[msg["conversation_id"]]
+        if msg["role"] == "agent" and conv.get("background_tasks"):
+            return  # still working in the background: unread, not pushed, until the work is over
         level = self.derive(conv)["attention"]
         if level == "none" or conv["id"] in self.ask_open:
             return

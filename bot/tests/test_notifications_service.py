@@ -332,3 +332,31 @@ def test_alans_own_message_withdraws_what_was_pushed_for_the_conversation(h) -> 
     eventually(lambda: any(d["type"] == "cancel" for d in fcm(h, "tok-phone")))
     cancel = next(d for d in fcm(h, "tok-phone") if d["type"] == "cancel")
     assert cancel["conversation_id"] == cid
+
+
+def test_a_reply_while_the_agent_still_works_in_the_background_is_unread_but_not_pushed(h) -> None:
+    """Alan, 2026-12-11: a "still publishing, then I'll deploy" reply notified like a finished one. A reply while
+    the conversation's process still runs a background task, or with a continuation pending, pushes nothing; the
+    reply once that work is over pushes as usual."""
+    devices(h, tab=False)
+    cid = conversation(h)
+    h.store.conversations.set_background(cid, [{"id": "b1", "description": "publish", "kind": "bash"}])
+    say(h, cid, "The app is publishing now. Once it's out I'll deploy.")
+    assert fcm(h, "tok-phone") == []
+    assert h.app.v2.wire.conversations_by_id([cid])[cid]["attention"] == "needs_you"  # still unread
+    h.store.conversations.set_background(cid, [])
+    h.store.continuations.set(cid, "verify the deploy", due_at=time.time() + 3600)
+    say(h, cid, "Deploying now.")
+    assert fcm(h, "tok-phone") == []
+    h.store.continuations.cancel(cid)
+    say(h, cid, "Deployed and verified.")
+    assert [d["body"] for d in fcm(h, "tok-phone")] == ["Deployed and verified."]
+
+
+def test_a_failure_still_pushes_while_background_work_runs(h) -> None:
+    devices(h, tab=False)
+    cid = conversation(h)
+    h.store.conversations.set_background(cid, [{"id": "b1", "description": "publish", "kind": "bash"}])
+    assert h.run(h.app.note, "main", cid, Notice("failure", "Agent stalled: boom"))
+    settle(h)
+    assert [d["body"] for d in fcm(h, "tok-phone")] == ["Agent stalled: boom"]

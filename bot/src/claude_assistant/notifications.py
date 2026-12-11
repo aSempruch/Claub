@@ -27,6 +27,12 @@ The rules for a message, in order:
    no push and silences nobody.
 5. In quiet hours a device with ``silent_push`` gets it silent; one
    without (a browser) does not get it.
+
+An agent's message while its conversation is still working, its process
+running a background task or a continuation pending, is not pushed at all:
+it stays unread, and the message once that work is over pushes as usual
+(Alan, 2026-12-11: only "it's done" should notify). An agent that needs him
+meanwhile uses ``reach_user``. Failures and Claub's alerts push regardless.
 """
 from __future__ import annotations
 
@@ -237,6 +243,11 @@ class Notifications:
         )
         return where, body, tree.resolved(topic.id)["notify"].value
 
+    def _still_working(self, conversation_id: str) -> bool:
+        """Its process runs a background task, or a continuation will wake it: the agent is not done yet."""
+        conversation = self.store.conversations.get(conversation_id)
+        return bool(conversation and conversation.background) or self.store.continuations.pending(conversation_id) is not None
+
     def _quiet(self, now: float) -> bool:
         hours = self.reach.settings().quiet_hours if self.reach is not None else None
         return hours is not None and hours.contains(datetime.fromtimestamp(now, timezone.utc))
@@ -257,6 +268,8 @@ class Notifications:
         if not alert and not pushable(role=message.role, notice=message.notice, reminder_id=message.reminder_id):
             return
         cid = message.conversation_id
+        if not alert and message.role == "agent" and self._still_working(cid):
+            return
         now = self._clock()
         found = self._where(cid)
         if found is None:

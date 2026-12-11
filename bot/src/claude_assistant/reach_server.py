@@ -62,7 +62,10 @@ def create_reach_server(core: ClaubCore, *, auth: HarnessAuth) -> fastmcp.FastMC
         heartbeat finding, a finished job, something they asked to be
         reminded of. When you are answering them in a conversation, just
         reply as usual; a reply arrives once as an ordinary notification and
-        needs no tool. The message goes into this conversation when it is
+        needs no tool. A reply while you still have a background task
+        running or a continuation pending notifies nobody (it waits in the
+        app, unread): use this only when the user needs to know before
+        you are done. The message goes into this conversation when it is
         one in the app, and otherwise opens a new one there.
 
         Steps, quietest first (quiet < bubble < nag < call):
