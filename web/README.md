@@ -368,7 +368,7 @@ Where it differs from section 8:
   second line says what runs, as in the old Running section) and the three newest other live ones (`RECENT_N`
   in `src/model/tree.ts`, `recent()`), all newest first by last activity, so a conversation that only runs a long
   command sinks below one that just said something (Alan, 2026-12-05: Running and Recent were one list; a
-  separate Running section had been his choice on 2026-11-28). Below it, "Show more (N)" adds ten more of the
+  separate Running section had been his choice on 2026-11-28). Below it, "Show more (N)" adds three more of the
   other live ones at a time (`RECENT_STEP`) and "Show fewer" goes back to three (Alan, 2026-12-11); how many
   are shown is the tab's own and a reload forgets it. `Space x x` jumps to the first one that needs
   him there; `]r` / `[r` still step through what runs.

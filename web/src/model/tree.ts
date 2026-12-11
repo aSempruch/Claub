@@ -264,8 +264,8 @@ export function needsYou(data: Data): Conversation[] {
 
 /** How many conversations Recent lists besides those that need Alan or work (who are always in it). */
 export const RECENT_N = 3;
-/** How many more conversations each "Show more" under Recent adds (Alan, 2026-12-11: more than three on demand). */
-export const RECENT_STEP = 10;
+/** How many more conversations each "Show more" under Recent adds (Alan, 2026-12-11: three more at a time). */
+export const RECENT_STEP = 3;
 
 /**
  * Whether the agent works in the conversation: a turn runs or waits, or something it started runs in the
