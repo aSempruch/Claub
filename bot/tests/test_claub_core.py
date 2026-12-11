@@ -129,6 +129,31 @@ async def test_a_firing_of_a_child_topics_schedule_starts_its_conversation_there
 
 
 @pytest.mark.asyncio
+async def test_a_scheduled_post_leaves_out_the_turns_narration(core, fake) -> None:
+    """Alan reads a firing's result, not its "now I'll check X" lines; they stay in the transcript (``said``)."""
+    result = TurnResult("Checking mail.\n\nNothing new.", reply="Nothing new.", narration=("Checking mail.",))
+    core.runtime.run_turn = AsyncMock(return_value=result)
+    await core.handle_scheduled("main", "check")
+    assert fake.post_new_conversation.await_args.args[2] == "Nothing new."
+
+
+@pytest.mark.asyncio
+async def test_a_heartbeat_post_leaves_out_the_turns_narration(core, fake) -> None:
+    result = TurnResult("Looking.\n\nAll quiet.", reply="All quiet.", narration=("Looking.",))
+    core.runtime.run_turn = AsyncMock(return_value=result)
+    await core.handle_heartbeat_escalation("main", "chain is dead")
+    assert fake.post_new_conversation.await_args.args[2] == "All quiet."
+
+
+@pytest.mark.asyncio
+async def test_a_no_post_in_the_narration_still_opts_out(core, fake) -> None:
+    result = TurnResult("[NO_POST] nothing to say\n\nok", reply="ok", narration=("[NO_POST] nothing to say",))
+    core.runtime.run_turn = AsyncMock(return_value=result)
+    assert await core.handle_scheduled("main", "check") == "no_post"
+    fake.post_new_conversation.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_scheduled_no_post_leaves_the_conversation_without_a_thread(core, fake) -> None:
     core.runtime.run_turn = AsyncMock(return_value=TurnResult("[NO_POST]"))
     await core.handle_scheduled("main", "check")

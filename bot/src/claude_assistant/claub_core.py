@@ -1794,10 +1794,10 @@ class ClaubCore:
             self.runtime.store.firings.set_conversation(firing_id, conv)
         replies: list[int] = []
         try:
-            result = (await self.runtime.run_turn(
+            turn = await self.runtime.run_turn(
                 agent_name, prompt, conv=conv, kind="schedule", on_reply=replies.append, firing_id=firing_id,
                 priority="scheduled",
-            )).text
+            )
         except Cleared:
             log.info("Scheduled task for %s was dropped (Stop or /clear)", agent_name)
             return "dropped"
@@ -1810,9 +1810,12 @@ class ClaubCore:
             await self.notify(agent_name, f"Scheduled task failed: {e}")
             return "failed"
 
-        if "[NO_POST]" in result:
+        if "[NO_POST]" in turn.text:
             log.info("Agent %s opted out of posting", agent_name)
             return "no_post"
+        # The user gets the reply, not the narration between its steps (it stays in the transcript); a turn
+        # that ended on a tool call has only narration, which then stands in.
+        result = turn.reply or turn.text
 
         await connector.post_new_conversation(
             agent_name, conv, result, kind="schedule", title_source=prompt + "\n\n" + result,
@@ -1921,10 +1924,10 @@ class ClaubCore:
                 log.warning("%s: could not post its wake notice in %s", what, conv.id, exc_info=True)
         replies: list[int] = []
         try:
-            result = (await self.runtime.run_turn(
+            turn = await self.runtime.run_turn(
                 agent, prompt, conv=conv.id, kind="schedule", on_reply=replies.append, priority="scheduled",
                 **({"firing_id": firing_id} if firing_id is not None else {}),
-            )).text
+            )
         except Cleared:
             log.info("%s in %s was dropped (Stop or /clear)", what, conv.id)
             return "dropped"
@@ -1935,9 +1938,10 @@ class ClaubCore:
         except RuntimeError as e:
             await self._note_failure(connector, agent, conv.id, f"{what.split()[0]} failed: {e}")
             raise
-        if "[NO_POST]" in result:
+        if "[NO_POST]" in turn.text:
             log.info("Agent %s opted out of posting (%s)", agent, what)
             return "no_post"
+        result = turn.reply or turn.text
         message_id = replies[-1] if replies else None
         if connector is None:
             await self.outreach.post_new_conversation(
@@ -2006,9 +2010,9 @@ class ClaubCore:
         conv = self.runtime.new_conversation(agent_name, "heartbeat")
         replies: list[int] = []
         try:
-            result = (await self.runtime.run_turn(
+            turn = await self.runtime.run_turn(
                 agent_name, prompt, conv=conv, kind="heartbeat", on_reply=replies.append, priority="scheduled",
-            )).text
+            )
         except Cleared:
             log.info("Heartbeat escalation for %s was dropped (Stop or /clear)", agent_name)
             return
@@ -2019,9 +2023,10 @@ class ClaubCore:
             log.error("Heartbeat escalation failed for %s", agent_name)
             raise
 
-        if "[NO_POST]" in result:
+        if "[NO_POST]" in turn.text:
             log.info("Agent %s opted out of posting (heartbeat)", agent_name)
             return
+        result = turn.reply or turn.text
         await connector.post_new_conversation(
             agent_name, conv, result, kind="heartbeat",
             title_source=result if upkeep else prompt + "\n\n" + result,

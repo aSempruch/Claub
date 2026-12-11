@@ -215,6 +215,11 @@ SUMMARY_INSTRUCTIONS = (
     "outcome, and anything you need from the user[/SUMMARY], then the full report. The app shows the summary "
     "and opens the report when the user taps it; elsewhere both are shown, summary first. Leave it out of "
     "short replies and ordinary back-and-forth."
+    "\n\nA turn that starts with [scheduled …] or [heartbeat …] runs while the user is away, and its reply is "
+    "what they are notified with; only your final reply reaches them, not the text you write between steps. "
+    "Always open that reply with [SUMMARY]one short sentence: what changed that the user should know or act "
+    "on, or that nothing needs them[/SUMMARY], then the details. When nothing changed, that one sentence alone "
+    "is the whole reply."
 )
 
 # Told every process that can ask the user for secrets through the app (``secret_requests``: CLAUB_SECRET_URL).
