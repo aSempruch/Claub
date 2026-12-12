@@ -60,6 +60,10 @@ def derive(*, origin: str, run: str, closed: bool, last_activity_at: float, fact
         or now - last_activity_at < LIVE_S))
     bucket = None
     if live:
-        bucket = ("needs_you" if attention == "needs_you" else "running" if running
+        # A reply posted while it still works (narration mid-turn, a background task's progress) keeps it Running:
+        # Alan sees it working, not a dot, until the work is over (Alan, 2026-12-12). A reminder or a failure
+        # needs him even then. ``attention`` stays needs_you, so the turn's last reply still pushes as one.
+        needs_you = attention == "needs_you" and (not running or reasons != ["reply"])
+        bucket = ("needs_you" if needs_you else "running" if running
                   else "waiting" if facts.pending is not None else "idle")
     return Derived(attention, tuple(reasons), facts.pending, facts.unread, live, bucket)

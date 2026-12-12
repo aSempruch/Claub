@@ -31,6 +31,11 @@ describe("background tasks", () => {
     const c = conversation("c", "t", { bucket: "running", background_tasks: [task("a", 1)] });
     expect(conversationMark(c)).toEqual({ mark: "running", count: 0, at: null, queued: false });
   });
+
+  it("mark a turn whose mid-turn reply is unread as running, as its bucket says (2026-12-12)", () => {
+    const c = conversation("c", "t", { bucket: "running", attention: "needs_you", run: "running" });
+    expect(conversationMark(c)).toEqual({ mark: "running", count: 0, at: null, queued: false });
+  });
 });
 
 describe("a conversation that needs Alan while it works", () => {

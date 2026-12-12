@@ -488,7 +488,9 @@ class State:
             or self.now() - c["last_activity_at"] < LIVE_S))
         bucket = None
         if live:
-            bucket = ("needs_you" if attention == "needs_you" else "running" if running
+            # A reply while it still works keeps it Running; a reminder or a failure needs Alan even then.
+            needs_you = attention == "needs_you" and (not running or reasons != ["reply"])
+            bucket = ("needs_you" if needs_you else "running" if running
                       else "waiting" if f["pending"] else "idle")
         return {"attention": attention, "reasons": reasons, "pending": f["pending"], "unread": f["unread"],
                 "live": live, "bucket": bucket, "pinned": pinned, "last": f["msgs"][-1] if f["msgs"] else None}

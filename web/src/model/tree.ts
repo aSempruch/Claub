@@ -201,7 +201,8 @@ export function modeBadge(tree: Tree, mode: Mode): { needs: number; unread: bool
 }
 
 export function conversationMark(c: Conversation): MarkInfo {
-  if (c.bucket === "needs_you" || c.attention === "needs_you") return { mark: "needs_you", count: 0, at: null };
+  // The server's bucket decides: a reply posted while the conversation still works leaves it running (2026-12-12).
+  if (c.bucket === "needs_you" || (c.attention === "needs_you" && !isWorking(c))) return { mark: "needs_you", count: 0, at: null };
   if (c.run !== "idle" || c.background_tasks?.length) return { mark: "running", count: 0, at: null, queued: c.run === "queued" };
   if (c.attention === "unread") return { mark: "unread", count: 0, at: null };
   if (c.pending) return { mark: "waiting", count: 0, at: c.pending.at };

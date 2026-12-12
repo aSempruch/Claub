@@ -37,7 +37,8 @@ def test_derive_follows_the_attention_table(origin, facts, attention, reasons) -
 
 def test_the_bucket_is_needs_you_then_running_then_waiting_then_idle() -> None:
     pending = ("schedule", NOW + 60)
-    assert _derive(run="running", unread=1, pending=pending).bucket == "needs_you"
+    assert _derive(run="running", open_reminder=True, pending=pending).bucket == "needs_you"
+    assert _derive(run="running", failed_after_mark=True).bucket == "needs_you"
     assert _derive(run="running", pending=pending).bucket == "running"
     assert _derive(run="queued").bucket == "running"
     assert _derive(pending=pending).bucket == "waiting"
@@ -54,3 +55,16 @@ def test_live_is_any_reason_to_stay_and_never_closed_or_in_a_closed_topic() -> N
     assert not _derive(topic_open=False, unread=2).live
     d = _derive(age=old)
     assert d.bucket is None and d.attention == "none"
+
+
+def test_a_reply_while_it_still_works_leaves_it_running() -> None:
+    """Text an agent posts mid-turn or while a background task runs keeps the conversation Running, not
+    Needs you (Alan, 2026-12-12); its attention stays needs_you so the turn's last reply pushes as one."""
+    for run in ("running", "queued"):
+        d = _derive(unread=1, run=run)
+        assert (d.attention, d.reasons, d.bucket) == ("needs_you", ("reply",), "running"), run
+    d = derive(origin="chat", run="idle", closed=False, last_activity_at=NOW, facts=Facts(unread=1), now=NOW,
+               background=True)
+    assert d.bucket == "running"
+    assert _derive(unread=1, open_reminder=True, run="running").bucket == "needs_you"
+    assert _derive(unread=1).bucket == "needs_you"
