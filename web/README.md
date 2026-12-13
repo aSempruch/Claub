@@ -198,7 +198,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   conversation's own effort in the same PATCH; "Other model…" opens the typed Model prompt (`<leader>co`). Every model
   pill (these, a draft's, Settings' pinned and per-model effort lists) starts with its provider's mark in color
   (`modelProvider`, `ModelMark` in `src/ui/icons.tsx`: Claude orange, Gemini's gradient, OpenAI's for GPT/Codex in
-  the text color; on a chosen pill on a small white disc), 14px so the pill keeps its height (Alan 2026-12-13); the
+  the text color; the same on a chosen pill, no disc behind it), 14px so the pill keeps its height (Alan 2026-12-13); the
   usage meter uses the same marks in gray. Rules: `src/model/modelinfo.ts`; tests
   `tests/modelinfo.test.ts`, `e2e/pinned.spec.ts` (the fake's `POST /_test/context`).
 - **Secret requests** (2.18): when an agent asks for a password or token, the request is a card docked

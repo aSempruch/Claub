@@ -126,7 +126,7 @@ export const ProviderMark = (p: { provider: string; size?: number }) => {
 };
 
 /** A model pill's provider mark (`modelProvider`), in its own colors: Claude's orange, Gemini's blue-to-pink
- *  gradient, OpenAI's in the text color. On a chosen (accent-filled) pill it sits on a small white disc. */
+ *  gradient, OpenAI's in the text color; the same on a chosen pill (Alan, 2026-12-13: no disc behind it). */
 export const ModelMark = (p: { provider: string; size?: number }) => {
   const gradient = useId();
   const path = PROVIDER_MARKS[p.provider];

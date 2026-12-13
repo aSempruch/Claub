@@ -835,9 +835,6 @@ button.modelinfo:hover { background: var(--surface-2); }
 .shell.narrow .dictcancel { width: 44px; height: 44px; }
 .shell.narrow .dicttext { font-size: 16px; line-height: 22px; max-height: 110px; }
 @media (prefers-reduced-motion: reduce) { .dictdot, .spinner { animation: none !important; } }
-/* A model pill's provider mark (ModelMark): full color, small enough not to grow the pill; on a chosen pill it sits on
-   a white disc so Gemini's blue and OpenAI's black stay visible on the accent fill. */
-.modelmark { display: inline-flex; align-items: center; justify-content: center; vertical-align: -2px; margin-right: 5px; width: 14px; height: 14px; border-radius: 50%; }
+/* A model pill's provider mark (ModelMark): full color, small enough not to grow the pill, the same chosen or not. */
+.modelmark { display: inline-flex; align-items: center; vertical-align: -2px; margin-right: 5px; }
 .modelmark svg { display: block; }
-.pill.primary .modelmark { background: #fff; color: #000; }
-.pill.primary .modelmark svg { width: 10px; height: 10px; }
