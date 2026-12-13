@@ -838,3 +838,6 @@ button.modelinfo:hover { background: var(--surface-2); }
 /* A model pill's provider mark (ModelMark): full color, small enough not to grow the pill, the same chosen or not. */
 .modelmark { display: inline-flex; align-items: center; vertical-align: -2px; margin-right: 5px; }
 .modelmark svg { display: block; }
+/* A pill that starts with a model mark sits closer to its left edge, so it doesn't look padded there (Alan, 2026-12-13). */
+.pill.small:has(.modelmark) { padding-left: 7px; }
+.shell.narrow .pill.small:has(.modelmark) { padding-left: 11px; }
