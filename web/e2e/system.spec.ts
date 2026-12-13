@@ -90,9 +90,11 @@ test("Home's header fits its pane in every tab, on a wide window and on a phone"
   for (const [width, height] of [[1500, 900], [390, 844], [360, 780]]) {
     await page.setViewportSize({ width, height });
     await open(page, "/");
-    // The tab bar fits too, three tabs on a phone.
-    const bar = page.getByRole("tablist", { name: "Mode" });
-    expect(await bar.evaluate((b) => b.scrollWidth <= b.clientWidth + 0.5), `tabs at ${width}px`).toBe(true);
+    // The tab strip fits too, three tabs and the usage meter on a phone (the tabs scroll sideways if they must).
+    const strip = page.locator("nav.modetabs");
+    expect(await strip.evaluate((b) => b.scrollWidth <= b.clientWidth + 0.5
+      && [...b.children].every((c) => c.getBoundingClientRect().right <= b.getBoundingClientRect().right + 0.5)), `tab strip at ${width}px`).toBe(true);
+    await expect(strip.locator(".usage")).toBeVisible();
     for (const tab of ["Agents", "Playground", "sMedia Faculty"]) {
       await page.getByRole("tab", { name: tab }).click();
       const head = page.locator(".pane.home .panehead");
@@ -123,27 +125,42 @@ test("a long machine title is shown whole: above the meter on a phone, on two li
     await open(page, "/");
     await page.getByRole("tab", { name: "sMedia Faculty" }).click();
     expect(await shape(), `sMedia Faculty at ${width}px`).toEqual({ clipped: false, lines });
-    await expect(page.locator(".pane.home .panehead .usage")).toBeVisible();
+    await expect(page.locator(".pane.home .panehead .usage")).toHaveCount(0);
     await page.getByRole("tab", { name: "Faculty Staging Server" }).click();
     expect(await shape(), `Faculty Staging Server at ${width}px`).toEqual({ clipped: cut, lines: 2 });
   }
 });
 
-// 2026-12-09: the Agents tab lays its header out as a machine's does, so switching tabs does not move it.
-test("on a narrow Home every tab stacks its title over the meter, with the header the same height", async ({ page }) => {
+// 2026-12-09: switching tabs does not move Home's header. 2026-12-13: the usage meter is in the tab strip, not
+// the header, each provider's windows stacked as in the Android app.
+test("with tabs the meter is in the tab strip, stacked, and every tab's header is the same height", async ({ page }) => {
   await seedSmall();
   await control.machine("smedia-faculty", "sMedia Faculty");
+  const now = Date.now() / 1000;
+  const five = { utilization: 0.16, resets_at: now + 7200 }, week = { utilization: 0.58, resets_at: now + 3 * 86400 };
+  await control.usage(five, week, {
+    claude: { label: "Claude", five_hour: five, seven_day: week, observed_at: now },
+    codex: { label: "Codex", five_hour: { utilization: 0.02, resets_at: now + 1800 }, seven_day: week, observed_at: now },
+  });
   for (const [width, height] of [[1500, 900], [390, 844]]) {
     await page.setViewportSize({ width, height });
     await open(page, "/");
+    const meter = page.locator("nav.modetabs > .usage");
+    await expect(meter.locator(".usagegroup")).toHaveCount(2);
+    await expect(page.locator(".pane.home .usage")).toHaveCount(0);
+    const [a, b] = await meter.locator(".usagegroup").all();
+    const [ga, gb] = [(await a.boundingBox())!, (await b.boundingBox())!];
+    expect(gb.x, `providers side by side at ${width}px`).toBeGreaterThanOrEqual(ga.x + ga.width - 0.5);
+    const [w1, w2] = await a.locator(".usagewin").all();
+    const [b1, b2] = [(await w1.boundingBox())!, (await w2.boundingBox())!];
+    expect(b2.y, `windows stacked at ${width}px`).toBeGreaterThanOrEqual(b1.y + b1.height - 0.5);
+    const strip = (await page.locator("nav.modetabs").boundingBox())!;
+    const m = (await meter.boundingBox())!;
+    expect(m.y >= strip.y - 0.5 && m.y + m.height <= strip.y + strip.height + 0.5, `meter inside the strip at ${width}px`).toBe(true);
     const heads: Record<string, number> = {};
     for (const tab of ["Agents", "sMedia Faculty"]) {
       await page.getByRole("tab", { name: tab }).click();
       await page.evaluate(() => document.fonts.ready);
-      const col = page.locator(".pane.home .panehead .titlecol");
-      const [title, meter] = await Promise.all([col.locator("h1").boundingBox(), col.locator(".usage").boundingBox()]);
-      expect(meter!.y, `${tab} at ${width}px: meter under the title`).toBeGreaterThanOrEqual(title!.y + title!.height - 0.5);
-      expect(Math.abs(title!.x - meter!.x), `${tab} at ${width}px: one left edge`).toBeLessThan(1);
       heads[tab] = (await page.locator(".pane.home .panehead").boundingBox())!.height;
     }
     expect(heads["Agents"], `header heights at ${width}px`).toBeCloseTo(heads["sMedia Faculty"], 0);

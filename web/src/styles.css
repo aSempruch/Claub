@@ -723,8 +723,22 @@ button.modelinfo:hover { background: var(--surface-2); }
 @media (prefers-reduced-motion: reduce) { .callbar.ringing, .callicon.ring { animation: none; } }
 
 /* System mode (2.8): the top tabs, and the system half's own accent and monospace titles. */
-.modetabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--hairline); background: var(--bg); flex: none; }
-.modetab { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent;
+/* The tab strip: the tabs, then the usage meter. On a phone too narrow for both, the tabs scroll sideways and
+   the meter stays whole at the end. */
+.modetabs { display: flex; align-items: center; gap: 16px; padding: 0 12px; border-bottom: 1px solid var(--hairline); background: var(--bg); flex: none; }
+.modetablist { display: flex; gap: 2px; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; align-self: stretch; }
+.modetablist::-webkit-scrollbar { display: none; }
+.modetabs > .usage { margin-left: 0; }
+.shell.narrow .modetabs { gap: 8px; padding: 0 8px; }
+.shell.narrow .modetabs > .usage { margin-left: auto; }
+/* On a phone the tabs drop their icons and the meter its gaps, so two tabs and two providers fit at 390px. */
+.shell.narrow .modetab { padding: 0 9px; }
+.shell.narrow .modetab > svg { display: none; }
+.shell.narrow .modetabs > .usage { gap: 7px; }
+.shell.narrow .modetabs > .usage .usagewin { gap: 3px; }
+.shell.narrow .modetabs > .usage .usagelabel { min-width: 0; }
+.shell.narrow .modetabs > .usage .usagebar { width: 18px; }
+.modetab { display: inline-flex; flex: none; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent;
   background: none; color: var(--text-3); font: 500 13px/18px var(--sans); cursor: pointer; margin-bottom: -1px; }
 .modetab:hover { color: var(--text-2); }
 .modetab.open { color: var(--text); border-bottom-color: var(--accent); }
@@ -747,8 +761,8 @@ button.modelinfo:hover { background: var(--surface-2); }
 .pane.home .panehead > .grow { flex: 1 1 0; }
 .pane.home .titlecol > h1 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A machine's title too long for its room wraps onto a second line; only past two does it end in an ellipsis
-   (2026-12-09: "sMedia Fa…" on a phone). On a narrow Home the title (in every tab) sits above the usage meter,
-   which goes to one row, so the title has the width the meter took. */
+   (2026-12-09: "sMedia Fa…" on a phone). On a narrow Home without a tab strip the title sits above the usage
+   meter; with one, the meter is in the strip. */
 .pane.home .panehead > .titlecol { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .pane.home .panehead h1.systemtitle { white-space: normal; }
 .pane.home .panehead h1.systemtitle .link { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
@@ -761,18 +775,10 @@ button.modelinfo:hover { background: var(--surface-2); }
   .pane.home .panehead > .titlecol { flex-direction: column; align-items: flex-start; gap: 3px; }
   .pane.home .titlecol > h1 { max-width: 100%; font-size: 22px; line-height: 28px; text-align: left; }
   .pane.home .panehead h1.systemtitle .link { line-height: 28px; }
-  /* A table (2026-12-10): one row per provider, its 5h and week side by side, each column aligned across rows. */
-  .pane.home .titlecol .usage { display: grid; grid-template-columns: repeat(7, auto); justify-content: start;
-    align-items: center; column-gap: 5px; row-gap: 4px; margin-left: 0; }
-  .pane.home .titlecol .usagegroup, .pane.home .titlecol .usagewins, .pane.home .titlecol .usagewin { display: contents; }
-  .pane.home .titlecol .usagebadge { grid-column: 1; margin-right: 0; }
-  .pane.home .titlecol .usage:not(.multi) { grid-template-columns: repeat(6, auto); }
-  .pane.home .titlecol .usagelabel { min-width: 0; text-align: right; }
-  .pane.home .titlecol .usagewin:nth-child(2) .usagelabel { margin-left: 8px; }
-  .pane.home .titlecol .usagepct { text-align: right; }
 }
 
-/* The subscription's usage beside the title (2.10; multi-provider in 2.20): windows stacked per provider. */
+/* The subscription's usage, in the tab strip or beside Home's title (2.10; multi-provider in 2.20): providers side
+   by side, each one's windows stacked (Alan, 2026-12-13: as in the Android app). */
 .usage { display: inline-flex; flex-direction: row; align-items: center; gap: 10px; margin-left: 4px; flex: none;
   font: 500 10.5px/13px var(--mono); color: var(--text-3); white-space: nowrap; cursor: default; }
 .usagegroup { display: inline-flex; align-items: center; gap: 4px; }

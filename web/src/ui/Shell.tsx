@@ -11,7 +11,7 @@ import { CallBar } from "./CallBar.tsx";
 import { labelBoxes, paintFlash } from "./flash.ts";
 import { ConversationPane } from "./Conversation.tsx";
 import { useApp } from "./hooks.ts";
-import { Home, topicMenu } from "./Home.tsx";
+import { Home, UsageMeter, topicMenu } from "./Home.tsx";
 import { Agents, Keyboard, Terminal } from "./icons.tsx";
 import { modeBadge, type Mode } from "../model/tree.ts";
 import { Overlays, WhichKey } from "./Overlays.tsx";
@@ -54,7 +54,8 @@ function FlashLayer() {
   );
 }
 
-/** The top tabs (2.8): the regular agents, and system mode. Only there while the instance has a system topic. */
+/** The top tabs (2.8): the regular agents, and system mode. Only there while the instance has a system topic.
+ * The subscription usage meter sits at the strip's end (Alan, 2026-12-13), so it takes no room in Home's header. */
 function ModeTabs() {
   const app = useApp();
   if (!app.tree.hasSystem()) return null;
@@ -73,9 +74,12 @@ function ModeTabs() {
     );
   };
   return (
-    <nav class="modetabs" role="tablist" aria-label="Mode">
-      {tab("agents", "Agents", <Agents size={15} />)}
-      {app.tree.machineTopics().map((t) => tab(t.machine!, t.title, <Terminal size={15} />))}
+    <nav class="modetabs">
+      <div class="modetablist" role="tablist" aria-label="Mode">
+        {tab("agents", "Agents", <Agents size={15} />)}
+        {app.tree.machineTopics().map((t) => tab(t.machine!, t.title, <Terminal size={15} />))}
+      </div>
+      <UsageMeter app={app} />
     </nav>
   );
 }

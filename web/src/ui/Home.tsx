@@ -277,8 +277,9 @@ export function HomeRow(props: { app: App; row: Row; n: Numbering }) {
   }
 }
 
-/** The subscription's usage beside the title (2.10; multi-provider in 2.20). */
-function UsageMeter({ app }: { app: App }) {
+/** The subscription's usage (2.10; multi-provider in 2.20): in the tab strip when there is one (Shell.tsx), else
+ * beside Home's title. Providers side by side, each one's windows stacked, as in the Android app. */
+export function UsageMeter({ app }: { app: App }) {
   const now = app.store.serverNow();
   const providers = providerUsageViews(app.store.usage, now);
   if (providers.length === 0) return null;
@@ -327,13 +328,13 @@ export function Home() {
   return (
     <section class={"pane home" + (app.pane === "home" ? " focused" : "")} data-pane="home" aria-label="Home">
       <header class="panehead">
-        {/* The title and the usage meter share a column: side by side, or on a narrow Home the title (up to
-            two lines) above the meter (styles.css, "titlecol"). */}
+        {/* Without a tab strip the title and the usage meter share a column: side by side, or on a narrow Home
+            the title above the meter (styles.css, "titlecol"). With one, the meter is in the strip. */}
         <div class="titlecol">
           {system ? (
             <h1 class="systemtitle"><button class="link" title={`Open ${system.title}`} onClick={() => app.showTopic(system.id, { focus: true })}>{system.title}</button></h1>
           ) : <h1>Claub</h1>}
-          <UsageMeter app={app} />
+          {!app.tree.hasSystem() && <UsageMeter app={app} />}
         </div>
         <span class="grow" />
         {/* The label hides when Home is too narrow for it (styles.css, "home" container); aria-label keeps the name. */}

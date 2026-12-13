@@ -24,8 +24,9 @@ Press Space and wait: the menu shows what can follow. `Space f h` lists every ke
 
 **Machines (2.15; system mode since 2.8).** When a top-level topic is a machine's (`Topic.machine`, from the server's `claub.yaml`), a tab strip
 above the panes splits Home into Agents and system mode (the system topic's title, in its own teal
-accent and monospace; on a Home narrower than 420px it sits above the usage meter, as "Claub" does in Agents, and wraps onto a second line
-before it ends in an ellipsis). Each Home lists only its half; in system mode the tree starts at the system
+accent and monospace; on a Home narrower than 420px it wraps onto a second line before it ends in an ellipsis).
+The usage meter sits at the strip's end, after the tabs (Alan, 2026-12-13: no room taken from Home's header); on a
+phone too narrow for both, the tabs scroll sideways and the meter stays whole. Each Home lists only its half; in system mode the tree starts at the system
 topic's children, its own conversations follow, and New/Ask starts a conversation in the system
 topic (never routed). The tab not open shows a count of what needs you there, or a dot for unread.
 `Shift-H` and `Shift-L` open the left and right tab (as buffers switch in his editor; vim's `H` and `L`
@@ -209,8 +210,9 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   `src/model/secret.ts`, UI `src/ui/Secret.tsx` (`SecretDock`, `SecretLine`); tests
   `tests/secret.test.ts`, `e2e/secret.spec.ts`, `e2e/phone.spec.ts` (the fake's `POST /_test/secret`,
   `GET /_test/secret/{id}`).
-- **Subscription usage** (2.10, Alan's request 2026-11-28): Home's header shows the `usage` frame beside
-  the title, the five-hour window over the week, each labelled with the time left until it resets (`3h05m`, `2d4h`; Alan, 2026-11-28), then a bar and a percent (amber from 80 %, red from 95 %;
+- **Subscription usage** (2.10, Alan's request 2026-11-28): the tab strip's end (or, with no strip, Home's
+  header beside the title) shows the `usage` frame: providers side by side, each one's five-hour window over its week
+  (Alan, 2026-12-13: stacked as in the Android app), each labelled with the time left until it resets (`3h05m`, `2d4h`; Alan, 2026-11-28), then a bar and a percent (amber from 80 %, red from 95 %;
   a window whose reset has passed shows 0 %); hovering it says when each resets and how old the numbers
   are. On a wide window Home is always on screen, so the meter is too. Kept in memory only (the socket
   sends it again after `caught_up`). Rules: `src/model/usage.ts`; tests `tests/usage.test.ts`,
