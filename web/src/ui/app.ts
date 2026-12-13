@@ -59,6 +59,8 @@ export type Overlay =
   | { kind: "topic-log"; topicId: string }
   | { kind: "instructions"; topicId: string }
   | { kind: "settings" }
+  /** An attachment's picture, large over the page. */
+  | { kind: "image"; name: string; url: string }
   | { kind: "menu"; x: number; y: number; items: { label: string; action: string; danger?: boolean }[]; context: Partial<Context> };
 
 /** What an action acts on, when it is not what the cursor says (a menu opened on a row). */

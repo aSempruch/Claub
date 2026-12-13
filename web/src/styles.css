@@ -377,6 +377,15 @@ button.modelinfo:hover { background: var(--surface-2); }
 .summarised .report { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hairline); }
 .attachments { flex-basis: 100%; margin-left: var(--gutter); display: flex; gap: 8px; flex-wrap: wrap; }
 .attachments a { font: 400 12px/18px var(--mono); color: var(--accent); border: 1px solid var(--hairline); border-radius: 8px; padding: 2px 8px; text-decoration: none; }
+.attachments .thumb { max-width: 100%; padding: 0; border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden; background: var(--surface-2); line-height: 0; cursor: zoom-in; }
+.attachments .thumb img { display: block; width: auto; max-width: min(320px, 72vw); max-height: 240px; min-width: 24px; min-height: 24px; object-fit: contain; }
+.scrim.imagescrim { align-items: center; padding: 16px; background: rgba(0, 0, 0, 0.82); }
+.imageviewer { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 100%; max-height: 100%; }
+.imageviewer img { max-width: min(96vw, 100%); max-height: calc(100dvh - 90px); object-fit: contain; border-radius: 6px; cursor: zoom-out; }
+.imagefoot { display: flex; align-items: center; gap: 8px; width: 100%; color: #ddd; }
+.imagefoot .name { color: #ccc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imagefoot .pill { display: inline-flex; align-items: center; color: #eee; border-color: rgba(255, 255, 255, 0.3); text-decoration: none; }
+.imagefoot .pill:hover { background: rgba(255, 255, 255, 0.12); }
 
 /* minmax(0, 1fr): an auto track would grow to a nowrap tool line's full length and widen the pane. */
 .liveturn { margin: 8px 0 12px var(--gutter); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: start; }

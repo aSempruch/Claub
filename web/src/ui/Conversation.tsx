@@ -1,6 +1,6 @@
 // The Conversation: its messages, the running turn's live activity and reply, the message box.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { ActivityItem, Conversation, Message } from "@protocol";
+import type { ActivityItem, Attachment, Conversation, Message } from "@protocol";
 import { backgroundTasks, ranFor, taskKind } from "../model/background.ts";
 import { linkWhere, pinnedLinks, withoutLink } from "../model/pinned.ts";
 import { activityLine, elapsed, stamp } from "../model/fmt.ts";
@@ -153,6 +153,33 @@ function SummarisedReply(props: { app: App; message: Message }) {
   );
 }
 
+/**
+ * A message's files: a picture is a thumbnail that opens large in the page (Alan, 2026-12-13), anything else
+ * (or a picture the browser cannot draw) a link to the file.
+ */
+function Attachments(props: { app: App; attachments: Attachment[] }) {
+  const { app } = props;
+  const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
+  return (
+    <div class="attachments">
+      {props.attachments.map((a) => {
+        const url = app.sync.api.url(`/attachments/${a.id}`);
+        if (isPicture(a.mime) && !broken.has(a.id)) {
+          return (
+            <button key={a.id} class="thumb" aria-label={a.name} title={a.name}
+              onClick={(e) => { e.stopPropagation(); app.overlay = { kind: "image", name: a.name, url }; app.redraw(); }}>
+              <img src={url} alt={a.name} loading="lazy" onError={() => setBroken((b) => new Set(b).add(a.id))} />
+            </button>
+          );
+        }
+        return <a key={a.id} href={url} target="_blank" rel="noopener">{a.name}</a>;
+      })}
+    </div>
+  );
+}
+
+const isPicture = (mime: string | undefined): boolean => !!mime && mime.startsWith("image/");
+
 function MessageRow(props: { app: App; row: ConvRow; n: Numbering }) {
   const { app, row, n } = props;
   const now = app.store.serverNow();
@@ -166,7 +193,7 @@ function MessageRow(props: { app: App; row: ConvRow; n: Numbering }) {
       <RowShell app={app} pane="conv" rowKey={row.key} n={n} class={"msg user pending" + (o.state === "failed" ? " failed" : "")} onClick={() => undefined}>
         <div class="bubblewrap">
           {o.text && <div class="bubble">{o.text}</div>}
-          {!!o.attachments?.length && <div class="attachments">{o.attachments.map((a) => <span key={a.id} class="file">{a.name}</span>)}</div>}
+          {!!o.attachments?.length && <Attachments app={app} attachments={o.attachments} />}
           {o.state === "failed" ? (
             <div class="sendstate danger">
               Not sent: {o.error}
@@ -210,11 +237,7 @@ function MessageRow(props: { app: App; row: ConvRow; n: Numbering }) {
   return (
     <RowShell app={app} pane="conv" rowKey={row.key} n={n} class={`msg ${m.role} kind-${m.kind}${row.run ? " run" : ""}`} onClick={() => undefined}>
       {body}
-      {m.attachments.length > 0 && (
-        <div class="attachments">
-          {m.attachments.map((a) => <a key={a.id} href={app.sync.api.url(`/attachments/${a.id}`)} target="_blank" rel="noopener">{a.name}</a>)}
-        </div>
-      )}
+      {m.attachments.length > 0 && <Attachments app={app} attachments={m.attachments} />}
       {when}
     </RowShell>
   );

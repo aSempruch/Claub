@@ -83,3 +83,29 @@ test.describe("a real paste", () => {
     await expect(box).toHaveValue("");
   });
 });
+
+// Pictures show in the thread (Alan, 2026-12-13): an image attachment, his or the agent's, is a thumbnail;
+// a click opens it large over the page, and Esc closes it. One that does not load is its name, as other files are.
+test("an image attachment shows as a picture that opens large", async ({ page }) => {
+  const { plan } = await seedSmall();
+  await open(page, `/#/c/${plan.id}`);
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
+  await page.getByTestId("attach-input").setInputFiles([
+    { name: "dot.png", mimeType: "image/png", buffer: png },
+    { name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not a png") },
+  ]);
+  await expect(page.getByLabel("Files to send").locator(".pickedfile.ready")).toHaveCount(2);
+  await page.getByRole("button", { name: "Send" }).click();
+  const mine = page.locator('[data-pane="conv"] .row.msg.user').last();
+  const thumb = mine.getByRole("button", { name: "dot.png" });
+  await expect(thumb.locator("img")).toBeVisible();
+  expect(await thumb.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+  await expect(mine.getByRole("link", { name: "broken.png" })).toBeVisible(); // did not load: a file chip
+
+  await thumb.click();
+  const viewer = page.getByRole("dialog", { name: "dot.png" });
+  await expect(viewer.locator("img")).toBeVisible();
+  await expect(viewer.getByRole("link", { name: "Download" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(viewer).toHaveCount(0);
+});

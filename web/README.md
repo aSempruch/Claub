@@ -121,6 +121,10 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   drops them; the server drops an upload nothing claims after a day). Ask (`Space a`) sends text only.
   A paste attaches its files only when it carries no text or the text is just their names (a Finder
   copy); Excel, Word, Notes and Slack copy a picture beside the text, and that paste is the text (`pastesFiles`).
+  In the thread a message's files are links to them, except pictures (Alan, 2026-12-13): an `image/*` attachment,
+  his or the agent's, is a thumbnail (at most 320×240), and a click opens it as large as the window over the page
+  (Download, Close, Esc or a click outside closes it; overlay `image`). A picture the browser cannot draw falls back to
+  its link. Markdown images stay dropped (below): only Claub's own files are shown. `Attachments` in `src/ui/Conversation.tsx`.
   Rules: `src/model/attaching.ts`; tests `tests/attaching.test.ts`, `e2e/attach.spec.ts`.
 - **Dictation** (Alan's request 2026-11-30, as the Android app's; most of all for the phone's Home Screen
   app): the message box's mic (in send's place while there is nothing to send; beside Stop while a turn
