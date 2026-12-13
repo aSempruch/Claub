@@ -41,6 +41,7 @@ export class Control {
   usage(fiveHour, sevenDay, providers) { return this.post("/_test/usage", { five_hour: fiveHour, seven_day: sevenDay, ...(providers ? { providers } : {}) }); }
   background(conversationId, tasks) { return this.post("/_test/background", { conversation_id: conversationId, tasks }); }
   pinnedLinks(conversationId, links) { return this.post("/_test/pinned_links", { conversation_id: conversationId, links }); }
+  continuation(conversationId, continuation) { return this.post("/_test/continuation", { conversation_id: conversationId, continuation }); }
   context(conversationId, contextPct, model) { return this.post("/_test/context", { conversation_id: conversationId, context_pct: contextPct, model }); }
   /** The conversation's agent asks for a secret (2.18): a pending `secret` notice. */
   secret(conversationId, label, reason, timeoutS) { return this.post("/_test/secret", { conversation_id: conversationId, label, reason, ...(timeoutS ? { timeout_s: timeoutS } : {}) }); }

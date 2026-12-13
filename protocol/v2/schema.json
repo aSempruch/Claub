@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 28
+    "minor": 29
   },
   "$defs": {
     "Step": {
@@ -660,6 +660,25 @@
       ],
       "additionalProperties": false
     },
+    "PendingContinuation": {
+      "description": "A conversation's pending continuation (2.29): one more turn its agent asked for after Claub's next restart, usually because it is starting a deploy.",
+      "type": "object",
+      "properties": {
+        "set_at": {
+          "description": "When the agent set it (Unix seconds).",
+          "type": "number"
+        },
+        "due_at": {
+          "description": "When it fires anyway if Claub has not restarted by then (Unix seconds).",
+          "type": "number"
+        }
+      },
+      "required": [
+        "set_at",
+        "due_at"
+      ],
+      "additionalProperties": false
+    },
     "Conversation": {
       "description": "A conversation. Computed fields are the server's; clients sort and mark by them.",
       "type": "object",
@@ -716,6 +735,17 @@
           "items": {
             "$ref": "#/$defs/PinnedLink"
           }
+        },
+        "continuation": {
+          "description": "Its agent's pending continuation (`continue_here`): it asked for one more turn after Claub restarts, which is what an agent does right before it starts a deploy. Show it as a deploy queued; it goes back to null when the turn fires (the restart, or `due_at` without one) or is cancelled, and a `wake` notice then opens that turn. Added in 2.29 (an older server leaves it out: none).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PendingContinuation"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "attention": {
           "$ref": "#/$defs/Attention"
@@ -4173,6 +4203,30 @@
       "required": [
         "five_hour",
         "seven_day"
+      ],
+      "additionalProperties": false
+    },
+    "TestContinuationRequest": {
+      "description": "`POST /_test/continuation` (the fake only, feature `continuation_switch`; 2.29): the conversation's pending continuation from now on (null: none), as the real server has it once its agent calls `continue_here` and until the turn fires. The conversation is stamped.",
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "continuation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PendingContinuation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "conversation_id",
+        "continuation"
       ],
       "additionalProperties": false
     },

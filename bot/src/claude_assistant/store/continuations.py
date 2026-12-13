@@ -6,7 +6,10 @@ or once ``due_at`` passes without one (``deadline``), and is then
 before the turn runs, so a crash mid-turn never fires it twice. A
 conversation has at most one pending row: a new one replaces it (the old
 row is ``cancelled``), as ``cancel`` does. Deleting the conversation deletes
-its rows. Not in the change feed: no client lists them.
+its rows. Not in the change feed themselves, but setting, cancelling or firing one
+stamps its conversation (schema 20), whose wire form carries the pending one
+(``Conversation.continuation``, protocol 2.29): the apps mark a conversation
+waiting for a restart, which is a deploy it queued.
 """
 from __future__ import annotations
 
@@ -48,6 +51,18 @@ class Continuations:
         row = self._db.one("SELECT * FROM continuations WHERE conversation_id=? AND state='pending'",
                            (conversation_id,))
         return _continuation(row) if row else None
+
+    def pending_many(self, conversation_ids: list[str] | tuple[str, ...]) -> dict[str, Continuation]:
+        """The pending continuation of each of *conversation_ids* that has one, by conversation."""
+        out: dict[str, Continuation] = {}
+        ids = list(dict.fromkeys(conversation_ids))
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            marks = ",".join("?" * len(chunk))
+            for row in self._db.all(f"SELECT * FROM continuations WHERE state='pending' AND conversation_id IN ({marks})",
+                                    tuple(chunk)):
+                out[row["conversation_id"]] = _continuation(row)
+        return out
 
     def set(self, conversation_id: str, message: str, *, due_at: float,
             now: float | None = None) -> tuple[Continuation, Continuation | None]:

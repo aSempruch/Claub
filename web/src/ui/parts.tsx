@@ -5,7 +5,9 @@ import type { PathSegment, TopicColor } from "@protocol";
 import type { MarkInfo } from "../model/tree.ts";
 import { ago, due } from "../model/fmt.ts";
 import type { App, Pane } from "./app.ts";
-import { Clock } from "./icons.tsx";
+import { deployQueued } from "../model/continuation.ts";
+import type { Conversation } from "@protocol";
+import { Clock, Restart } from "./icons.tsx";
 
 /** The palette a topic's colour is chosen from (`unknown` is never sent, so it is not offered). */
 export const PALETTE: TopicColor[] = ["red", "orange", "amber", "green", "teal", "cyan", "blue", "indigo", "pink", "slate"];
@@ -223,4 +225,11 @@ export function FilterLine(props: { app: App; pane: Pane }) {
       />
     </div>
   );
+}
+
+/** "Deploy queued" (2.29): the conversation's agent waits for the restart it started; nothing otherwise. */
+export function DeployChip(props: { app: App; c: Conversation | undefined | null }) {
+  const title = deployQueued(props.c, props.app.store.serverNow(), props.app.store.skew);
+  if (!title) return null;
+  return <span class="chip deploy" title={title} aria-label="Deploy queued"><Restart size={10} />deploy queued</span>;
 }

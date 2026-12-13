@@ -112,7 +112,7 @@ def test_a_too_old_client_gets_426_with_the_minimum(h) -> None:
 
 def test_sync_names_the_protocol_and_the_capabilities(h) -> None:
     server = h.get("/sync").json()["server"]
-    assert server["protocol"] == {"major": 2, "minor": 28}
+    assert server["protocol"] == {"major": 2, "minor": 29}
     assert server["capabilities"] == ["instructions", "route", "top_level"]
     assert server["push"] == {"fcm": "ok", "webpush": "none"}
 
@@ -293,3 +293,25 @@ def test_lists_read_their_conversations_links_and_reminders_in_batches(h) -> Non
         "FROM connector_links WHERE conversation_id=", "FROM conversations c WHERE c.id=",
         "SELECT * FROM conversations WHERE id="))]
     assert per_row == []
+
+
+def test_a_pending_continuation_shows_on_its_conversation_and_stamps_it(h) -> None:
+    """2.29: an agent's ``continue_here`` (a deploy it queued) is on its conversation until it fires or is cancelled,
+    and each of those changes gives the conversation a new seq, so the lists update."""
+    cid = _app_conversation(h, h.topic(), "Ship it")
+    before = h.get(f"/conversations/{cid}").json()
+    assert before["continuation"] is None
+    c, _ = h.store.continuations.set(cid, "verify the deploy", due_at=2000.0, now=1000.0)
+    queued = h.get(f"/conversations/{cid}").json()
+    v2_valid("Conversation", queued)
+    assert queued["continuation"] == {"set_at": 1000.0, "due_at": 2000.0} and queued["seq"] > before["seq"]
+    listed = {x["id"]: x for x in h.get("/sync").json()["conversations"]}
+    assert listed[cid]["continuation"] == {"set_at": 1000.0, "due_at": 2000.0}
+    assert h.store.continuations.claim(c.id, "restart", at=1500.0)
+    fired = h.get(f"/conversations/{cid}").json()
+    assert fired["continuation"] is None and fired["seq"] > queued["seq"]
+    h.store.continuations.set(cid, "again", due_at=3000.0, now=2500.0)
+    again = h.get(f"/conversations/{cid}").json()
+    h.store.continuations.cancel(cid)
+    cancelled = h.get(f"/conversations/{cid}").json()
+    assert again["continuation"] is not None and cancelled["continuation"] is None and cancelled["seq"] > again["seq"]
