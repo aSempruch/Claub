@@ -17,6 +17,7 @@
   "run_started_at": null,
   "background_tasks": [],
   "pinned_links": [],
+  "continuation": null,
   "attention": "none",
   "attention_reasons": [],
   "pending": null,

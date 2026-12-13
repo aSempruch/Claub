@@ -74,3 +74,19 @@ test("the header's model opens the model and effort dialog and shows a new pick 
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toHaveCount(0);
 });
+
+// A deploy queued (2.29): while the agent waits for the restart it started (a pending continue_here), its
+// conversation carries a "deploy queued" chip in the lists and by its title; the chip goes when the turn fires.
+test("a conversation that queued a deploy says so in the list and by its title", async ({ page }) => {
+  const { plan } = await seedSmall();
+  const convId: string = plan.id;
+  await open(page, `/#/c/${convId}`);
+  const head = page.locator('[data-pane="conv"] .convhead');
+  await expect(head.getByLabel("Deploy queued")).toHaveCount(0);
+  const now = Date.now() / 1000;
+  await control.continuation(convId, { set_at: now, due_at: now + 4 * 3600 });
+  await expect(head.getByLabel("Deploy queued")).toHaveText("deploy queued");
+  await expect(page.locator('[data-pane="home"]').getByLabel("Deploy queued")).toHaveCount(2); // Recent and its topic
+  await control.continuation(convId, null);
+  await expect(page.getByLabel("Deploy queued")).toHaveCount(0);
+});

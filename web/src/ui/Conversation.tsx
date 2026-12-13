@@ -15,7 +15,7 @@ import { LiveThrottle, renderMarkdown } from "./markdown.ts";
 import { SecretDock, SecretLine } from "./Secret.tsx";
 import { EFFORT_LABELS, EffortChoices, ModelChoices } from "./Overlays.tsx";
 import { inlineSteers, stepsSpanSeconds, toolCategory, turnSteers, withSteers } from "../model/steps.ts";
-import { FilterLine, IconButton, PathText, RowShell, numbering, type Numbering } from "./parts.tsx";
+import { DeployChip, FilterLine, IconButton, PathText, RowShell, numbering, type Numbering } from "./parts.tsx";
 
 function Markdown(props: { text: string }) {
   return <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(props.text) }} />;
@@ -692,6 +692,7 @@ export function ConversationPane() {
             : <PathText path={path} onOpen={(t) => app.goToTopic(t)} />}</div>
           <div class="titleline">
             <h2>{title}</h2>
+            <DeployChip app={app} c={conv} />
             {conv?.closed && <span class="chip">closed</span>}
             {conv && conv.trashed_at !== null && <span class="chip">trash</span>}
           </div>

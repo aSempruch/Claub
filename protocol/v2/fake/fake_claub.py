@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 28}
+PROTOCOL = {"major": 2, "minor": 29}
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
@@ -47,6 +47,7 @@ FEATURES = [
     "context_switch",
     "dictate_drop",
     "secrets",
+    "continuation_switch",
 ]
 TOPIC_CAP = 4096  # TOPIC.md bytes: a write may not take a file over it, or grow one already over it
 CAPABILITIES = ["calls", "ask", "dictate", "dictate_resume", "dictate_marks", "webpush", "instructions", "route", "top_level"]
@@ -502,7 +503,9 @@ class State:
                 "run": c["run"], "turn_id": c["turn_id"],
                 "run_started_at": c.get("run_started_at") if c["run"] != "idle" else None,
                 "background_tasks": list(c.get("background_tasks") or []),
-                "pinned_links": [dict(link) for link in c.get("pinned_links") or []], "attention": d["attention"],
+                "pinned_links": [dict(link) for link in c.get("pinned_links") or []],
+                "continuation": dict(c["continuation"]) if c.get("continuation") else None,
+                "attention": d["attention"],
                 "attention_reasons": d["reasons"], "pending": d["pending"], "bucket": d["bucket"],
                 "live": d["live"], "closed": c["closed"],
                 "trashed_at": c["trashed_at"], "pinned": d["pinned"], "unread": d["unread"],
@@ -2925,6 +2928,22 @@ async def t_pinned_links(request: web.Request) -> web.Response:
     return ok({"ok": True})
 
 
+async def t_continuation(request: web.Request) -> web.Response:
+    """A conversation's pending continuation (fake only, 2.29), as its agent's ``continue_here`` leaves it and its
+    firing clears it: the conversation is stamped."""
+    s = S(request)
+    body = await body_of(request)
+    c = s.conversation(body.get("conversation_id"))
+    given = body.get("continuation", "absent")
+    if given is not None and not (
+            isinstance(given, dict) and set(given) == {"set_at", "due_at"}
+            and all(isinstance(given[k], int | float) and not isinstance(given[k], bool) for k in given)):
+        raise Refusal(400, "bad_request", "continuation is a PendingContinuation or null")
+    c["continuation"] = dict(given) if given is not None else None
+    s.stamp_conv(c)
+    return ok({"ok": True})
+
+
 async def t_context(request: web.Request) -> web.Response:
     """What a conversation's last turn left (fake only, 2.17): its context reading and model; the conversation is stamped."""
     s = S(request)
@@ -3134,6 +3153,7 @@ def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Appli
         web.post("/_test/admin", t_admin), web.get("/_test/features", t_features),
         web.post("/_test/capabilities", t_capabilities), web.post("/_test/usage", t_usage),
         web.post("/_test/background", t_background), web.post("/_test/pinned_links", t_pinned_links),
+        web.post("/_test/continuation", t_continuation),
         web.post("/_test/context", t_context),
         web.post(f"{a}/secrets/{{id}}", answer_secret),
         web.post("/_test/secret", t_secret), web.get("/_test/secret/{id}", t_secret_get),

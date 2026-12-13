@@ -623,6 +623,13 @@ _V19 = ("ALTER TABLE conversations ADD COLUMN effort_override TEXT;\n"
         "DROP TRIGGER v3_conversations_update;\n"
         + _update_trigger("conversations", _V19_CONVERSATION_COLUMNS))
 
+# 20 (2026-12-13): a continuation set, cancelled or fired stamps its conversation, whose wire form carries the
+# pending one (protocol 2.29 ``Conversation.continuation``: the apps mark a conversation that queued a deploy).
+_V20 = ("CREATE TRIGGER v3_continuations_insert AFTER INSERT ON continuations BEGIN "
+        + _touch_conversation("new.conversation_id") + " END;\n"
+        "CREATE TRIGGER v3_continuations_update AFTER UPDATE OF state ON continuations"
+        " WHEN old.state IS NOT new.state BEGIN " + _touch_conversation("new.conversation_id") + " END;")
+
 MIGRATIONS: tuple[str, ...] = (
-    _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19,
+    _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19, _V20,
 )
