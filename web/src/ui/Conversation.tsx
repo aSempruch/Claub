@@ -4,7 +4,7 @@ import type { ActivityItem, Conversation, Message } from "@protocol";
 import { backgroundTasks, ranFor, taskKind } from "../model/background.ts";
 import { linkWhere, pinnedLinks, withoutLink } from "../model/pinned.ts";
 import { activityLine, elapsed, stamp } from "../model/fmt.ts";
-import { modelChoiceFor, modelInfo, resolveDefaultEffort } from "../model/modelinfo.ts";
+import { headerModel, modelChoiceFor, modelDefaultEffort, modelInfo, resolveDefaultEffort } from "../model/modelinfo.ts";
 import type { App, ConvRow } from "./app.ts";
 import { useApp, useLiveReply, useTick } from "./hooks.ts";
 import { conversationMenu } from "./Home.tsx";
@@ -283,20 +283,23 @@ function RoutedLine(props: { app: App; convId: string }) {
   );
 }
 
-/** The model the last turn ran on and how full its context is (2.17), plus any conversation effort override (2.23). */
-function ModelInfo({ conv, topicModel }: { conv: Conversation; topicModel?: string | null }) {
+/**
+ * The model its next turn runs on and how full its context is (2.17), plus its effort override (2.23) or the
+ * default effort its own model brought (2.27). A button: it opens the Model and effort dialog.
+ */
+function ModelInfo({ app, conv, topicModel }: { app: App; conv: Conversation; topicModel?: string | null }) {
   const { model, pct, level } = modelInfo(conv, topicModel);
-  const effort = conv.effort_override ?? null;
+  const effort = conv.effort_override ?? (conv.model_override ? modelDefaultEffort(conv.model_override, app.store.settings?.model_efforts) : null);
   if (model === null && pct === null && effort === null) return null;
   const effortText = effort ? (EFFORT_LABELS[effort] ?? effort) : null;
-  const rawModel = conv.model || conv.model_override || topicModel;
+  const rawModel = headerModel(conv.model_override, conv.model, topicModel);
   return (
-    <span class="modelinfo" data-testid="model-info"
-      title={`${rawModel || "Model unknown"}${effort ? ` · effort: ${effort}` : ""}${pct === null ? "" : ` · ${pct}% of the context window in use`}${conv.model ? " (as of the last turn)" : ""}`}>
+    <button class="modelinfo" data-testid="model-info" onClick={() => app.act("conversation-model-effort", null, { convId: conv.id })}
+      title={`${rawModel || "Model unknown"}${effort ? ` · effort: ${effort}` : ""}${pct === null ? "" : ` · ${pct}% of the context window in use`} · click to change the model and effort`}>
       {model !== null && <span class="m">{model}</span>}
       {effortText !== null && <span class="m">{effortText}</span>}
       {pct !== null && <span class={"pct " + level}>{pct}%</span>}
-    </span>
+    </button>
   );
 }
 
@@ -538,7 +541,11 @@ function DraftOwn(props: { app: App; draftId: string }) {
           current={shownModel}
           onPick={(v) => {
             if (shownModel === v) app.draftModels.delete(draftId);
-            else app.draftModels.set(draftId, v);
+            else {
+              app.draftModels.set(draftId, v);
+              // A model with a default effort in Settings brings it along (2.27).
+              if (modelDefaultEffort(v, app.store.settings?.model_efforts)) app.draftEfforts.delete(draftId);
+            }
             app.redraw();
           }}
         />
@@ -664,7 +671,7 @@ export function ConversationPane() {
           </div>
         </div>
         <span class="grow" />
-        {conv && <ModelInfo conv={conv} topicModel={topicModel} />}
+        {conv && <ModelInfo app={app} conv={conv} topicModel={topicModel} />}
         {conv && app.canCall({ conversationId: conv.id }) && (
           <IconButton label="Call (Space v v)" onClick={() => app.act("call", null, { convId: conv.id })}><Phone size={16} /></IconButton>
         )}

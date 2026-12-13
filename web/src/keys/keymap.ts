@@ -108,6 +108,7 @@ export const KEYMAP: KeyDef[] = [
   { id: "conversation-compact", keys: ["<leader>ck"], label: "Compact the conversation's context", section: "Conversation" },
   { id: "conversation-clear", keys: ["<leader>cc"], label: "Start the conversation over (clear)", section: "Conversation" },
   { id: "conversation-model", keys: ["<leader>co"], label: "Model for this conversation (override)", section: "Conversation" },
+  { id: "conversation-model-effort", keys: [], label: "Model and effort for this conversation (click its model in the header)", section: "Conversation" },
   { id: "conversation-effort", keys: ["<leader>ce"], label: "Effort level for this conversation (override)", section: "Conversation" },
   { id: "conversation-voice-model", keys: ["<leader>cv"], label: "Model for this conversation's calls (override)", section: "Conversation" },
 

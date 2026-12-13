@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyPinnedModels, modelChoiceFor, modelDefaultEffort, modelInfo, modelName, resolveDefaultEffort, shortModelLabel, visibleModels } from "../src/model/modelinfo.ts";
+import { applyPinnedModels, headerModel, modelChoiceFor, modelDefaultEffort, modelInfo, modelName, resolveDefaultEffort, shortModelLabel, visibleModels } from "../src/model/modelinfo.ts";
 import { NoPersistence } from "../src/data/db.ts";
 import { Store } from "../src/data/store.ts";
 import { App, MODELS_TTL_MS } from "../src/ui/app.ts";
@@ -19,6 +19,8 @@ describe("the model and context in a conversation's top bar", () => {
     expect(modelName("agy/claude-opus-5-5")).toBe("Opus 5.5 (agy)");
     expect(modelName("agy/gemini-4-carbon")).toBe("Gemini 4 Carbon");
     expect(modelName("gpt-5")).toBe("gpt-5");
+    expect(modelName("opus")).toBe("Opus");
+    expect(modelName("opus[1m]")).toBe("Opus");
   });
 
   it("shows nothing before the first turn or from an older server", () => {
@@ -27,7 +29,13 @@ describe("the model and context in a conversation's top bar", () => {
 
   it("shows the chosen model until the first turn reports one", () => {
     expect(modelInfo(conversation("c", "t", { model_override: "claude-opus-5-5" })).model).toBe("Opus 5.5");
-    expect(modelInfo(conversation("c", "t", { model_override: "claude-opus-5-5", model: "claude-sonnet-5-5" })).model).toBe("Sonnet 5.5");
+    // picked mid-conversation: the header names it at once, not the last turn's
+    expect(modelInfo(conversation("c", "t", { model_override: "claude-opus-5-5", model: "claude-sonnet-5-5" })).model).toBe("Opus 5.5");
+    expect(headerModel("opus", "claude-opus-5-5", null)).toBe("claude-opus-5-5");
+    expect(headerModel(null, "claude-opus-5-5", "opus[1m]")).toBe("claude-opus-5-5");
+    expect(headerModel(null, "gemini-4-neon", "opus")).toBe("opus");
+    expect(headerModel(null, "gemini-4-neon", null)).toBe("gemini-4-neon");
+    expect(headerModel(null, null, null)).toBe(null);
   });
 
   it("rounds the context and warns as it fills", () => {

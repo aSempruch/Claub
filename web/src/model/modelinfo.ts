@@ -11,6 +11,9 @@ function cap(word: string): string {
  *  - `gemini-4-neon` → "Gemini 4 Neon", `gemini-4-hydrogen-low` → "Gemini 4 Hydrogen"
  *  - `agy/claude-opus-5-5` → "Opus 5.5 (agy)"
  *  Anything else is shown as it is. */
+/** The Claude CLI's bare family aliases (`opus`), named as the family. */
+const CLAUDE_FAMILIES = new Set(["opus", "sonnet", "haiku", "fable"]);
+
 export function modelName(id: string): string {
   if (id.startsWith("agy/")) {
     const inner = id.slice(4);
@@ -19,6 +22,7 @@ export function modelName(id: string): string {
     return inner.startsWith("gemini-") ? named : `${named} (agy)`;
   }
   const parts = id.replace(/\[.*\]$/, "").split("-").filter((p) => !/^\d{8}$/.test(p));
+  if (parts.length === 1 && CLAUDE_FAMILIES.has(parts[0])) return cap(parts[0]);
   if (parts[0] === "claude" && parts.length >= 2) {
     const trimmed = parts.slice(1).filter((p, i, arr) => !(i === arr.length - 1 && EFFORT_WORDS.has(p)));
     const words = trimmed.filter((p) => !/^\d+$/.test(p));
@@ -151,13 +155,32 @@ export function shortModelLabel(option: { value: string; label: string }): strin
 }
 
 /**
- * What the conversation's top bar says about its last turn (2.17): the model and how full the context is.
- * Before the first turn reports its model, the model chosen for the conversation (or its topic's default) stands in.
+ * What the conversation's top bar says (2.17): the model its next turn runs on ([headerModel]) and how full the
+ * context is.
  */
 export function modelInfo(c: Conversation, topicModel?: string | null): { model: string | null; pct: number | null; level: "" | "warn" | "high" } {
-  const raw = c.model || c.model_override || topicModel;
+  const raw = headerModel(c.model_override, c.model, topicModel);
   const model = raw ? modelName(raw) : null;
   const pct = typeof c.context_pct === "number" ? Math.round(c.context_pct) : null;
   const level = pct === null ? "" : pct >= 90 ? "high" : pct >= 75 ? "warn" : "";
   return { model, pct, level };
+}
+
+/**
+ * The model the top bar names: what its next turn runs on, its own *override* or else its topic's *topicModel*
+ * (a model picked mid-conversation shows at once, not after the next turn). When that is the model the last turn
+ * ran on (*lastTurn*, `claude-opus-5-5` for `opus`), the last turn's exact id is named. With neither, the last turn's.
+ */
+export function headerModel(override: string | null | undefined, lastTurn: string | null | undefined, topicModel: string | null | undefined): string | null {
+  const next = override?.trim() || topicModel?.trim() || null;
+  if (!next) return lastTurn || null;
+  return lastTurn && sameModel(next, lastTurn) ? lastTurn : next;
+}
+
+/** Whether two model ids name the same model: equal less any `[variant]`, by name, or a family alias (`opus`) and its id. */
+export function sameModel(a: string, b: string): boolean {
+  const x = a.replace(/\[.*]$/, ""), y = b.replace(/\[.*]$/, "");
+  if (x === y || modelName(x) === modelName(y)) return true;
+  const alias = (f: string, id: string) => /^[a-z]+$/i.test(f) && id.startsWith(`claude-${f}-`);
+  return alias(x, y) || alias(y, x);
 }

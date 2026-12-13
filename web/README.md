@@ -181,9 +181,15 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   unpins it (`PATCH pinned_links` with the rest). Rules: `src/model/pinned.ts`; tests
   `tests/pinned.test.ts`, `e2e/pinned.spec.ts` (fake: `POST /_test/pinned_links`).
 - **Model and context** (2.17, Alan's request 2026-12-04): a conversation's header shows, at the right of
-  its title, the model its last turn ran on (`Conversation.model`, named as people say it: `Opus 5.5`) and
-  how full its context window was then (`context_pct`, amber from 75 %, red from 90 %); the tooltip has the
-  model's id. Nothing shows before a first turn. Rules: `src/model/modelinfo.ts`; tests
+  its title, the model its next turn runs on (its own `model_override`, else its topic's model; the last
+  turn's exact `Conversation.model` when that is the same model: `headerModel`), named as people say it
+  (`Opus 5.5`, `opus` → `Opus`), so a model picked mid-conversation shows at once (Alan 2026-12-13), with its
+  effort override or the default effort its own model brought, and how full its context window was
+  (`context_pct`, amber from 75 %, red from 90 %); the tooltip has the model's id. Before a first turn it
+  names the model it will run on. Clicking it opens **Model and effort** (also the conversation menu's entry; `ModelEffort` in
+  `src/ui/Overlays.tsx`): the new conversation's model and effort pills, each click applied at once, a chosen
+  one clicked again back to the topic's, and a model with a default effort in Settings clearing the
+  conversation's own effort in the same PATCH; "Other model…" opens the typed Model prompt (`<leader>co`). Rules: `src/model/modelinfo.ts`; tests
   `tests/modelinfo.test.ts`, `e2e/pinned.spec.ts` (the fake's `POST /_test/context`).
 - **Secret requests** (2.18): when an agent asks for a password or token, the request is a card docked
   above the message box (outside the scrolling list, so it is in view however far the list is scrolled)

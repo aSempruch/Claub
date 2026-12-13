@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Device, Json, LogEntry } from "@protocol";
 import { ApiError, NetworkError } from "../data/api.ts";
 import { stamp } from "../model/fmt.ts";
-import { modelDefaultEffort, shortModelLabel, visibleModels } from "../model/modelinfo.ts";
+import { modelChoiceFor, modelDefaultEffort, resolveDefaultEffort, shortModelLabel, visibleModels } from "../model/modelinfo.ts";
 import { GROUPS, keyDef, showKey } from "../keys/keymap.ts";
 import type { App, Overlay } from "./app.ts";
 import { useApp } from "./hooks.ts";
@@ -157,6 +157,52 @@ function Prompt(props: { overlay: Extract<Overlay, { kind: "prompt" }> }) {
             }}><Mic size={14} /> Dictate</button>
           )}
           {!dictating && <button class="pill primary" disabled={!text.trim()} onClick={submit}>{o.action}</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A conversation's model and effort together (the header's model, or the menu's "Model and effort"): the same
+ * pills as a new conversation's. Each click applies at once; the chosen pill clicked again goes back to the
+ * topic's. A model with a default effort in Settings (2.27) brings it along: the conversation's own effort is
+ * cleared in the same PATCH.
+ */
+function ModelEffort(props: { convId: string }) {
+  const app = useApp();
+  const conv = app.store.conversations.get(props.convId);
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); app.closeOverlay(); } };
+    window.addEventListener("keydown", keys, true);
+    return () => window.removeEventListener("keydown", keys, true);
+  }, []);
+  if (!conv) return null;
+  const resolved = app.store.topics.get(conv.topic_id)?.resolved;
+  const topicModel = typeof resolved?.model?.value === "string" ? resolved.model.value : null;
+  const efforts = app.store.settings?.model_efforts;
+  const shownModel = conv.model_override || modelChoiceFor(app.models, topicModel);
+  const shownEffort = conv.effort_override || resolveDefaultEffort({ draftModel: conv.model_override, topicModel, resolvedEffort: resolved?.effort, modelEfforts: efforts });
+  const patch = (p: { model_override?: string | null; effort_override?: string | null }) => app.run(() => app.sync.patchConversation(conv.id, p));
+  return (
+    <div class="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) app.closeOverlay(); }}>
+      <div class="dialog prompt-dialog model-effort" role="dialog" aria-label="Model and effort">
+        <div class="pickertitle">Model and effort</div>
+        <div class="draft-models">
+          <ModelChoices current={shownModel} onPick={(v) => {
+            const own = shownModel === v && conv.model_override ? null : v;
+            const paired = own !== null && modelDefaultEffort(own, efforts) !== null && !!conv.effort_override;
+            patch(paired ? { model_override: own, effort_override: null } : { model_override: own });
+          }} />
+        </div>
+        <div class="startsin" aria-label="Effort">
+          <span class="meta">Effort</span>
+          <EffortChoices current={shownEffort} onPick={(v) => patch({ effort_override: shownEffort === v && conv.effort_override ? null : v })} />
+        </div>
+        <div class="dialogfoot">
+          <span class="meta">A chosen one clicked again: the topic's · Esc closes</span><span class="grow" />
+          <button class="pill" onClick={() => { app.overlay = null; app.act("conversation-model", null, { convId: conv.id }); app.redraw(); }}>Other model…</button>
+          <button class="pill primary" onClick={() => app.closeOverlay()}>Done</button>
         </div>
       </div>
     </div>
@@ -678,6 +724,7 @@ export function Overlays(props: { app: App }) {
     case "prompt": return <Prompt key={o.title} overlay={o} />;
     case "menu": return <Menu overlay={o} />;
     case "topic-settings": return <TopicSettings topicId={o.topicId} />;
+    case "model-effort": return <ModelEffort convId={o.convId} />;
     case "topic-log": return <TopicLog topicId={o.topicId} />;
     case "instructions": return <Instructions topicId={o.topicId} />;
     case "settings": return <Settings />;

@@ -54,6 +54,8 @@ export type Overlay =
       /** Show clickable effort-level choices above the input. */ pickEffort?: boolean;
       /** Optional button that submits `"-"` to clear an override back to inherited. */ clearLabel?: string }
   | { kind: "topic-settings"; topicId: string }
+  /** A conversation's model and effort pills together (the header's model, or its menu). */
+  | { kind: "model-effort"; convId: string }
   | { kind: "topic-log"; topicId: string }
   | { kind: "instructions"; topicId: string }
   | { kind: "settings" }
@@ -1123,6 +1125,12 @@ export class App {
           pickModel: true,
           clearLabel: conv.model_override ? "Use topic default" : undefined,
         });
+      }
+      case "conversation-model-effort": {
+        const conv = this.targetConv(ctx);
+        if (!conv) return;
+        this.overlay = { kind: "model-effort", convId: conv.id };
+        return this.redraw();
       }
       case "conversation-effort": {
         const conv = this.targetConv(ctx);

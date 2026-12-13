@@ -27,18 +27,42 @@ test("pinned links sit under the title, open in a new tab and unpin", async ({ p
   await expect(pinned).toHaveCount(0);
 });
 
-// The model and context (2.17): what the last turn left shows at the right of the conversation's title.
+// The model and context (2.17): what its next turn runs on and how full the context is, at the right of the title.
 test("the top bar shows the model and how full the context is", async ({ page }) => {
   const { plan } = await seedSmall();
   const convId: string = plan.id;
   await open(page, `/#/c/${convId}`);
   await expect(page.locator('[data-pane="conv"] h2')).toHaveText("Plan the week");
   const info = page.getByTestId("model-info");
-  await expect(info).toHaveCount(0);
+  // before a first turn: the model it will run on, its topic's (the fake's default `opus`)
+  await expect(info).toHaveText("Opus");
   await control.context(convId, 41.6, "claude-opus-5-5");
   await expect(info).toHaveText("Opus 5.542%");
   await expect(info.locator(".pct")).not.toHaveClass(/warn|high/);
-  await control.context(convId, 92, "claude-sonnet-5-5");
-  await expect(info).toHaveText("Sonnet 5.592%");
+  await control.context(convId, 92, "claude-opus-5-5");
+  await expect(info).toHaveText("Opus 5.592%");
   await expect(info.locator(".pct")).toHaveClass(/high/);
+});
+
+// Clicking the header's model opens the model and effort pills (as a new conversation's); a model picked there
+// shows in the header at once, with the default effort Settings gives it, not after the next turn.
+test("the header's model opens the model and effort dialog and shows a new pick at once", async ({ page }) => {
+  const { plan } = await seedSmall();
+  const convId: string = plan.id;
+  await control.patch("/settings", { model_efforts: { "gemini-4-neon": "high" } });
+  await open(page, `/#/c/${convId}`);
+  await control.context(convId, 20, "claude-opus-5-5");
+  await control.patch(`/conversations/${convId}`, { effort_override: "low" });
+  const info = page.getByTestId("model-info");
+  await expect(info).toHaveText("Opus 5.5Low20%");
+  await info.click();
+  const dialog = page.getByRole("dialog", { name: "Model and effort" });
+  await dialog.getByRole("button", { name: "Gemini 4 Neon" }).click();
+  await expect.poll(async () => (await control.get(`/conversations/${convId}`))).toMatchObject({ model_override: "gemini-4-neon", effort_override: null });
+  await expect(dialog.locator(".effort-choices").getByRole("button", { pressed: true })).toHaveText(["High"]);
+  await expect(info).toHaveText("Gemini 4 NeonHigh20%");
+  await dialog.locator(".effort-choices").getByRole("button", { name: "Max" }).click();
+  await expect(info).toHaveText("Gemini 4 NeonMax20%");
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog).toHaveCount(0);
 });

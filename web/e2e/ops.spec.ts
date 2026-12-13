@@ -278,7 +278,8 @@ test("conversation operations with the mouse: the conversation menu, the trash a
     await page.getByRole("button", { name: "Conversation menu" }).click();
     await page.getByRole("menuitem", { name: item, exact: true }).click();
   };
-  await menu("Model");
+  await menu("Model and effort");
+  await page.getByRole("dialog", { name: "Model and effort" }).getByRole("button", { name: "Other model…" }).click();
   await page.getByRole("dialog").locator("input").fill("sonnet");
   await page.getByRole("button", { name: "Set", exact: true }).click();
   await expect.poll(async () => (await conversation(s.funds.id)).model_override).toBe("sonnet");
