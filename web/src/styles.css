@@ -175,6 +175,9 @@ button.seg:hover { text-decoration: underline; }
 .pill.primary { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); }
 .pill.primary:hover { background: var(--accent-fill-2); }
 .pill.small { height: 24px; padding: 0 10px; font-size: 12px; }
+/* The default among model/effort picks (the topic's model, the effort it falls back to). */
+.pill.topic { border: 1.5px dashed var(--text-2); }
+.pill.primary.topic { border-color: var(--on-accent); }
 .pill:disabled { opacity: 0.5; cursor: default; }
 
 .pins { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 12px 2px calc(var(--gutter) + 4px); }

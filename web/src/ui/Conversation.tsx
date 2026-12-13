@@ -4,7 +4,7 @@ import type { ActivityItem, Conversation, Message } from "@protocol";
 import { backgroundTasks, ranFor, taskKind } from "../model/background.ts";
 import { linkWhere, pinnedLinks, withoutLink } from "../model/pinned.ts";
 import { activityLine, elapsed, stamp } from "../model/fmt.ts";
-import { headerModel, modelChoiceFor, modelDefaultEffort, modelInfo, resolveDefaultEffort } from "../model/modelinfo.ts";
+import { headerModel, modelChoiceFor, modelDefaultEffort, modelInfo, pickOrFollow, resolveDefaultEffort } from "../model/modelinfo.ts";
 import type { App, ConvRow } from "./app.ts";
 import { useApp, useLiveReply, useTick } from "./hooks.ts";
 import { conversationMenu } from "./Home.tsx";
@@ -515,8 +515,9 @@ function DraftOwn(props: { app: App; draftId: string }) {
     resolvedEffort: resolved?.effort,
     modelEfforts: app.store.settings?.model_efforts,
   });
-  // With no choice of its own, what it will run on shows chosen; tapping that keeps following the topic.
-  const shownModel = chosenModel.trim() || modelChoiceFor(app.models, typeof model === "string" ? model : null);
+  // With no choice of its own, what it will run on shows chosen; that default is dashed, and clicking it follows the topic.
+  const topicChoice = modelChoiceFor(app.models, typeof model === "string" ? model : null);
+  const shownModel = chosenModel.trim() || topicChoice;
   const shownEffort = chosenEffort || defaultEffort;
   return (
     <>
@@ -539,9 +540,10 @@ function DraftOwn(props: { app: App; draftId: string }) {
       <div class="draft-models">
         <ModelChoices
           current={shownModel}
+          topic={topicChoice}
           onPick={(v) => {
-            if (shownModel === v) app.draftModels.delete(draftId);
-            else {
+            if (pickOrFollow(v, topicChoice, shownModel === v) === null) app.draftModels.delete(draftId);
+            else if (app.draftModels.get(draftId) !== v) {
               app.draftModels.set(draftId, v);
               // A model with a default effort in Settings brings it along (2.27).
               if (modelDefaultEffort(v, app.store.settings?.model_efforts)) app.draftEfforts.delete(draftId);
@@ -554,8 +556,9 @@ function DraftOwn(props: { app: App; draftId: string }) {
         <span class="meta">Effort</span>
         <EffortChoices
           current={shownEffort}
+          topic={defaultEffort}
           onPick={(v) => {
-            if (shownEffort === v) app.draftEfforts.delete(draftId);
+            if (pickOrFollow(v, defaultEffort, shownEffort === v) === null) app.draftEfforts.delete(draftId);
             else app.draftEfforts.set(draftId, v);
             app.redraw();
           }}

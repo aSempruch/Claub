@@ -63,6 +63,14 @@ test("the header's model opens the model and effort dialog and shows a new pick 
   await expect(info).toHaveText("Gemini 4 NeonHigh20%");
   await dialog.locator(".effort-choices").getByRole("button", { name: "Max" }).click();
   await expect(info).toHaveText("Gemini 4 NeonMax20%");
+  // a chosen one clicked again stays; the topic's (dashed) pill goes back to it
+  const opus = dialog.locator(".model-choices").getByRole("button", { name: "Opus 5.5" });
+  await expect(opus).toHaveClass(/topic/);
+  await dialog.getByRole("button", { name: "Gemini 4 Neon" }).click();
+  await expect(info).toHaveText("Gemini 4 NeonMax20%");
+  await opus.click();
+  await expect.poll(async () => (await control.get(`/conversations/${convId}`)).model_override).toBeNull();
+  await expect(opus).toHaveAttribute("aria-pressed", "true");
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toHaveCount(0);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyPinnedModels, headerModel, modelChoiceFor, modelDefaultEffort, modelInfo, modelName, resolveDefaultEffort, shortModelLabel, visibleModels } from "../src/model/modelinfo.ts";
+import { applyPinnedModels, headerModel, pickOrFollow, modelChoiceFor, modelDefaultEffort, modelInfo, modelName, resolveDefaultEffort, shortModelLabel, visibleModels } from "../src/model/modelinfo.ts";
 import { NoPersistence } from "../src/data/db.ts";
 import { Store } from "../src/data/store.ts";
 import { App, MODELS_TTL_MS } from "../src/ui/app.ts";
@@ -210,5 +210,13 @@ describe("modelChoiceFor", () => {
     expect(modelChoiceFor(catalog, "claude-sonnet-5")).toBe("sonnet");
     expect(modelChoiceFor(catalog, "haiku")).toBeNull();
     expect(modelChoiceFor(catalog, null)).toBeNull();
+  });
+
+  it("a pill picks itself, and the default's dashed pill goes back to the default", () => {
+    expect(pickOrFollow("sonnet", "opus", false)).toBe("sonnet");
+    expect(pickOrFollow("sonnet", "opus", true)).toBe("sonnet");
+    expect(pickOrFollow("opus", "opus", true)).toBe(null);
+    expect(pickOrFollow("sonnet", null, true)).toBe(null);
+    expect(pickOrFollow("sonnet", null, false)).toBe("sonnet");
   });
 });

@@ -187,8 +187,9 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   effort override or the default effort its own model brought, and how full its context window was
   (`context_pct`, amber from 75 %, red from 90 %); the tooltip has the model's id. Before a first turn it
   names the model it will run on. Clicking it opens **Model and effort** (also the conversation menu's entry; `ModelEffort` in
-  `src/ui/Overlays.tsx`): the new conversation's model and effort pills, each click applied at once, a chosen
-  one clicked again back to the topic's, and a model with a default effort in Settings clearing the
+  `src/ui/Overlays.tsx`): the new conversation's model and effort pills, each click applied at once, the
+  default's pill (the topic's model, the effort it falls back to; dashed `.pill.topic`, also on a draft's pills)
+  back to the topic's (a chosen one clicked again stays: `pickOrFollow`), and a model with a default effort in Settings clearing the
   conversation's own effort in the same PATCH; "Other model…" opens the typed Model prompt (`<leader>co`). Rules: `src/model/modelinfo.ts`; tests
   `tests/modelinfo.test.ts`, `e2e/pinned.spec.ts` (the fake's `POST /_test/context`).
 - **Secret requests** (2.18): when an agent asks for a password or token, the request is a card docked

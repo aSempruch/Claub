@@ -184,3 +184,11 @@ export function sameModel(a: string, b: string): boolean {
   const alias = (f: string, id: string) => /^[a-z]+$/i.test(f) && id.startsWith(`claude-${f}-`);
   return alias(x, y) || alias(y, x);
 }
+
+/**
+ * What a click on a model or effort pill sets: null (follow the default) on the default's own pill (*fallback*,
+ * shown dashed), else *value*. With no default pill, the chosen one clicked again is the way back.
+ */
+export function pickOrFollow(value: string, fallback: string | null | undefined, chosen: boolean): string | null {
+  return value === fallback || (!fallback && chosen) ? null : value;
+}
