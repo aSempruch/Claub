@@ -233,6 +233,10 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
 - **Sends** get a `client_id` when Enter is pressed and are stored in the outbox. Each is posted
   until a 2xx (stored) or a 4xx (kept as failed, with Retry and Discard). The stored message
   replaces the pending row by its `client_id`, whichever of the answer and the feed is first.
+  The status bar counts the pending ones ("N to send") apart from the refused ones ("N not sent", a
+  button): that opens a dialog with every refused send, where it was written, why, Retry and Discard,
+  since its own conversation may be out of reach (a new conversation in a topic closed since; a send
+  once sat there as "1 to send" for hours, 2026-12-13). Test: `e2e/app.spec.ts` "a send the server refused…".
 - **The thread stays glued to its end** like a chat app's: at the end (within 40 px), it follows
   new messages, the running turn's steps and its reply as they grow, also growth without a redraw
   (a `ResizeObserver` on the thread); scrolled up, it stays put until Alan scrolls back down or

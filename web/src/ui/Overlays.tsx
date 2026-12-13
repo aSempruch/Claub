@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Device, Json, LogEntry } from "@protocol";
 import { ApiError, NetworkError } from "../data/api.ts";
+import type { Outgoing } from "../data/db.ts";
 import { stamp } from "../model/fmt.ts";
 import { modelChoiceFor, modelDefaultEffort, pickOrFollow, resolveDefaultEffort, shortModelLabel, visibleModels } from "../model/modelinfo.ts";
 import { GROUPS, keyDef, showKey } from "../keys/keymap.ts";
@@ -687,7 +688,7 @@ function Settings() {
           <div class="section">Connection</div>
           <div class="kv"><span>State</span><span>{CONNECTION[app.store.conn]}</span></div>
           <div class="kv"><span>Instance</span><span>{server ? `${server.instance} · protocol ${server.protocol.major}.${server.protocol.minor}` : "unknown"}</span></div>
-          <div class="kv"><span>Waiting to send</span><span>{app.store.outbox.length}</span></div>
+          <div class="kv"><span>Waiting to send</span><span>{app.store.outbox.filter((o) => o.state === "pending").length}</span></div>
           <div class="section">Look</div>
           <div class="kv"><span>Theme</span><span class="choices">
             {(["system", "dark", "light"] as const).map((t) => <button class={"pill small" + (app.saved.theme === t ? " primary" : "")} onClick={() => { app.saved.theme = t; app.save(); app.applyTheme(); }}>{t}</button>)}
@@ -721,6 +722,43 @@ function Settings() {
 }
 
 /** A picture from a message, as large as the window allows; a click outside it or Esc closes it. */
+/**
+ * The sends the server refused (4xx), each with where it was written, why, Retry and Discard. Its
+ * conversation shows the same, but may be out of reach: a new conversation in a topic closed since.
+ */
+function NotSent() {
+  const app = useApp();
+  const refused = app.store.outbox.filter((o) => o.state === "failed");
+  useEffect(() => { if (!refused.length) app.closeOverlay(); }, [refused.length]);
+  const place = (o: Outgoing) => {
+    if (o.kind === "route") return "Ask";
+    if (o.kind === "conversation") return `New conversation in ${o.topic_id ? app.store.topics.get(o.topic_id)?.title ?? "a topic" : "a topic"}`;
+    const c = o.conversation_id ? app.store.conversations.get(o.conversation_id) : undefined;
+    return c?.title || "A conversation";
+  };
+  return (
+    <div class="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) app.closeOverlay(); }}>
+      <div class="dialog settings" role="dialog" aria-label="Not sent">
+        <div class="pickertitle">Not sent</div>
+        <div class="settingslist">
+          {refused.map((o) => (
+            <div class="notsent" key={o.client_id}>
+              <div class="meta">{place(o)}</div>
+              {o.text && <div class="bubble">{o.text}</div>}
+              <div class="sendstate danger">
+                {o.error}
+                <button class="link" onClick={() => app.sync.retrySend(o.client_id)}>Retry</button>
+                <button class="link" onClick={() => app.sync.discardSend(o.client_id)}>Discard</button>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div class="dialogfoot"><span class="grow" /><button class="pill" onClick={() => app.closeOverlay()}>Close</button></div>
+      </div>
+    </div>
+  );
+}
+
 function ImageViewer(props: { name: string; url: string }) {
   const app = useApp();
   useEffect(() => {
@@ -753,6 +791,7 @@ export function Overlays(props: { app: App }) {
     case "topic-log": return <TopicLog topicId={o.topicId} />;
     case "instructions": return <Instructions topicId={o.topicId} />;
     case "settings": return <Settings />;
+    case "not-sent": return <NotSent />;
     case "image": return <ImageViewer name={o.name} url={o.url} />;
     default: return null;
   }

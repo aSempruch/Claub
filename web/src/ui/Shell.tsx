@@ -253,6 +253,9 @@ export function Shell() {
   }, [ringing?.callId]);
 
   const conn = app.store.conn;
+  // Waiting: still tried until the server answers. Refused (4xx): kept until retried or discarded.
+  const waiting = app.store.outbox.filter((o) => o.state === "pending").length;
+  const refused = app.store.outbox.length - waiting;
   const typing = typeof document !== "undefined" && isTyping(document.activeElement as HTMLElement | null);
   const pending = [app.keyState.count !== null ? String(app.keyState.count) : "", ...app.keyState.pending.map(showKey)].filter(Boolean).join(" ");
   return (
@@ -276,7 +279,8 @@ export function Shell() {
         {conn === "signed_out" && <button class="link" onClick={() => location.reload()}>Sign in again</button>}
         {conn === "too_old" && <button class="link" onClick={() => location.reload()}>Reload</button>}
         {conn === "offline" && <button class="link" onClick={() => app.sync.reconnect()}>Try now</button>}
-        {app.store.outbox.length > 0 && <span class="meta">{app.store.outbox.length} to send</span>}
+        {waiting > 0 && <span class="meta">{waiting} to send</span>}
+        {refused > 0 && <button class="link danger" onClick={() => { app.overlay = { kind: "not-sent" }; app.redraw(); }}>{refused} not sent</button>}
         <span class="grow" />
         {pending && <kbd class="pending">{pending}</kbd>}
         <button class="link keys" onClick={() => app.pick("help")} title="Every key (Space f h)"><Keyboard size={14} /> keys</button>

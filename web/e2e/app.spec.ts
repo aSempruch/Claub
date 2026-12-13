@@ -294,3 +294,27 @@ test("a topic's emoji is set in settings and shown before its title, never inher
   await page.locator(".scrim").click({ position: { x: 5, y: 5 } });
   await expect(row(page, "home", "Research").locator(".title .emoji")).toHaveCount(0);
 });
+
+test("a send the server refused is reachable from the status bar wherever you are, and can be discarded there", async ({ page }) => {
+  const s = await seedSmall();
+  await open(page, `/#/c/${s.plan.id}`);
+  await page.route(`**/app/v2/conversations/${s.plan.id}/messages`, (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "topic_closed", message: "Main is closed." }) })
+      : route.continue());
+  await page.locator("#message-box").fill("refused, sadly");
+  await page.keyboard.press("Enter");
+  await expect(page.locator('[data-pane="conv"] .row.msg.failed')).toContainText("Not sent: Main is closed.");
+
+  // Away from its conversation (closed, say), the status bar still leads to it: it is not waiting to send.
+  await page.goto("/#/");
+  const status = page.locator(".status");
+  await expect(status).not.toContainText("to send");
+  await status.getByRole("button", { name: "1 not sent" }).click();
+  const dialog = page.getByRole("dialog", { name: "Not sent" });
+  await expect(dialog).toContainText("refused, sadly");
+  await expect(dialog).toContainText("Main is closed.");
+  await dialog.getByRole("button", { name: "Discard" }).click();
+  await expect(status).not.toContainText("not sent");
+  await expect(dialog).toHaveCount(0);
+});

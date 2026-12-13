@@ -59,6 +59,8 @@ export type Overlay =
   | { kind: "topic-log"; topicId: string }
   | { kind: "instructions"; topicId: string }
   | { kind: "settings" }
+  /** The sends the server refused, wherever they were written (the status bar's "not sent"). */
+  | { kind: "not-sent" }
   /** An attachment's picture, large over the page. */
   | { kind: "image"; name: string; url: string }
   | { kind: "menu"; x: number; y: number; items: { label: string; action: string; danger?: boolean }[]; context: Partial<Context> };

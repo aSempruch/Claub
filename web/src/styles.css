@@ -250,6 +250,9 @@ button.modelinfo:hover { background: var(--surface-2); }
 .pending .bubble { opacity: 0.6; }
 .sendstate { font: 400 11.5px/16px var(--mono); color: var(--text-3); padding: 3px 6px 0; display: flex; gap: 10px; }
 .sendstate.danger { color: var(--danger); }
+.status .link.danger { color: var(--danger); }
+.notsent { padding: 8px 14px; border-bottom: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.notsent .bubble { white-space: pre-wrap; max-height: 8em; overflow: hidden; }
 .link { color: var(--accent); font: inherit; display: inline-flex; align-items: center; gap: 5px; }
 .link:hover { text-decoration: underline; }
 .link:disabled { visibility: hidden; }
