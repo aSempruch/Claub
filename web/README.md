@@ -195,7 +195,11 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   `src/ui/Overlays.tsx`): the new conversation's model and effort pills, each click applied at once, the
   default's pill (the topic's model, the effort it falls back to; dashed `.pill.topic`, also on a draft's pills)
   back to the topic's (a chosen one clicked again stays: `pickOrFollow`), and a model with a default effort in Settings clearing the
-  conversation's own effort in the same PATCH; "Other model…" opens the typed Model prompt (`<leader>co`). Rules: `src/model/modelinfo.ts`; tests
+  conversation's own effort in the same PATCH; "Other model…" opens the typed Model prompt (`<leader>co`). Every model
+  pill (these, a draft's, Settings' pinned and per-model effort lists) starts with its provider's mark in color
+  (`modelProvider`, `ModelMark` in `src/ui/icons.tsx`: Claude orange, Gemini's gradient, OpenAI's for GPT/Codex in
+  the text color; on a chosen pill on a small white disc), 14px so the pill keeps its height (Alan 2026-12-13); the
+  usage meter uses the same marks in gray. Rules: `src/model/modelinfo.ts`; tests
   `tests/modelinfo.test.ts`, `e2e/pinned.spec.ts` (the fake's `POST /_test/context`).
 - **Secret requests** (2.18): when an agent asks for a password or token, the request is a card docked
   above the message box (outside the scrolling list, so it is in view however far the list is scrolled)

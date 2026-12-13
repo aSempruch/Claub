@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyPinnedModels, headerModel, pickOrFollow, modelChoiceFor, modelDefaultEffort, modelInfo, modelName, resolveDefaultEffort, shortModelLabel, visibleModels } from "../src/model/modelinfo.ts";
+import { applyPinnedModels, headerModel, pickOrFollow, modelChoiceFor, modelDefaultEffort, modelInfo, modelName, modelProvider, resolveDefaultEffort, shortModelLabel, visibleModels } from "../src/model/modelinfo.ts";
 import { NoPersistence } from "../src/data/db.ts";
 import { Store } from "../src/data/store.ts";
 import { App, MODELS_TTL_MS } from "../src/ui/app.ts";
@@ -221,5 +221,23 @@ describe("modelChoiceFor", () => {
     expect(pickOrFollow("opus", "opus", true)).toBe(null);
     expect(pickOrFollow("sonnet", null, true)).toBe(null);
     expect(pickOrFollow("sonnet", null, false)).toBe("sonnet");
+  });
+});
+
+describe("which provider's mark a model pill shows", () => {
+  it("knows Claude, Gemini and OpenAI models, through agy and codex too", () => {
+    expect(modelProvider("claude-opus-5-5")).toBe("claude");
+    expect(modelProvider("claude-opus-4-6[1m]")).toBe("claude");
+    expect(modelProvider("opus")).toBe("claude");
+    expect(modelProvider("agy/claude-opus-5-5")).toBe("claude");
+    expect(modelProvider("gemini-4-neon")).toBe("gemini");
+    expect(modelProvider("agy/gemini-4-carbon")).toBe("gemini");
+    expect(modelProvider("gpt-6-luna")).toBe("codex");
+    expect(modelProvider("codex/gpt-5.6-luna")).toBe("codex");
+    expect(modelProvider("agy/gpt-oss-120b")).toBe("codex");
+  });
+  it("has none for anything else", () => {
+    expect(modelProvider("llama-4")).toBeNull();
+    expect(modelProvider("")).toBeNull();
   });
 });

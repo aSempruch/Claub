@@ -61,6 +61,18 @@ export function modelName(id: string): string {
 }
 
 /**
+ * Whose model *id* is, as the usage meter's provider keys: `claude` (Claude, also through agy), `gemini`, or `codex`
+ * (OpenAI's GPT models, through Codex or agy). Null for anything else. Model pills show that provider's mark.
+ */
+export function modelProvider(id: string): "claude" | "gemini" | "codex" | null {
+  const bare = id.replace(/^agy\//, "");
+  if (bare.startsWith("codex/") || bare === "codex" || bare.startsWith("gpt-")) return "codex";
+  if (bare.startsWith("gemini-")) return "gemini";
+  if (bare.startsWith("claude-") || CLAUDE_FAMILIES.has(bare.replace(/\[.*\]$/, ""))) return "claude";
+  return null;
+}
+
+/**
  * Look up a per-model default effort level (protocol 2.27), matching the server's `model_default_effort`:
  * exact match, then stripping any `[variant]` suffix, then the Claude CLI family alias for bare `claude-*` ids.
  */

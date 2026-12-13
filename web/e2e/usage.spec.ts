@@ -23,12 +23,13 @@ test("each provider's meter has its mark", async ({ page }) => {
   await control.usage(five, week, {
     claude: { label: "Claude", five_hour: five, seven_day: week, observed_at: now },
     gemini: { label: "Gemini", five_hour: { utilization: 0.02, resets_at: now + 1800 }, seven_day: null, observed_at: now },
+    codex: { label: "Codex", five_hour: { utilization: 0.02, resets_at: now + 1800 }, seven_day: null, observed_at: now },
   });
   await open(page);
   const meter = page.locator('[data-pane="home"] .panehead .usage');
-  await expect(meter.locator(".usagegroup")).toHaveCount(2);
-  await expect(meter.locator(".usagebadge svg.providermark")).toHaveCount(2);
-  await expect(meter.locator(".usagebadge")).toHaveText(["", ""]);
+  await expect(meter.locator(".usagegroup")).toHaveCount(3);
+  await expect(meter.locator(".usagebadge svg.providermark")).toHaveCount(3);
+  await expect(meter.locator(".usagebadge")).toHaveText(["", "", ""]);
   await expect(meter).toHaveAttribute("title", /Gemini 5-hour window: 2% used/);
 });
 

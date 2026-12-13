@@ -1,5 +1,6 @@
 // The few glyphs the app draws: thin strokes, as on the phone.
 import type { JSX } from "preact";
+import { useId } from "preact/hooks";
 
 function Svg(props: { size?: number; children: JSX.Element | JSX.Element[]; class?: string }) {
   const s = props.size ?? 16;
@@ -106,10 +107,12 @@ export const EyeOff = (p: { size?: number }) => (
   <Svg size={p.size}><path d="M10.7 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.2 3.1M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M2 2l20 20" /></Svg>
 );
 
-/** Subscription providers' marks for the usage meter, filled in the text color (grayscale): Claude's starburst and
- *  Gemini's four-pointed star, drawn for this 24px box. */
+/** Subscription providers' marks, drawn for this 24px box: Claude's starburst, Gemini's four-pointed star and
+ *  OpenAI's knot (the `codex` provider). The usage meter fills them in the text color (grayscale); model pills show
+ *  them in color ([ModelMark]). */
 const PROVIDER_MARKS: Record<string, string> = {
   claude: "M11.93 12.55L21.95 14.28A1.05 1.05 0 0 0 22.20 12.19L12.07 11.45ZM11.67 12.44L18.20 17.98A1.05 1.05 0 0 0 19.46 16.31L12.33 11.56ZM11.49 12.21L14.84 21.39A1.05 1.05 0 0 0 16.78 20.56L12.51 11.79ZM11.45 11.93L9.96 19.96A1.05 1.05 0 0 0 12.05 20.22L12.55 12.07ZM11.56 11.67L5.17 19.31A1.05 1.05 0 0 0 6.85 20.58L12.44 12.33ZM11.79 11.49L3.54 14.45A1.05 1.05 0 0 0 4.36 16.39L12.21 12.51ZM12.07 11.45L2.65 9.79A1.05 1.05 0 0 0 2.39 11.88L11.93 12.55ZM12.33 11.56L6.28 6.38A1.05 1.05 0 0 0 5.02 8.05L11.67 12.44ZM12.51 11.79L9.00 2.25A1.05 1.05 0 0 0 7.07 3.07L11.49 12.21ZM12.55 12.07L14.08 3.64A1.05 1.05 0 0 0 12.00 3.39L11.45 11.93ZM12.44 12.33L18.47 5.16A1.05 1.05 0 0 0 16.79 3.90L11.56 11.67ZM12.21 12.51L20.10 9.70A1.05 1.05 0 0 0 19.28 7.77L11.79 11.49Z",
+  codex: "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z",
   gemini: "M12 1C12 7.08 16.92 12 23 12C16.92 12 12 16.92 12 23C12 16.92 7.08 12 1 12C7.08 12 12 7.08 12 1Z",
 };
 export const hasProviderMark = (key: string): boolean => key in PROVIDER_MARKS;
@@ -119,5 +122,31 @@ export const ProviderMark = (p: { provider: string; size?: number }) => {
     <svg class="providermark" width={s} height={s} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d={PROVIDER_MARKS[p.provider]} />
     </svg>
+  );
+};
+
+/** A model pill's provider mark (`modelProvider`), in its own colors: Claude's orange, Gemini's blue-to-pink
+ *  gradient, OpenAI's in the text color. On a chosen (accent-filled) pill it sits on a small white disc. */
+export const ModelMark = (p: { provider: string; size?: number }) => {
+  const gradient = useId();
+  const path = PROVIDER_MARKS[p.provider];
+  if (!path) return null;
+  const s = p.size ?? 14;
+  const fill = p.provider === "claude" ? "#D97757" : p.provider === "gemini" ? `url(#${gradient})` : "currentColor";
+  return (
+    <span class={`modelmark modelmark-${p.provider}`} aria-hidden="true">
+      <svg width={s} height={s} viewBox="0 0 24 24" fill={fill}>
+        {p.provider === "gemini" && (
+          <defs>
+            <linearGradient id={gradient} x1="4" y1="3" x2="20" y2="21" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#4285F4" />
+              <stop offset="0.55" stop-color="#9B72CB" />
+              <stop offset="1" stop-color="#D96570" />
+            </linearGradient>
+          </defs>
+        )}
+        <path d={path} />
+      </svg>
+    </span>
   );
 };

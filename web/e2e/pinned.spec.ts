@@ -66,6 +66,11 @@ test("the header's model opens the model and effort dialog and shows a new pick 
   // a chosen one clicked again stays; the topic's (dashed) pill goes back to it
   const opus = dialog.locator(".model-choices").getByRole("button", { name: "Opus 5.5" });
   await expect(opus).toHaveClass(/topic/);
+  // each pill carries its provider's mark in color, without growing it
+  await expect(opus.locator(".modelmark-claude svg")).toHaveCount(1);
+  await expect(dialog.getByRole("button", { name: "Gemini 4 Neon" }).locator(".modelmark-gemini")).toHaveCount(1);
+  const plain = (await dialog.locator(".effort-choices").getByRole("button", { name: "Max" }).boundingBox())!.height;
+  expect((await opus.boundingBox())!.height).toBeCloseTo(plain, 0);
   await dialog.getByRole("button", { name: "Gemini 4 Neon" }).click();
   await expect(info).toHaveText("Gemini 4 NeonMax20%");
   await opus.click();

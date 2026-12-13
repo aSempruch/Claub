@@ -5,13 +5,13 @@ import type { Device, Json, LogEntry } from "@protocol";
 import { ApiError, NetworkError } from "../data/api.ts";
 import type { Outgoing } from "../data/db.ts";
 import { stamp } from "../model/fmt.ts";
-import { modelChoiceFor, modelDefaultEffort, pickOrFollow, resolveDefaultEffort, shortModelLabel, visibleModels } from "../model/modelinfo.ts";
+import { modelChoiceFor, modelDefaultEffort, modelProvider, pickOrFollow, resolveDefaultEffort, shortModelLabel, visibleModels } from "../model/modelinfo.ts";
 import { GROUPS, keyDef, showKey } from "../keys/keymap.ts";
 import type { App, Overlay } from "./app.ts";
 import { useApp } from "./hooks.ts";
 import { deviceId, disablePush, enablePush, pushState } from "../push.ts";
 import { NOTIFY_WORDS, PALETTE, PathText, tint } from "./parts.tsx";
-import { Chevron, Mic } from "./icons.tsx";
+import { Chevron, Mic, ModelMark } from "./icons.tsx";
 import { DictationBar } from "./Dictation.tsx";
 import { typedBack } from "../dictate/dictations.ts";
 
@@ -85,7 +85,7 @@ export function ModelChoices(props: { current: string | null; onPick: (value: st
           aria-pressed={props.current === m.value}
           onClick={() => props.onPick(m.value)}
         >
-          {shortModelLabel(m)}
+          <ModelLabel option={m} />
         </button>
       ))}
       {pins && (more > 0 || expanded) && (
@@ -95,6 +95,12 @@ export function ModelChoices(props: { current: string | null; onPick: (value: st
       )}
     </span>
   );
+}
+
+/** A model pill's label: its provider's mark (when known), then its short name. */
+function ModelLabel(props: { option: { value: string; label: string } }) {
+  const provider = modelProvider(props.option.value);
+  return <>{provider && <ModelMark provider={provider} />}{shortModelLabel(props.option)}</>;
 }
 
 function Prompt(props: { overlay: Extract<Overlay, { kind: "prompt" }> }) {
@@ -608,7 +614,7 @@ function PinnedModels() {
           return (
             <button key={m.value} class={"pill small" + (on ? " primary" : "")} aria-pressed={on} title={`${m.label} (${m.value})`}
               onClick={() => save(on ? pins.filter((v) => v !== m.value) : [...pins, m.value])}>
-              {shortModelLabel(m)}
+              <ModelLabel option={m} />
             </button>
           );
         })}
@@ -649,7 +655,7 @@ function ModelEfforts() {
         const cur = efforts[m.value] ?? null;
         return (
           <div class="kv model-effort-row" key={m.value} data-model={m.value}>
-            <span title={`${m.label} (${m.value})`}>{shortModelLabel(m)}</span>
+            <span title={`${m.label} (${m.value})`}><ModelLabel option={m} /></span>
             <EffortChoices current={cur} onPick={(level) => setEffort(m.value, cur === level ? null : level)} />
           </div>
         );
