@@ -7,6 +7,10 @@ whose ``rate_limit_info.unifiedWindows`` holds ``five_hour`` and ``seven_day`` `
 Antigravity CLI (``agy``) reports its quota via ``agy usage --json``, whose ``command.data.groups``
 holds ``5h`` and ``weekly`` buckets with ``remaining_fraction`` and ISO-8601 ``reset_time``.
 
+Codex (``codex-acp``) answers ACP ``quota/status`` (and pushes ``quota/status_update``) with
+``pools`` of ``meters``: ``usedPercent``, an ISO-8601 duration ``window`` (``PT5H``, ``P7D``) and
+ISO-8601 ``resetsAt``; the ``codex`` pool is the plan's own allowance.
+
 ``UsageTracker`` keeps the newest per-provider reports in ``data/usage.json`` (surviving restarts)
 and notifies listeners (the app's ``/events`` sockets, a ``usage`` frame) when anything changes.
 Top-level ``five_hour`` / ``seven_day`` / ``observed_at`` stay backward-compatible for older clients,
@@ -27,7 +31,10 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 WINDOWS = ("five_hour", "seven_day")
-PROVIDER_LABELS = {"claude": "Claude", "gemini": "Gemini"}
+PROVIDER_LABELS = {"claude": "Claude", "gemini": "Gemini", "codex": "Codex"}
+
+# ISO-8601 durations of Codex's meters, as Claub's window names.
+_CODEX_WINDOWS = {"PT5H": "five_hour", "P7D": "seven_day", "P1W": "seven_day", "PT168H": "seven_day"}
 
 
 @dataclass(frozen=True)
@@ -162,6 +169,45 @@ def agy_quota_reset(payload: dict) -> float | None:
     return max(resets) if resets else None
 
 
+def from_codex_quota(snapshot: dict, now: float) -> ProviderUsage | None:
+    """Parse a ``codex-acp`` ``quota/status`` snapshot into a ``ProviderUsage``; None without the plan's pool."""
+    pools = snapshot.get("pools")
+    if not isinstance(pools, list):
+        return None
+    pool = next((p for p in pools if isinstance(p, dict) and p.get("poolId") == "codex"), None)
+    if pool is None:
+        return None
+    windows: dict[str, Window] = {}
+    for meter in pool.get("meters") or ():
+        if not isinstance(meter, dict):
+            continue
+        target = _CODEX_WINDOWS.get(str(meter.get("window") or "").upper())
+        used = _number(meter.get("usedPercent"))
+        if target is None or used is None:
+            continue
+        resets = _iso_timestamp(meter.get("resetsAt"))
+        if resets is None:
+            resets = now + (5 * 3600 if target == "five_hour" else 7 * 86400)
+        windows[target] = Window(max(0.0, round(used / 100.0, 6)), resets)
+    return ProviderUsage(PROVIDER_LABELS["codex"], windows, now) if windows else None
+
+
+def codex_quota_reset(snapshot: dict) -> float | None:
+    """When a ``quota/status`` snapshot shows used-up meters, the latest of their resets (each must reset)."""
+    resets: list[float] = []
+    for pool in snapshot.get("pools") or ():
+        if not isinstance(pool, dict):
+            continue
+        for meter in pool.get("meters") or ():
+            if not isinstance(meter, dict):
+                continue
+            used = _number(meter.get("usedPercent"))
+            ts = _iso_timestamp(meter.get("resetsAt"))
+            if used is not None and used >= 100 and ts is not None:
+                resets.append(ts)
+    return max(resets) if resets else None
+
+
 def _windows_from_dict(data: dict) -> dict[str, Window]:
     return {
         name: Window(float(data[name]["utilization"]), float(data[name]["resets_at"]))
@@ -228,7 +274,7 @@ class UsageTracker:
         )
 
     def observe(self, event: dict) -> None:
-        """Observe either a Claude ``rate_limit_event`` or an ``agy_usage`` probe result."""
+        """Observe a Claude ``rate_limit_event``, an ``agy_usage`` probe result or a ``codex_quota`` snapshot."""
         now = self._clock()
         event_type = event.get("type")
         if event_type == "agy_usage":
@@ -239,6 +285,14 @@ class UsageTracker:
             if prov is None:
                 return
             key = "gemini"
+        elif event_type == "codex_quota":
+            payload = event.get("payload")
+            if not isinstance(payload, dict):
+                return
+            prov = from_codex_quota(payload, now)
+            if prov is None:
+                return
+            key = "codex"
         else:
             parsed = from_event(event, now)
             if parsed is None:

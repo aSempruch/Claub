@@ -25,8 +25,9 @@ from pathlib import Path
 from typing import Any
 
 from claude_assistant.agy_process import AgyProcess
+from claude_assistant.codex_process import CodexProcess
 from claude_assistant.archive import ArchiveRegistry
-from claude_assistant.backends import BACKEND_AGY, BACKEND_CLAUDE, backend_of
+from claude_assistant.backends import BACKEND_AGY, BACKEND_CLAUDE, BACKEND_CODEX, backend_of
 from claude_assistant.call_transcript import RECAP_HEADING, RECAP_INTRO, call_transcript
 from claude_assistant.claude_process import (
     REMOTE_PERMISSION_MODE, REMOTE_PORTS, AgentProcess, AuthenticationError, BackgroundTask, ConfigurationError,
@@ -309,7 +310,7 @@ def build_agent_process(
     )
     compact_pct = None if default_compaction else (
         (settings.compact_pct if settings else None) or config.compact_pct)
-    process_cls = AgyProcess if backend_of(model) == BACKEND_AGY else AgentProcess
+    process_cls = {BACKEND_AGY: AgyProcess, BACKEND_CODEX: CodexProcess}.get(backend_of(model), AgentProcess)
     return process_cls(
         config_dir=config_dir,
         host_config=remote is not None or not generated_config(config_dir),
@@ -587,6 +588,9 @@ class AgentRuntime:
         if backend == BACKEND_AGY:
             return ("Antigravity (Gemini) rejected this server's credentials (`agy acp --login` on the server). "
                     "Renew them and retry.")
+        if backend == BACKEND_CODEX:
+            return ("Codex rejected the machine's credentials (`codex login status` there says which; "
+                    "`codex login --device-auth` signs in again). Renew them and retry.")
         return ("Claude rejected this server's credentials (`claude auth status` on the server says which). "
                 "Renew them and restart Claub.")
 

@@ -293,9 +293,10 @@ class AcpClient:
         cwd: str,
         mcp_servers: Sequence[dict[str, Any]] = (),
         meta: dict[str, Any] | None = None,
+        extra: Mapping[str, Any] | None = None,
         timeout: float = 60.0,
     ) -> dict[str, Any]:
-        params: dict[str, Any] = {"cwd": cwd, "mcpServers": list(mcp_servers)}
+        params: dict[str, Any] = {"cwd": cwd, "mcpServers": list(mcp_servers), **(extra or {})}
         if meta:
             params["_meta"] = meta
         return await self.call("session/new", params, timeout=timeout)
@@ -307,9 +308,12 @@ class AcpClient:
         cwd: str,
         mcp_servers: Sequence[dict[str, Any]] = (),
         meta: dict[str, Any] | None = None,
+        extra: Mapping[str, Any] | None = None,
         timeout: float = 60.0,
     ) -> dict[str, Any]:
-        params: dict[str, Any] = {"sessionId": session_id, "cwd": cwd, "mcpServers": list(mcp_servers)}
+        params: dict[str, Any] = {
+            "sessionId": session_id, "cwd": cwd, "mcpServers": list(mcp_servers), **(extra or {}),
+        }
         if meta:
             params["_meta"] = meta
         return await self.call("session/load", params, timeout=timeout)

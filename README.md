@@ -40,6 +40,7 @@ Core: ClaubCore
 - **Embedded MCP server** — agents manage their own schedules via MCP tools. Density limits prevent runaway schedule creation (per-agent max 6 firings/24h and 30/7d, with a global backstop), and a randomized per-agent heartbeat lets agents check in between schedules, asks them once to rebuild a schedule chain that ended, and has them tidy their memory.
 - **Agent-authored skills and subagents** — agents write their own skills to `.claude-skills/` and subagents to `.claude-agents/` in their topic folders, which Claub reads, without write access to `.claude/` (which would let them escalate permissions).
 - **Sandboxed shell for every agent** — a standard `run`/`install` MCP backed by a host-side exec bridge: each call runs in a throwaway container with only the instance's workspace mounted, behind its own LAN-blocking firewall. One bridge serves every Claub instance on the host, and the instance's secret decides which workspace it can reach. See [`scripts/exec-bridge/`](scripts/exec-bridge/README.md).
+- **More than Claude** — a conversation's model picks its CLI: Claude Code, Gemini through Antigravity (`agy`), or OpenAI models through Codex's official [ACP](https://agentclientprotocol.com) adapter (`codex-acp`, on machine topics). Every backend but Claude Code speaks the Agent Client Protocol, so another ACP agent is a small subclass.
 - **Docker isolation** — container provides filesystem boundaries. No macOS Seatbelt sandbox needed. See [`docs/sandbox-investigation/`](docs/sandbox-investigation/) for the security analysis.
 
 ## Included MCP Servers
@@ -108,7 +109,8 @@ The bot needs the **Create Public Threads** and **Send Messages in Threads**
 permissions in agent channels.
 
 `/model` autocompletes from Claude Code's own model list, read at startup from
-its `initialize` response. Any other model ID can still be typed.
+its `initialize` response, plus Antigravity's (`agy models`) and Codex's (`codex-acp`'s
+`session/options`). Any other model ID can still be typed.
 
 Claub registers these as global application commands each time it starts,
 replacing whatever else the Discord application had registered. Instances that

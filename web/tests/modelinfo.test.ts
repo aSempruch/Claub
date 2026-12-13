@@ -18,7 +18,10 @@ describe("the model and context in a conversation's top bar", () => {
     expect(modelName("gemini-pro-orchestrator-neon")).toBe("Orchestrator (Neon)");
     expect(modelName("agy/claude-opus-5-5")).toBe("Opus 5.5 (agy)");
     expect(modelName("agy/gemini-4-carbon")).toBe("Gemini 4 Carbon");
-    expect(modelName("gpt-5")).toBe("gpt-5");
+    expect(modelName("gpt-5.5")).toBe("GPT-5.5");
+    expect(modelName("gpt-5.3-codex-spark")).toBe("GPT-5.3 Codex Spark");
+    expect(modelName("codex/gpt-5.5")).toBe("GPT-5.5");
+    expect(modelName("gpt-5")).toBe("GPT-5");
     expect(modelName("opus")).toBe("Opus");
     expect(modelName("opus[1m]")).toBe("Opus");
   });

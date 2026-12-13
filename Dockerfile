@@ -50,6 +50,10 @@ RUN arch="$(dpkg --print-architecture)" && \
     install -m 0755 /tmp/antigravity /usr/local/bin/agy && \
     rm -f /tmp/agy.tar.gz /tmp/antigravity
 
+# Codex's ACP adapter (pinned; it bundles a matching Codex CLI). Lists Codex models for the pickers;
+# conversations on Codex run it on their machine, which signs in with its own `codex login`.
+RUN npm install -g @agentclientprotocol/codex-acp@2.14.1
+
 # Notion MCP server (pinned) — used by agents via per-agent .mcp.json
 RUN npm install -g @notionhq/notion-mcp-server@2.4.1
 

@@ -47,6 +47,7 @@ async def test_list_models_asks_claude_code(monkeypatch):
 
     monkeypatch.setattr(catalog, "_query", fake_query)
     monkeypatch.setattr(catalog, "_agy_models_safe", no_agy)
+    monkeypatch.setattr(catalog, "_codex_models_safe", no_agy)
     assert [(o.value, o.label) for o in await list_models()] == [("sonnet", "Sonnet — Everyday")]
 
 
@@ -80,9 +81,31 @@ async def test_list_models_merges_claude_and_agy(monkeypatch):
     async def fake_agy(timeout):
         return [ModelOption("gemini-4-neon", "Gemini 4 Neon"), ModelOption("agy/claude-opus-5-5", "Claude Opus 5.5 (agy)")]
 
+    async def fake_codex(timeout):
+        return [ModelOption("gpt-6.3-astra", "GPT-6.3 Astra"), ModelOption("sonnet", "duplicate")]
+
     monkeypatch.setattr(catalog, "_claude_models", fake_claude)
     monkeypatch.setattr(catalog, "_agy_models_safe", fake_agy)
-    assert [o.value for o in await list_models()] == ["sonnet", "gemini-4-neon", "agy/claude-opus-5-5"]
+    monkeypatch.setattr(catalog, "_codex_models_safe", fake_codex)
+    assert [o.value for o in await list_models()] == ["sonnet", "gemini-4-neon", "agy/claude-opus-5-5", "gpt-6.3-astra"]
+
+
+async def test_codex_options_become_codex_models():
+    from claude_assistant.backends import BACKEND_CODEX
+    from claude_assistant.model_catalog import parse_codex_options
+
+    response = {"configOptions": [
+        {"id": "reasoning_effort", "options": [{"value": "low", "name": "Low"}]},
+        {"id": "model", "options": [
+            {"value": "gpt-6.3-astra", "name": "6.3 Astra", "description": "Most capable."},
+            {"value": "o9-mini", "name": "o9 mini"},
+        ]},
+    ]}
+    options = parse_codex_options(response)
+    assert [(o.value, o.label) for o in options] == [
+        ("gpt-6.3-astra", "GPT-6.3 Astra — Most capable."), ("codex/o9-mini", "o9 mini"),
+    ]
+    assert {o.backend for o in options} == {BACKEND_CODEX}
 
 
 async def test_parse_agy_models_handles_tab_separated_piped_output():

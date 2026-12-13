@@ -292,6 +292,11 @@ class AcpAgentProcess:
     def _session_meta(self, instructions: str) -> dict[str, Any] | None:
         return None
 
+    def _session_params(self, instructions: str) -> dict[str, Any]:
+        """Top-level ``session/new`` and ``session/load`` parameters besides ``cwd``, ``mcpServers`` and ``_meta``
+        (Codex takes its system prompt and extra directories this way)."""
+        return {}
+
     async def _apply_model_and_effort(
         self, client: AcpClient, session_id: str, session_resp: dict[str, Any],
     ) -> None:
@@ -566,15 +571,16 @@ class AcpAgentProcess:
         assert self._client is not None
         servers = acp_mcp_servers(self.granted_mcp, self.harness_mcp)
         meta = self._session_meta(self._instructions)
+        extra = self._session_params(self._instructions)
         resuming = self._pending_resume
         try:
             if resuming:
                 resp = await self._client.session_load(
-                    session_id=resuming, cwd=str(self.cwd), mcp_servers=servers, meta=meta, timeout=60.0,
+                    session_id=resuming, cwd=str(self.cwd), mcp_servers=servers, meta=meta, extra=extra, timeout=60.0,
                 )
             else:
                 resp = await self._client.session_new(
-                    cwd=str(self.cwd), mcp_servers=servers, meta=meta, timeout=60.0,
+                    cwd=str(self.cwd), mcp_servers=servers, meta=meta, extra=extra, timeout=60.0,
                 )
         except AcpError as exc:
             if self._is_auth_error(exc):
@@ -590,9 +596,10 @@ class AcpAgentProcess:
         sid = str(resp.get("sessionId") or resuming or "")
         if not sid:
             raise RuntimeError(f"{self.backend} returned no sessionId")
+        # A model the backend refuses fails this turn and leaves the session unset, so the next turn asks again.
+        await self._apply_model_and_effort(self._client, sid, resp)
         self._session_id = sid
         self._pending_resume = None
-        await self._apply_model_and_effort(self._client, sid, resp)
         return sid
 
     def _build_prompt_blocks(self, content: str, images: list[Path] | None = None) -> list[dict[str, Any]]:

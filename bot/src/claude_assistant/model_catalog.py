@@ -4,7 +4,8 @@ Claude Code reports its catalog over stream-json (answering an ``initialize`` co
 request without starting a turn). Antigravity CLI (``agy``) reports its catalog via
 ``agy models`` (collapsing effort-suffixed entries into base models so they pair with
 Claub's ``effort`` setting, and prefixing non-Gemini models with ``agy/`` so they do not
-collide with Claude Code's names).
+collide with Claude Code's names). Codex's ACP adapter (``codex-acp``) reports its catalog in
+``session/options`` without a sign-in; its ``gpt-*`` ids route to Codex as they are.
 
 A few models are pinned (the instance setting ``pinned_models``, ``DEFAULT_PINNED_MODELS`` until
 changed): ``with_pins`` lists them first, in that order, and marks them, so the apps show them and
@@ -26,7 +27,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from .backends import backend_of
+from .backends import BACKEND_CODEX, backend_of
 
 log = logging.getLogger(__name__)
 
@@ -250,13 +251,14 @@ async def refresh_forever(*, interval: float = _CACHE_TTL_S, timeout: float = 30
 
 
 async def list_models(timeout: float = 30) -> list[ModelOption]:
-    """Return available models across Claude Code and (when installed & signed in) Antigravity CLI."""
-    claude_task = asyncio.create_task(_claude_models(timeout))
-    agy_task = asyncio.create_task(_agy_models_safe(timeout))
-    claude_options, agy_options = await asyncio.gather(claude_task, agy_task)
+    """Return available models across Claude Code, Antigravity CLI (when installed and signed in) and Codex
+    (when ``codex-acp`` is installed)."""
+    claude_options, agy_options, codex_options = await asyncio.gather(
+        _claude_models(timeout), _agy_models_safe(timeout), _codex_models_safe(timeout),
+    )
     seen: set[str] = set()
     merged: list[ModelOption] = []
-    for option in (*claude_options, *agy_options):
+    for option in (*claude_options, *agy_options, *codex_options):
         if option.value not in seen:
             seen.add(option.value)
             merged.append(option)
@@ -378,6 +380,53 @@ async def _agy_models_safe(timeout: float) -> list[ModelOption]:
                 return kept
         log.debug("Could not list models from agy", exc_info=True)
         return []
+
+
+def parse_codex_options(response: dict) -> list[ModelOption]:
+    """The ``model`` select of a ``codex-acp`` ``session/options`` response as ``ModelOption`` entries.
+
+    Codex's own ids (``gpt-6.3-astra``) already route to Codex; any other id gets a ``codex/`` prefix.
+    """
+    model = next(
+        (o for o in response.get("configOptions") or () if isinstance(o, dict) and o.get("id") == "model"), None,
+    )
+    out: list[ModelOption] = []
+    for choice in (model or {}).get("options") or ():
+        if not isinstance(choice, dict) or not isinstance(choice.get("value"), str) or not choice["value"]:
+            continue
+        slug = choice["value"]
+        value = slug if backend_of(slug) == BACKEND_CODEX else f"codex/{slug}"
+        name = str(choice.get("name") or slug)
+        label = f"GPT-{name}" if name[:1].isdigit() else name
+        out.append(_option(value, label, choice.get("description")))
+    return out
+
+
+async def _codex_models(timeout: float) -> list[ModelOption]:
+    if shutil.which("codex-acp") is None:
+        return []
+    from .acp_client import AcpClient  # noqa: PLC0415
+
+    workdir = tempfile.gettempdir()
+    client = AcpClient(["codex-acp"], cwd=workdir, env={**os.environ, "NO_BROWSER": "1"}, label="codex:models")
+    await client.start()
+    try:
+        async with asyncio.timeout(timeout):
+            await client.initialize(timeout=timeout)
+            response = await client.call("session/options", {"cwd": workdir}, timeout=timeout)
+    finally:
+        await client.stop()
+    return parse_codex_options(response)
+
+
+async def _codex_models_safe(timeout: float) -> list[ModelOption]:
+    """Codex's models, or the cached ones (``[]`` without any) when ``codex-acp`` fails."""
+    try:
+        return await _codex_models(timeout)
+    except Exception:
+        kept = [o for o in _cache[2] if o.backend == BACKEND_CODEX] if _cache is not None else []
+        log.warning("Could not list models from codex-acp; keeping %d cached model(s)", len(kept), exc_info=True)
+        return kept
 
 
 async def _query(

@@ -8,7 +8,8 @@ import pytest
 
 from claude_assistant.agent_runtime import AgentRuntime, build_agent_process
 from claude_assistant.agy_process import AgyProcess
-from claude_assistant.backends import BACKEND_AGY, BACKEND_CLAUDE, backend_of, cli_model_of, parse_model
+from claude_assistant.codex_process import CodexProcess
+from claude_assistant.backends import BACKEND_AGY, BACKEND_CLAUDE, BACKEND_CODEX, backend_of, cli_model_of, parse_model
 from claude_assistant.claude_process import AgentProcess
 from claude_assistant.config import AssistantConfig, resolve_voice_model
 from claude_assistant.store import Store
@@ -26,6 +27,10 @@ from tests.fakes import _FakeProcess, make_topics
     ("agy/gemini-4-carbon", (BACKEND_AGY, "gemini-4-carbon")),
     ("agy/claude-opus-5-5", (BACKEND_AGY, "claude-opus-5-5")),
     ("agy/", (BACKEND_AGY, None)),
+    ("gpt-6.3-astra", (BACKEND_CODEX, "gpt-6.3-astra")),
+    ("codex/gpt-6.2-sol", (BACKEND_CODEX, "gpt-6.2-sol")),
+    ("codex/o9", (BACKEND_CODEX, "o9")),
+    ("codex/", (BACKEND_CODEX, None)),
 ])
 def test_parse_model_routes_backends(model, expected) -> None:
     assert parse_model(model) == expected
@@ -47,6 +52,13 @@ def test_build_agent_process_selects_backend_class(tmp_path: Path) -> None:
     )
     assert isinstance(gemini_proc, AgyProcess)
     assert gemini_proc.backend == BACKEND_AGY
+
+    codex_proc = build_agent_process(
+        name="main", workspace=tmp_path, config=cfg, mcp_configs=[], disallowed_skills=[],
+        model_override="gpt-6.3-astra",
+    )
+    assert isinstance(codex_proc, CodexProcess)
+    assert codex_proc.backend == BACKEND_CODEX
 
     agy_claude_proc = build_agent_process(
         name="main", workspace=tmp_path, config=cfg, mcp_configs=[], disallowed_skills=[],

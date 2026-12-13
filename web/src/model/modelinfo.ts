@@ -10,6 +10,7 @@ function cap(word: string): string {
  *  - `claude-opus-5-5` → "Opus 5.5", `claude-sonnet-4-5-20250929` → "Sonnet 4.5"
  *  - `gemini-4-neon` → "Gemini 4 Neon", `gemini-4-hydrogen-low` → "Gemini 4 Hydrogen"
  *  - `agy/claude-opus-5-5` → "Opus 5.5 (agy)"
+ *  - `gpt-5.5` → "GPT-5.5", `gpt-5.3-codex-spark` → "GPT-5.3 Codex Spark", `codex/<id>` → the id's name
  *  Anything else is shown as it is. */
 /** The Claude CLI's bare family aliases (`opus`), named as the family. */
 const CLAUDE_FAMILIES = new Set(["opus", "sonnet", "haiku", "fable"]);
@@ -20,6 +21,11 @@ export function modelName(id: string): string {
     if (!inner) return id;
     const named = modelName(inner);
     return inner.startsWith("gemini-") ? named : `${named} (agy)`;
+  }
+  if (id.startsWith("codex/")) return id.length > 6 ? modelName(id.slice(6)) : "Codex";
+  if (id.startsWith("gpt-")) {
+    const [version, ...rest] = id.slice(4).split("-");
+    return [`GPT-${version}`, ...rest.map(cap)].join(" ");
   }
   const parts = id.replace(/\[.*\]$/, "").split("-").filter((p) => !/^\d{8}$/.test(p));
   if (parts.length === 1 && CLAUDE_FAMILIES.has(parts[0])) return cap(parts[0]);
