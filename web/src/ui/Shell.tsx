@@ -55,7 +55,7 @@ function FlashLayer() {
 }
 
 /** The top tabs (2.8): the regular agents, and system mode. Only there while the instance has a system topic.
- * The subscription usage meter sits at the strip's end (Alan, 2026-12-13), so it takes no room in Home's header. */
+ * The subscription usage meter is the strip's leftmost item (Alan, 2026-12-13), so it takes no room in Home's header. */
 function ModeTabs() {
   const app = useApp();
   if (!app.tree.hasSystem()) return null;
@@ -75,11 +75,11 @@ function ModeTabs() {
   };
   return (
     <nav class="modetabs">
+      <UsageMeter app={app} />
       <div class="modetablist" role="tablist" aria-label="Mode">
         {tab("agents", "Agents", <Agents size={15} />)}
         {app.tree.machineTopics().map((t) => tab(t.machine!, t.title, <Terminal size={15} />))}
       </div>
-      <UsageMeter app={app} />
     </nav>
   );
 }
