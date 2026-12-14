@@ -19,6 +19,7 @@ services:
       - CLAUB_VOICE_SERVER_URL=${CLAUB_VOICE_SERVER_URL:?Set CLAUB_VOICE_SERVER_URL}
       - TZ=${TZ:-America/New_York}
       - CLAUB_VOICE_NAME=${CLAUB_VOICE_NAME:-}
+      - CLAUB_VOICE_SPEED=${CLAUB_VOICE_SPEED:-}
       # The Claub app connector (enabled per instance in claub.yaml): its port
       # in the container, and the FCM service-account file for push. Unset or
       # empty is harmless; Discord-only instances ignore them.
