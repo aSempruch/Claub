@@ -314,4 +314,28 @@ def test_an_android_release_is_published_served_and_pushed_to_phones_that_update
     while not pushes(client, "update") and time.time() < deadline:
         time.sleep(0.05)
     assert [(p["device_id"], p["payload"]) for p in pushes(client, "update")] == [
-        ("updater", {"type": "update", "version_code": "7"})]
+        ("updater", {"type": "update", "version_code": "7", "app_id": "com.asempruch.claub"})]
+
+
+@pytest.mark.needs("devices", "pushes")
+def test_each_app_has_its_own_android_release(client: Client) -> None:
+    """2.30: `?app_id=` keeps one release per app; no app_id is Claub's; `GET /android/releases` lists them all."""
+    client.put("/devices/updater", {**PHONE, "token": "fcm-token-3", "capabilities": ["app_update"]}, expect=200)
+    headers = {"Content-Type": "application/vnd.android.package-archive"}
+    notes = client.put("/android/release", params={"version_code": "3", "version_name": "1.3", "app_id": "com.example.notes",
+                                                   "label": "Notes"}, content=b"notes apk", headers=headers, expect=200).body
+    assert (notes["app_id"], notes["label"], notes["version_code"]) == ("com.example.notes", "Notes", 3)
+    # Another app's version_code does not count against Claub's, nor Claub's against it.
+    claub = client.put("/android/release", params={"version_code": "2", "version_name": "0.2.2"}, content=b"claub apk",
+                       headers=headers, expect=200).body
+    assert claub["app_id"] == "com.asempruch.claub"
+    assert client.get("/android/release", params={"app_id": "com.example.notes"}, expect=200).body == notes
+    assert client.get("/android/release/apk", params={"app_id": "com.example.notes"}, expect=200).content == b"notes apk"
+    assert client.get("/android/release/apk", expect=200).content == b"claub apk"
+    assert client.get("/android/release", params={"app_id": "com.example.other"}).status == 404
+    assert client.get("/android/release", params={"app_id": "not a package"}).status == 400
+    assert client.get("/android/releases", expect=200).body == {"releases": [claub, notes]}
+    deadline = time.time() + 5
+    while len(pushes(client, "update")) < 2 and time.time() < deadline:
+        time.sleep(0.05)
+    assert {p["payload"]["app_id"] for p in pushes(client, "update")} == {"com.example.notes", "com.asempruch.claub"}

@@ -94,6 +94,7 @@ ROUTES: list[tuple[str, str, str | None, dict[int, str | None]]] = [
     ("PUT", f"/devices/{ID}", "PutDeviceRequest", {200: "Device"}),
     ("DELETE", f"/devices/{ID}", None, {204: None}),
     ("GET", "/push/webpush-key", None, {200: "WebPushKeyResponse"}),
+    ("GET", "/android/releases", None, {200: "AndroidReleaseList"}),
     ("GET", "/android/release", None, {200: "AndroidRelease"}),
     ("PUT", "/android/release", None, {200: "AndroidRelease"}),
     ("GET", "/android/release/apk", None, {200: None}),

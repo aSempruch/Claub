@@ -372,10 +372,10 @@ class Notifications:
         payload = call_push(found[0], call_id=call["id"], ring_s=call["ring_s"])
         await self.deliver([Push(d, *payload) for d in self.store.devices.all() if d.can(CALLS)])
 
-    async def released(self, version_code: int) -> None:
+    async def released(self, app_id: str, version_code: int) -> None:
         """A new Android release was published: every FCM device that installs them is told. Mute, presence and
         quiet hours do not apply (the push shows nothing by itself)."""
-        payload = update_push(version_code=version_code)
+        payload = update_push(app_id=app_id, version_code=version_code)
         await self.deliver([Push(d, *payload) for d in self.store.devices.all() if d.kind == "fcm" and d.can(APP_UPDATE)])
 
     async def call_over(self, call_id: str) -> None:

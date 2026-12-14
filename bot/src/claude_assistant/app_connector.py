@@ -526,9 +526,9 @@ class AppConnector:
         self._pushes.add(task)
         task.add_done_callback(self._pushes.discard)
 
-    def announce_release(self, version_code: int) -> None:
+    def announce_release(self, app_id: str, version_code: int) -> None:
         """A new Android release: the devices that install them are pushed, without making the publish wait."""
-        task = self._spawn(self.notifications.released(version_code))
+        task = self._spawn(self.notifications.released(app_id, version_code))
         self._pushes.add(task)
         task.add_done_callback(self._pushes.discard)
 
