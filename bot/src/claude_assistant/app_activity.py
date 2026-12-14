@@ -29,6 +29,7 @@ from claude_assistant.turn_events import Narration, TextDelta, ToolUse, TurnEven
 
 INTERVAL_S = 1.5
 KEEP = 50
+WRITTEN_KEEP = 4000
 
 
 def activity_item(index: int, name: str, tool_input: Any, subagent: bool, workspace: Path | None = None) -> dict:
@@ -66,6 +67,7 @@ class LiveTurn:
         self._pending: list[dict] = []
         self._flusher: asyncio.Task | None = None
         self._markers = MarkerFilter()
+        self.written = ""  # the reply so far, markers removed (the last WRITTEN_KEEP characters)
 
     # --- what the runtime reports ---
 
@@ -85,6 +87,7 @@ class LiveTurn:
     def text(self, chunk: str) -> None:
         """A piece of the reply as it is written: sent at once, as a chunk to append."""
         clean = self._markers.feed(chunk)
+        self.written = (self.written + clean)[-WRITTEN_KEEP:]
         if clean and self.turn_id:
             self.flush()  # the steps before this text first (2.7)
             self.hub.ephemeral({"type": "reply_delta", "conversation_id": self.conversation_id,

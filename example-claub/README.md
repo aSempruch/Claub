@@ -207,7 +207,7 @@ Set `voice_models.claude` (or a topic's `voice.model`, or in the app a conversat
 flash-voice-server WebSocket streams at `CLAUB_VOICE_SERVER_URL` (required, no
 default; for example `ws://mac-link:10301`): live microphone audio to `/v1/stt/stream`, and
 replies to `/v1/tts/stream` while they are generated;
-Without a `voice_name`, replies use the voice server's default voice, so a change of voice there needs no Claub change. Set `voice_name` in `claub.yaml` only to override it, or a topic's `voice.name` (for example, `topics set tutor 'voice={"name": "george"}'`); the name must be one the server offers, or it falls back to the default. A topic's voice overrides the instance's; `CLAUB_VOICE_NAME` remains the fallback when neither is set. The bot needs Discord
+Without a `voice_name`, replies use the voice server's default voice, so a change of voice there needs no Claub change. Set `voice_name` in `claub.yaml` only to override it, or a topic's `voice.name` (for example, `topics set tutor 'voice={"name": "george"}'`); the name must be one the server offers, or it falls back to the default. A topic's voice overrides the instance's; `CLAUB_VOICE_NAME` remains the fallback when neither is set. `CLAUB_VOICE_SPEED` (for example `1.2`) makes replies faster (or, below 1, slower) on a server that supports the stream's `speed` parameter. The bot needs Discord
 Connect/Speak permissions for the channel and voice-state events.
 
 ## Discord, the app, or both

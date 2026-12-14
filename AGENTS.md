@@ -250,7 +250,8 @@ speech. The voice copy can queue work for the text session with
 `mcp__voice__message_text_self`; the reply posts in the call's thread (the thread whose turn joined the call) like a chat reply. The text session
 receives a concise handoff when the call ends. A request from `message_text_self`
 runs through the connector's `run_request` (`ClaubCore.voice_request`) with a
-steerable `Request`, so it steers like a chat message. See [Voice channels](docs/voice.md)
+steerable `Request`, so it steers like a chat message. `mcp__voice__check_text_self` lets the voice copy
+read (never steer) the text side's progress: `ClaubCore.text_self_status`. See [Voice channels](docs/voice.md)
 for input behavior, audio dependencies, limits, and verification.
 
 **No speech content in logs, no recordings kept.** On every voice path (calls, the app's `/ask` and `/dictate`, the Mac

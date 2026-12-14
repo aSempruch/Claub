@@ -1283,3 +1283,114 @@ async def test_a_hung_tts_server_cannot_hold_a_call_turn(monkeypatch):
     await asyncio.wait_for(asyncio.shield(session._turn), 3)
     assert stopped.is_set()
     await session.stop()
+
+
+def _frame(level: int) -> bytes:
+    """20 ms of 48 kHz stereo 16-bit audio at a steady RMS of ``level``."""
+    import struct
+    return struct.pack("<h", level) * 1920
+
+
+def test_steady_noise_above_the_fixed_threshold_stops_counting_as_speech():
+    from claude_assistant.speech import LOUD_RMS, NoiseGate
+    gate = NoiseGate()
+    car = 2 * LOUD_RMS  # Bluetooth audio in a car sat above the fixed threshold
+    assert gate.loud(_frame(car))  # too little heard yet to know it is noise
+    for _ in range(300):
+        gate.loud(_frame(car))
+    assert not gate.loud(_frame(car))
+    assert gate.loud(_frame(6 * LOUD_RMS))  # speech over the noise still counts
+
+
+def test_a_quiet_line_keeps_the_fixed_threshold():
+    from claude_assistant.speech import LOUD_RMS, NoiseGate
+    gate = NoiseGate()
+    for _ in range(300):
+        gate.loud(_frame(20))
+    assert gate.loud(_frame(LOUD_RMS)) and not gate.loud(_frame(LOUD_RMS - 10))
+
+
+@pytest.mark.asyncio
+async def test_noise_before_the_words_does_not_count_as_talking_over_the_reply(monkeypatch):
+    """A noisy line started the utterance before the reply; the words came after it began."""
+    import claude_assistant.voice as voice
+    session = VoiceSession(
+        agent_name="main", endpoint=SimpleNamespace(), process=FakeProcess(),
+        speech_url="", voice=None, report=lambda *_: None,
+    )
+    clock = [100.0]
+    monkeypatch.setattr(voice.time, "monotonic", lambda: clock[0])
+    session._accept_audio(_frame(5000))  # noise: the utterance starts at 100
+    session._last_loud = 100.0
+    clock[0] = 110.0
+    session._on_partial(session._utterance_id, 100.0, "hello")
+    clock[0] = 111.0
+    session._on_partial(session._utterance_id, 100.0, "hello there")
+    session._pcm.extend(b"\0" * 64000)
+    session._queue_utterance()
+    utterance = session._utterances.get_nowait()
+    assert utterance.onset == 110.0 - voice.STT_PARTIAL_LAG_SECONDS
+
+
+@pytest.mark.asyncio
+async def test_an_utterance_ends_when_its_transcript_stops_changing_in_noise(monkeypatch):
+    import claude_assistant.voice as voice
+    session = VoiceSession(
+        agent_name="main", endpoint=SimpleNamespace(), process=FakeProcess(),
+        speech_url="", voice=None, report=lambda *_: None,
+    )
+    monkeypatch.setattr(voice.asyncio, "sleep", _no_wait_sleep(session))
+    now = voice.time.monotonic()
+    session._pcm.extend(b"\0" * 64000)
+    session._last_loud = now  # noise keeps it loud
+    session._changed_at = now - voice.TRANSCRIPT_STALL_SECONDS - 0.1
+    session._words_at = now - 5
+    await session._flush_loop()
+    assert session._utterances.qsize() == 1
+
+
+def _no_wait_sleep(session):
+    real_sleep = asyncio.sleep
+
+    async def sleep(_):
+        session._closed = session._closed or not session._last_loud
+        await real_sleep(0)
+    return sleep
+
+
+def test_speech_speed_comes_from_the_environment(monkeypatch):
+    from claude_assistant.voice import speech_speed
+    for raw, expected in [("", None), ("1.2", 1.2), ("1", None), ("3", None), ("fast", None)]:
+        monkeypatch.setenv("CLAUB_VOICE_SPEED", raw)
+        assert speech_speed() == expected
+
+
+@pytest.mark.asyncio
+async def test_synthesize_stream_asks_for_the_speed(monkeypatch):
+    monkeypatch.setenv("CLAUB_VOICE_SPEED", "1.25")
+    queries = []
+
+    async def handler(request):
+        queries.append(dict(request.query))
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        async for message in ws:
+            data = json.loads(message.data)
+            if data["type"] == "text":
+                await ws.send_str(json.dumps({"type": "sentence", "text": "Hi.", "rate": 24000, "width": 2, "channels": 1}))
+                await ws.send_bytes(b"\0" * 4800)
+            elif data["type"] == "end":
+                await ws.send_str(json.dumps({"type": "done"}))
+                await ws.close()
+        return ws
+
+    runner, uri = await start_tts_server(handler)
+    texts = asyncio.Queue()
+    texts.put_nowait("Hi. ")
+    texts.put_nowait(None)
+    try:
+        async with aiohttp.ClientSession() as http:
+            await asyncio.wait_for(synthesize_stream(http, uri, "george", texts, StreamingPCMSource()), 2)
+    finally:
+        await runner.cleanup()
+    assert queries == [{"voice": "george", "speed": "1.25"}]

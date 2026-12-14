@@ -19,6 +19,7 @@ import json
 import logging
 import math
 import time
+from collections import deque
 from collections.abc import AsyncIterable, AsyncIterator, Callable
 from typing import TYPE_CHECKING
 
@@ -62,6 +63,38 @@ _IDLE_CHECK_S = 1.0
 def loud(pcm: bytes) -> bool:
     """Whether a frame of 16-bit audio is loud enough to be speech."""
     return audioop.rms(pcm, 2) >= LOUD_RMS
+
+
+# Steady background noise (a car, a fan, a phone on Bluetooth) can sit above
+# LOUD_RMS, so an utterance never saw 1.7 s of quiet and ran on for a minute.
+# The gate also asks for NOISE_MARGIN times the noise floor: the
+# NOISE_PERCENTILE-th lowest frame level of the last NOISE_WINDOW frames.
+NOISE_WINDOW = 250  # about 5 s of 20 ms frames
+NOISE_PERCENTILE = 0.2
+NOISE_MARGIN = 2.0
+
+
+class NoiseGate:
+    """Decides which microphone frames are speech, against the call's own noise floor."""
+
+    def __init__(self) -> None:
+        self._levels: deque[int] = deque(maxlen=NOISE_WINDOW)
+
+    @property
+    def floor(self) -> int:
+        if len(self._levels) < self._levels.maxlen // 5:
+            return 0  # too little heard yet to tell noise from speech
+        levels = sorted(self._levels)
+        return levels[int(len(levels) * NOISE_PERCENTILE)]
+
+    @property
+    def threshold(self) -> float:
+        return max(LOUD_RMS, NOISE_MARGIN * self.floor)
+
+    def loud(self, pcm: bytes) -> bool:
+        level = audioop.rms(pcm, 2)
+        self._levels.append(level)
+        return level >= self.threshold
 
 
 class MarkerFilter:

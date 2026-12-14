@@ -71,19 +71,26 @@ async def test_voice_tools_come_from_one_mount_and_name_the_caller_by_header(tmp
         assert conversation
         return "queued"
 
+    def text_status(agent, conversation):
+        assert conversation
+        return f"{agent} is idle"
+
     known = {"research", "inbox"}
-    app = await _serve(tmp_path, auth, create_voice_server(known, join_voice, text_self, auth=auth))
+    app = await _serve(tmp_path, auth, create_voice_server(known, join_voice, text_self, text_status, auth=auth))
     async with app.router.lifespan_context(app):
         async with _client(app, auth, "research") as c:
             tools = {t.name: t for t in await c.list_tools()}
             result = await c.call_tool("join_voice_channel", {"initial_prompt": "hi"})
             queued = await c.call_tool("message_text_self", {"message": "Write the notes up"})
+            status = await c.call_tool("check_text_self", {})
         known.add("trips")  # a topic made while the bot runs
         async with _client(app, auth, "trips") as c:
             await c.call_tool("join_voice_channel", {"initial_prompt": "yo"})
         async with _client(app, auth, "nobody") as c:
             refused = await c.call_tool("join_voice_channel", {"initial_prompt": "x"}, raise_on_error=False)
-    assert set(tools) == {"join_voice_channel", "message_text_self"}
+    assert set(tools) == {"join_voice_channel", "message_text_self", "check_text_self"}
+    assert status.content[0].text == "research is idle"
+    assert "Read-only" in tools["check_text_self"].description
     assert "Not for call summaries or handoffs" in tools["message_text_self"].description
     assert result.content[0].text == "joined" and queued.content[0].text == "queued"
     assert calls == [("research", "hi"), ("trips", "yo")] and texts == [("research", "Write the notes up")]

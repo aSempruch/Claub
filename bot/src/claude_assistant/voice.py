@@ -6,6 +6,7 @@ import audioop
 import json
 import logging
 import math
+import os
 import re
 import shutil
 import struct
@@ -19,7 +20,7 @@ from urllib.parse import urlencode
 
 import aiohttp
 
-from .speech import END_OF_SPEECH_PAUSE_SECONDS, SILENCE, MarkerFilter, SttStream, TtsStream, loud
+from .speech import END_OF_SPEECH_PAUSE_SECONDS, SILENCE, MarkerFilter, NoiseGate, SttStream, TtsStream
 from .turn_events import TextDelta, ToolUse, TurnEvent
 
 log = logging.getLogger(__name__)
@@ -32,6 +33,12 @@ TTS_PATH = "/v1/tts/stream"
 # Talking over the last this-many seconds of a spoken reply is a quick answer,
 # not an interruption: the reply finishes and the agent is not told it was cut off.
 INTERRUPT_GRACE_SECONDS = 2.0
+# How long after words are spoken the STT stream's partial hypothesis names them.
+# An utterance's words began this long before its first partial with words.
+STT_PARTIAL_LAG_SECONDS = 0.5
+# An utterance with words ends once its transcript has not changed for this long,
+# even if noise keeps the microphone above the speech threshold.
+TRANSCRIPT_STALL_SECONDS = 3.0
 # The bot joins once the opening reply can play, or after this many seconds of
 # an opening that works (e.g. with tools) before saying anything.
 OPENING_WAIT_SECONDS = 20.0
@@ -110,7 +117,7 @@ class VoiceChatMessage:
 @dataclass(frozen=True)
 class Utterance:
     pcm: bytes
-    onset: float  # first loud packet
+    onset: float  # when its words began (else its first loud packet)
     end: float  # last loud packet
     id: int = 0
     stt: SttStream | None = field(default=None, compare=False)
@@ -184,7 +191,9 @@ def opening_prompt(initial_prompt: str) -> str:
         "message says how much of your reply they heard. When the user wants something "
         "written, such as a document, file, or detailed answer, hand it to your "
         "text-channel self with message_text_self, if you have that tool, and tell them "
-        "it will appear in the text channel. The call ends only when the user leaves "
+        "it will appear in the text channel. To see how that work is going, or what "
+        "your text-channel self has posted since the call began, use check_text_self "
+        "(when the user asks, or before telling them something is done); do not poll it. The call ends only when the user leaves "
         "the voice channel; Claub then asks you for a concise handoff to your "
         "text-channel self and delivers it. Saying goodbye or that they are wrapping "
         "up does not end the call, so answer aloud and wait. Put the call's summary "
@@ -474,6 +483,23 @@ class StreamingPCMSource:
         await self._grew.wait()
 
 
+def speech_speed() -> float | None:
+    """The deployment's speaking rate for replies (``CLAUB_VOICE_SPEED``), or None for the server's own.
+
+    A multiplier: 1.2 speaks 20% faster. Values outside 0.5 to 2.0, or not numbers, are ignored."""
+    raw = (os.environ.get("CLAUB_VOICE_SPEED") or "").strip()
+    if not raw:
+        return None
+    try:
+        speed = float(raw)
+    except ValueError:
+        speed = math.nan
+    if not 0.5 <= speed <= 2.0:
+        log.warning("Ignoring CLAUB_VOICE_SPEED %r: not a number from 0.5 to 2.0", raw)
+        return None
+    return None if speed == 1.0 else speed
+
+
 async def synthesize_stream(
     http: aiohttp.ClientSession, uri: str, voice: str | None,
     texts: asyncio.Queue[str | None], source: StreamingPCMSource,
@@ -485,8 +511,11 @@ async def synthesize_stream(
     with its text. Cancelling closes the socket, which stops rendering.
     """
     audio_bytes = 0
-    if voice:
-        uri += ("&" if "?" in uri else "?") + urlencode({"voice": voice})
+    params = {"voice": voice} if voice else {}
+    if speed := speech_speed():
+        params["speed"] = f"{speed:g}"
+    if params:
+        uri += ("&" if "?" in uri else "?") + urlencode(params)
     try:
         async with http.ws_connect(uri) as ws:
             async def send() -> None:
@@ -579,6 +608,7 @@ class VoiceSession:
         """
         self.agent_name = agent_name
         self.conversation_id = conversation_id
+        self.began_at = time.time()  # wall clock, like the store's message times
         self.endpoint = endpoint
         self.process = process
         self.stt_uri = speech_url.rstrip("/") + STT_PATH
@@ -592,6 +622,9 @@ class VoiceSession:
         self._pcm = bytearray()
         self._last_loud = 0.0
         self._speech_onset = 0.0
+        self._words_at = 0.0  # the current utterance's words began (0: none recognized yet)
+        self._changed_at = 0.0  # its transcript last changed
+        self._gate = NoiseGate()
         self._utterance_id = 0
         self._stt: SttStream | None = None
         # While held, the user is talking over the current turn: playback is
@@ -673,7 +706,7 @@ class VoiceSession:
         if now - self._last_packet_log > 5:
             log.info("Voice receive active for %s", self.agent_name)
             self._last_packet_log = now
-        if loud(pcm):
+        if self._gate.loud(pcm):
             if not self._last_loud:
                 self._begin_utterance(now)
             self._last_loud = now
@@ -687,6 +720,7 @@ class VoiceSession:
 
     def _begin_utterance(self, now: float) -> None:
         self._speech_onset = now
+        self._words_at = self._changed_at = 0.0
         self._utterance_id += 1
         if self._http is not None:
             owner = self._utterance_id
@@ -697,7 +731,14 @@ class VoiceSession:
 
     def _on_partial(self, owner: int, onset: float, text: str) -> None:
         if owner == self._utterance_id and any(char.isalnum() for char in text):
-            self._hold(owner, onset)
+            # Noise before the words (a car, the line's hiss) can start an
+            # utterance long before the user speaks; what was heard of a reply
+            # counts up to the words, not up to that first loud packet.
+            now = time.monotonic()
+            if not self._words_at:
+                self._words_at = max(onset, now - STT_PARTIAL_LAG_SECONDS)
+            self._changed_at = now
+            self._hold(owner, self._words_at)
 
     def _hold(self, owner: int, onset: float) -> None:
         """Pause speech, the processing sound and any unspoken reply while the user talks."""
@@ -762,7 +803,7 @@ class VoiceSession:
         owner = self._utterance_id
         if len(self._pcm) >= 48000 * 2 * 2 // 3 and not self._utterances.full():
             self._utterances.put_nowait(Utterance(
-                bytes(self._pcm), self._speech_onset, self._last_loud, owner, stt,
+                bytes(self._pcm), self._words_at or self._speech_onset, self._last_loud, owner, stt,
             ))
             if stt is not None:
                 stt.finish()
@@ -780,7 +821,11 @@ class VoiceSession:
         try:
             while not self._closed:
                 await asyncio.sleep(0.2)
-                if self._last_loud and time.monotonic() - self._last_loud > END_OF_SPEECH_PAUSE_SECONDS:
+                now = time.monotonic()
+                if self._last_loud and (
+                    now - self._last_loud > END_OF_SPEECH_PAUSE_SECONDS
+                    or (self._changed_at and now - self._changed_at > TRANSCRIPT_STALL_SECONDS)
+                ):
                     self._queue_utterance()
         except asyncio.CancelledError:
             pass

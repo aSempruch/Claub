@@ -47,13 +47,23 @@ CALL_PHONE_DESCRIPTION = (
     "Give that copy an initial prompt; its conversation is separate and its "
     "handoff returns to your text session after the user hangs up."
 )
+CHECK_TEXT_SELF_DESCRIPTION = (
+    "Voice calls only: see what your text-channel self is doing and has posted "
+    "since this call began, for example how a request you sent with "
+    "message_text_self is going. Returns whether it is working now, its latest "
+    "steps and the reply it has written so far, and the messages shown in this "
+    "call's conversation since the call began, including its finished replies. "
+    "Read-only: your text-channel self is not told or interrupted. Check when the "
+    "user asks or before saying something is done; do not poll it in a loop."
+)
 TEXT_SELF_DESCRIPTION = (
     "Voice calls only: from your voice copy, hand a request to your "
     "text-channel self, for example to write a "
     "document or file and send it to the user. It works in your persistent "
     "text session with its memory and tools, and its reply is posted in your "
     "text channel just like a reply to a message the user sent there. This "
-    "returns as soon as the request is queued; you will not see the reply. "
+    "returns as soon as the request is queued; its reply is not sent to you, "
+    "but check_text_self shows its progress and its replies. "
     "A request sent while it is still working joins that work, so you can "
     "add to or correct an earlier request. "
     "Include all the context it needs, because it cannot hear this call. "
@@ -178,9 +188,10 @@ def create_voice_server(
     known: Container[str],
     join_voice: Callable[[str, str, str], Awaitable[str]] | None = None,
     text_self: Callable[[str, str, str | None], Awaitable[str]] | None = None,
+    text_status: Callable[[str, str | None], str] | None = None,
     *, auth: HarnessAuth, phone: bool = False,
 ) -> fastmcp.FastMCP:
-    """The voice server (``/voice/mcp``): ``join_voice_channel`` and ``message_text_self``.
+    """The voice server (``/voice/mcp``): ``join_voice_channel``, ``message_text_self`` and ``check_text_self``.
 
     The caller is named by its headers (``auth.caller``). Each tool is registered only when
     its callable is given (both are, when the instance has a voice channel or the app).
@@ -189,7 +200,7 @@ def create_voice_server(
 
     A voice copy runs under its agent's name and shares this server, so it
     also sees ``join_voice_channel`` and the text session sees
-    ``message_text_self``; each reports an error when used from the wrong side.
+    ``message_text_self`` and ``check_text_self``; each reports an error when used from the wrong side.
     """
     mcp = fastmcp.FastMCP(name="claub-voice")
 
@@ -214,6 +225,15 @@ def create_voice_server(
             return await text_self(agent, message, conversation)
 
         mcp.tool(message_text_self, name="message_text_self", description=TEXT_SELF_DESCRIPTION)
+
+    if text_status is not None:
+        async def check_text_self(
+            request: Request = fastmcp.server.dependencies.CurrentRequest(),  # type: ignore[assignment]
+        ) -> str:
+            agent, conversation = auth.caller(request, known)
+            return text_status(agent, conversation)
+
+        mcp.tool(check_text_self, name="check_text_self", description=CHECK_TEXT_SELF_DESCRIPTION)
 
     return mcp
 

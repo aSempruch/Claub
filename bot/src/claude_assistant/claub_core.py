@@ -85,6 +85,19 @@ REMINDER_CALL_PROMPT = "[You are calling the user about this reminder: {text}] O
 CALL_RING_WAIT_S = 15
 # Shown in the text channel above a request the voice copy sent its text self.
 VOICE_REQUEST_HEADER = "\N{MICROPHONE} **Request from the voice call:**\n"
+# check_text_self: the running turn's latest steps it lists, and the characters of messages it returns at most.
+TEXT_SELF_STEPS = 12
+TEXT_SELF_STATUS_CHARS = 12_000
+
+
+def _status_line(m, agent: str) -> str:
+    """One shown message for ``check_text_self``: its time, who wrote it, and its text."""
+    when = datetime.fromtimestamp(m.at).strftime("%H:%M")
+    who = "User" if m.role == "user" else f"Text-channel you ({agent})" if m.role == "agent" else "Claub notice"
+    text = (m.shown or "").strip()
+    if m.summary:
+        text = f"{m.summary}\n\n{text}"
+    return f"[{when}] {who}: {text}"
 MAX_VOICE_REQUEST_CHARS = 12000
 
 # How often the escalation loop looks for due reminders.
@@ -982,7 +995,7 @@ class ClaubCore:
         voice = bool(self.config.voice_channel_id) if discord else self.connector("app") is not None
         voice_mcp = create_voice_server(
             self.runtime.known, self.start_voice if voice else None, self.voice_request if voice else None,
-            phone=not discord, auth=auth)
+            self.text_self_status if voice else None, phone=not discord, auth=auth)
         memory_mcp = create_memory_server(self.runtime.archives, self.runtime.layout, self.runtime.known, auth=auth)
         # Discord-only instances have no phone to reach, so their agents never get the tools.
         reach_mcp = create_reach_server(self, auth=auth) if self.config.app_enabled and schedules else None
@@ -1228,8 +1241,70 @@ class ClaubCore:
         log.info("Voice request queued for %s (len=%d)", agent_name, len(message))
         return (
             "Sent to your text-channel self. Its reply will be posted in your text "
-            "channel; you will not see it here."
+            "channel; check_text_self shows how it is going and what it posted."
         )
+
+    def text_self_status(self, agent_name: str, caller: str | None = None) -> str:
+        """What a voice copy's text-channel self is doing and has posted since the call began.
+
+        For ``check_text_self``: whether a turn of the call's conversation is
+        running or queued, the running turn's recent steps and the reply it
+        has written so far (app calls, where the turn streams to the app), and
+        the messages shown in the conversation since the call began (the
+        voice requests and the text self's replies), newest kept when long.
+        Read-only: the text session is not told and its turn is not touched.
+        """
+        session = next((
+            s for s in (self._voice_session, *self._voice_handoffs.values())
+            if s is not None and s.agent_name == agent_name
+            and (caller is None or s.conversation_id in (None, caller))
+        ), None)
+        if session is None:
+            return "No voice session is active for you. This tool is only for your voice copy during a call."
+        conv = session.conversation_id
+        if conv is None:
+            return "This call has no conversation of its own, so there is no text-channel work to show."
+        parts: list[str] = []
+        if self.runtime.is_running(conv):
+            live = None
+            try:
+                live = getattr(self.owner(conv), "live_turn", lambda _c: None)(conv)
+            except KeyError:
+                pass
+            parts.append("Your text-channel self is working on a turn now.")
+            if live is not None:
+                steps = [
+                    f"- {i['text']}" if i["kind"] == "narration"
+                    else f"- {i['label']}" + (f": {i['detail']}" if i.get("detail") else "")
+                    for i in live.items[-TEXT_SELF_STEPS:]
+                ]
+                if steps:
+                    parts.append(f"Its latest steps ({len(live.items)} so far):\n" + "\n".join(steps))
+                if live.written.strip():
+                    parts.append("Its reply so far:\n" + live.written.strip())
+        elif self.runtime.is_queued(conv):
+            parts.append("Your text-channel self has a turn queued; it has not started yet.")
+        else:
+            parts.append("Your text-channel self is idle: no turn is running.")
+        lines = [
+            _status_line(m, agent_name) for m in self.runtime.store.messages.shown_in(conv)
+            if m.at >= session.began_at and m.notice != "activity"
+        ]
+        if lines:
+            kept: list[str] = []
+            budget = TEXT_SELF_STATUS_CHARS
+            for line in reversed(lines):
+                budget -= len(line) + 2
+                if budget < 0:
+                    break
+                kept.append(line)
+            kept.reverse()
+            if len(kept) < len(lines):
+                kept.insert(0, f"({len(lines) - len(kept)} earlier messages left out.)")
+            parts.append("Shown in this call's conversation since the call began, oldest first:\n\n" + "\n\n".join(kept))
+        else:
+            parts.append("Nothing has been posted in this call's conversation since the call began.")
+        return "\n\n".join(parts)
 
     async def deliver_voice_handoff(self, agent_name: str, content: str, conversation_id: str | None = None) -> str:
         """Give the text agent the voice summary and always post the reply.

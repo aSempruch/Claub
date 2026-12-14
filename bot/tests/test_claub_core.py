@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from claude_assistant.turn_events import TurnResult
+from claude_assistant.turn_events import ToolUse, TurnResult
 from claude_assistant import claub_core, connector
 from claude_assistant.agent_runtime import AgentRuntime, Cleared
 from claude_assistant.claude_process import AuthenticationError
@@ -1141,3 +1141,29 @@ async def test_a_turn_a_process_began_shows_where_its_conversation_is(core, fake
     assert fake.shown_turns == [("main", thread, 7)] and fake.turn_events == [Narration("checking")]
     async with core.showing_turn("main", core.runtime.new_conversation("main", "chat"), 8) as on_event:
         assert on_event is None  # no connector shows it
+
+
+def test_check_text_self_shows_the_text_selfs_work_since_the_call_began(core, thread) -> None:
+    import time as _time
+    from claude_assistant.app_activity import LiveTurn
+    messages = core.runtime.store.messages
+    began = _time.time()
+    messages.record(thread, "agent", "chat", shown="Before the call", said="Before the call", at=began - 60)
+    core._voice_session = SimpleNamespace(agent_name="main", conversation_id=thread, began_at=began)
+    assert "idle" in core.text_self_status("main", thread)
+    assert "Nothing has been posted" in core.text_self_status("main", thread)
+
+    messages.record(thread, "user", "chat", shown="Request: research pricing", said="x")
+    messages.record(thread, "agent", "chat", shown="Here is the pricing report", said="x")
+    live = LiveTurn(SimpleNamespace(ephemeral=lambda frame: None), thread)
+    live.turn(1)
+    live.show(ToolUse("WebSearch", {"query": "kimi pricing"}))
+    live.text("Kimi K3 costs ")
+    with patch.object(core.runtime, "is_running", return_value=True), \
+            patch.object(core, "owner", return_value=SimpleNamespace(live_turn=lambda conv: live)):
+        status = core.text_self_status("main", thread)
+    assert "working on a turn now" in status
+    assert "kimi pricing" in status and "Kimi K3 costs" in status
+    assert "Here is the pricing report" in status and "research pricing" in status
+    assert "Before the call" not in status
+    assert "only for your voice copy" in core.text_self_status("other", thread)
