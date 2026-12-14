@@ -276,11 +276,11 @@ class AppConnector:
         await self._store_reply(agent, conversation_id, clean, files, reminder_id=reminder_id, message_id=message_id)
         return True
 
-    @contextlib.asynccontextmanager
     def live_turn(self, conversation_id: str) -> LiveTurn | None:
         """The conversation's running turn as its sockets see it, if one is running."""
         return self.v2.live_turns.get(conversation_id)
 
+    @contextlib.asynccontextmanager
     async def showing_turn(self, agent: str, conversation_id: str, turn_id: int | None):
         """Show a turn the agent's process began on its own as a live turn, like ``_turn``'s: its items and reply
         stream to the sockets, Stop stops it, and its activity is kept before ``post`` stores its reply."""
