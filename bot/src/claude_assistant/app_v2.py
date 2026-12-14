@@ -301,6 +301,7 @@ class AppV2:
             route("/devices/{id}", self._put_device, ["PUT"]),
             route("/devices/{id}", self._delete_device, ["DELETE"]),
             route("/push/webpush-key", self._webpush_key, ["GET"]),
+            route("/android/releases", self._android_releases, ["GET"]),
             route("/android/release", self._android_release, ["GET"]),
             route("/android/release", self._publish_android_release, ["PUT"]),
             route("/android/release/apk", self._android_apk, ["GET"]),
@@ -1596,38 +1597,51 @@ class AppV2:
 
     # --- The Android app's release (2.9; app_android.py) ---
 
+    def _app_id(self, request: Request) -> str:
+        try:
+            return self.android.app_id(request.query_params.get("app_id"))
+        except ReleaseError as e:
+            raise Refusal(e.status, e.code, e.message) from None
+
+    async def _android_releases(self, request: Request) -> Response:
+        """``GET /android/releases`` (2.30): every app's ``AndroidRelease``."""
+        return JSONResponse({"releases": self.android.all()}, headers={"Cache-Control": "no-store"})
+
     async def _android_release(self, request: Request) -> Response:
-        """``GET /android/release``: the ``AndroidRelease`` held here; 404 when none was published."""
-        release = self.android.current()
+        """``GET /android/release?app_id=``: that app's ``AndroidRelease`` (no app_id: Claub's); 404 when none was published."""
+        release = self.android.current(self._app_id(request))
         if release is None:
-            raise Refusal(404, "not_found", "No Android release was published here.")
+            raise Refusal(404, "not_found", "No Android release of that app was published here.")
         return JSONResponse(release, headers={"Cache-Control": "no-store"})
 
     async def _android_apk(self, request: Request) -> Response:
-        """``GET /android/release/apk``: the release's APK."""
-        if self.android.current() is None:
-            raise Refusal(404, "not_found", "No Android release was published here.")
-        return FileResponse(self.android.apk, media_type=APK_MIME, filename="claub.apk",
+        """``GET /android/release/apk?app_id=``: the release's APK."""
+        app_id = self._app_id(request)
+        if self.android.current(app_id) is None:
+            raise Refusal(404, "not_found", "No Android release of that app was published here.")
+        return FileResponse(self.android.apk(app_id), media_type=APK_MIME, filename=f"{app_id}.apk",
                             headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     async def _publish_android_release(self, request: Request) -> Response:
-        """``PUT /android/release?version_code=&version_name=``: the APK as the body, with a ``Content-Length``.
-        Then every device with ``app_update`` is pushed ``UpdatePush``."""
+        """``PUT /android/release?version_code=&version_name=&app_id=&label=``: the APK as the body, with a
+        ``Content-Length``. Then every device with ``app_update`` is pushed ``UpdatePush``."""
         declared = request.headers.get("content-length", "")
         if not declared.isdigit():
             raise Refusal(411, "length_required", "A release needs a Content-Length.")
         raw_code = request.query_params.get("version_code", "")
         if not raw_code.isdigit():
             raise Refusal(400, "bad_request", "version_code must be a positive integer.")
+        app_id = self._app_id(request)
         try:
             release = await self.android.publish(
                 request.stream(), length=int(declared), version_code=int(raw_code),
-                version_name=request.query_params.get("version_name", ""), actor=request.state.actor.name)
+                version_name=request.query_params.get("version_name", ""), actor=request.state.actor.name,
+                app_id=app_id, label=request.query_params.get("label", ""))
         except ReleaseError as e:
             raise Refusal(e.status, e.code, e.message) from None
-        log.info("Android release %s (%s) published by %s", release["version_code"], release["version_name"],
-                 release["published_by"])
-        self.connector.announce_release(release["version_code"])
+        log.info("Android release %s %s (%s) published by %s", app_id, release["version_code"],
+                 release["version_name"], release["published_by"])
+        self.connector.announce_release(app_id, release["version_code"])
         return JSONResponse(release)
 
     def device_seen(self, device_id: str, now: float) -> None:

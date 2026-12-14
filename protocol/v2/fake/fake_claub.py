@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 29}
+PROTOCOL = {"major": 2, "minor": 30}
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
@@ -244,8 +244,8 @@ class State:
         self.sockets: set[Socket] = set()
         self.ask_open: set[str] = set()
         self.pushes: list[dict] = []
-        # The Android release (2.9): its AndroidRelease and its bytes, or None.
-        self.android: tuple[dict, bytes] | None = None
+        # The Android releases (2.9; one per app_id since 2.30): app_id -> its AndroidRelease and its bytes.
+        self.android: dict[str, tuple[dict, bytes]] = {}
         # The order of the newest message pushed for each conversation, until it is read through it.
         self.pushed: dict[str, int] = {}
         self.log: list[dict] = []
@@ -2200,38 +2200,60 @@ async def webpush_key(request: web.Request) -> web.Response:
     return ok({"key": "B" + "Fake" * 21 + "FA"})
 
 
-# ------------------------------------------------------------ the Android release (2.9)
+# ------------------------------------------------------------ the Android releases (2.9; per app 2.30)
+
+CLAUB_APP_ID = "com.asempruch.claub"
+APP_ID = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+")
+
+
+def app_id_of(request: web.Request) -> str:
+    raw = request.query.get("app_id", "")
+    if not raw:
+        return CLAUB_APP_ID
+    if not APP_ID.fullmatch(raw):
+        raise Refusal(400, "bad_request", "app_id must be an Android package name")
+    return raw
+
+
+async def android_releases(request: web.Request) -> web.Response:
+    s = S(request)
+    return ok({"releases": [s.android[k][0] for k in sorted(s.android)]})
+
 
 async def android_release(request: web.Request) -> web.Response:
-    held = S(request).android
+    held = S(request).android.get(app_id_of(request))
     if held is None:
-        raise Refusal(404, "not_found", "no Android release was published here")
+        raise Refusal(404, "not_found", "no Android release of that app was published here")
     return ok(held[0])
 
 
 async def android_apk(request: web.Request) -> web.Response:
-    held = S(request).android
+    held = S(request).android.get(app_id_of(request))
     if held is None:
-        raise Refusal(404, "not_found", "no Android release was published here")
+        raise Refusal(404, "not_found", "no Android release of that app was published here")
     return web.Response(body=held[1], content_type="application/vnd.android.package-archive")
 
 
 async def publish_android_release(request: web.Request) -> web.Response:
     s = S(request)
+    app_id = app_id_of(request)
     code, name = request.query.get("version_code", ""), request.query.get("version_name", "")
     if not code.isdigit() or int(code) <= 0 or not name:
         raise Refusal(400, "bad_request", "a positive version_code and a version_name")
     body = await request.read()
     if not body:
         raise Refusal(400, "bad_request", "the release is empty")
-    if s.android is not None and int(code) <= s.android[0]["version_code"]:
+    held = s.android.get(app_id)
+    if held is not None and int(code) <= held[0]["version_code"]:
         raise Refusal(409, "stale_release", "publish a higher version_code")
     release = {"version_code": int(code), "version_name": name, "sha256": hashlib.sha256(body).hexdigest(),
-               "size": len(body), "published_at": s.now(), "published_by": actor(request)}
-    s.android = (release, body)
+               "size": len(body), "published_at": s.now(), "published_by": actor(request), "app_id": app_id}
+    if request.query.get("label"):
+        release["label"] = request.query["label"]
+    s.android[app_id] = (release, body)
     for d in s.devices.values():
         if d["kind"] == "fcm" and "app_update" in d["capabilities"]:
-            s.record_push(d, {"type": "update", "version_code": code}, 24 * 3600)
+            s.record_push(d, {"type": "update", "version_code": code, "app_id": app_id}, 24 * 3600)
     return ok(release)
 
 
@@ -3139,6 +3161,7 @@ def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Appli
         web.get(f"{a}/models", list_models),
         web.get(f"{a}/devices", list_devices), web.put(f"{a}/devices/{{id}}", put_device),
         web.delete(f"{a}/devices/{{id}}", delete_device), web.get(f"{a}/push/webpush-key", webpush_key),
+        web.get(f"{a}/android/releases", android_releases),
         web.get(f"{a}/android/release", android_release), web.put(f"{a}/android/release", publish_android_release),
         web.get(f"{a}/android/release/apk", android_apk),
         web.post(f"{a}/calls", start_call), web.get(f"{a}/calls/current", current_call),

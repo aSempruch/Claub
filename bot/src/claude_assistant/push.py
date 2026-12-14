@@ -118,9 +118,9 @@ def cancel_push(*, reminder_id: str | None = None, conversation_id: str | None =
     return {"type": "cancel", "conversation_id": conversation_id, "through": through}, TTL_S
 
 
-def update_push(*, version_code: int) -> tuple[dict[str, str], int]:
-    """A new Android release (2.9): worth delivering for a day, since the app also checks by itself."""
-    return {"type": "update", "version_code": str(int(version_code))}, 24 * 3600
+def update_push(*, app_id: str, version_code: int) -> tuple[dict[str, str], int]:
+    """A new Android release (2.9; of *app_id* since 2.30): worth delivering for a day, since the app also checks by itself."""
+    return {"type": "update", "version_code": str(int(version_code)), "app_id": app_id}, 24 * 3600
 
 
 class PushSender(Protocol):
