@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 32}
+PROTOCOL = {"major": 2, "minor": 33}
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
@@ -49,9 +49,11 @@ FEATURES = [
     "secrets",
     "continuation_switch",
     "speech",
+    "prepare",
 ]
 TOPIC_CAP = 4096  # TOPIC.md bytes: a write may not take a file over it, or grow one already over it
-CAPABILITIES = ["calls", "ask", "speech", "dictate", "dictate_resume", "dictate_marks", "webpush", "instructions", "route", "top_level"]
+CAPABILITIES = ["calls", "ask", "speech", "dictate", "dictate_resume", "dictate_marks", "webpush", "instructions", "prepare", "route",
+                "top_level"]
 PALETTE = ["red", "orange", "amber", "green", "teal", "cyan", "blue", "indigo", "pink", "slate"]
 STEPS = ["quiet", "bubble", "nag", "call"]
 SETTING_KEYS = ["model", "effort", "voice", "grants", "browser_profile", "skills", "avatar", "heartbeat",
@@ -1401,6 +1403,18 @@ async def post_close_topic(request: web.Request) -> web.Response:
 async def post_reopen_topic(request: web.Request) -> web.Response:
     s = S(request)
     return ok({"reopened": reopen_topic(s, s.topic(request.match_info["id"]), actor(request))})
+
+
+async def post_prepare_topic(request: web.Request) -> web.Response:
+    """`POST /topics/{id}/prepare` (2.33): the fake runs no processes, so there is nothing to start; it answers as a
+    server that prepared one, and stores and shows nothing."""
+    s = S(request)
+    t = s.topic(request.match_info["id"])
+    if t["parent_id"] is None:
+        raise Refusal(400, "bad_request", "the root takes no conversations")
+    if t["state"] != "open":
+        raise Refusal(409, "topic_closed", f"{t['title']} is closed")
+    return ok({"prepared": True, "expires_at": s.now() + 120})
 
 
 async def delete_topic(request: web.Request) -> web.Response:
@@ -3158,6 +3172,7 @@ def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Appli
         web.get(f"{a}/topics/{{id}}", get_topic), web.patch(f"{a}/topics/{{id}}", patch_topic),
         web.delete(f"{a}/topics/{{id}}", delete_topic), web.post(f"{a}/topics/{{id}}/move", move_topic),
         web.post(f"{a}/topics/{{id}}/close", post_close_topic), web.post(f"{a}/topics/{{id}}/reopen", post_reopen_topic),
+        web.post(f"{a}/topics/{{id}}/prepare", post_prepare_topic),
         web.get(f"{a}/topics/{{id}}/avatar", get_avatar), web.get(f"{a}/topics/{{id}}/log", get_topic_log),
         web.get(f"{a}/topics/{{id}}/instructions", get_instructions),
         web.put(f"{a}/topics/{{id}}/instructions", put_instructions),

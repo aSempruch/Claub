@@ -564,6 +564,12 @@ class AcpAgentProcess:
         tail = " | ".join(line for line in self._client.stderr_tail[-5:] if line)
         return RuntimeError(f"{what} (ssh to {self.remote.host} exited {code}{': ' + tail if tail else ''})")
 
+    async def prepare(self) -> None:
+        """Open the session now for a prepared agent (``AgentRuntime.prepare``): ``session/new`` connects its MCP
+        servers and calls no model. A failure here is the prepare's; the first turn opens it again."""
+        async with self._lock:
+            await self._ensure_session()
+
     async def _ensure_session(self) -> str:
         """Open or resume the ACP session on the first turn so ``ResumeFailed`` / auth errors surface cleanly."""
         if self._session_id is not None:

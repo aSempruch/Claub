@@ -207,13 +207,14 @@ class AppV2:
     def capabilities(self) -> list[str]:
         """``Server.capabilities``: ``route``, ``top_level`` and ``instructions``; ``webpush`` when the instance has
         its Web Push key; ``calls``, ``ask`` and ``speech`` (2.31) when the deployment names a voice server; ``dictate`` and
-        ``dictate_resume`` (2.11) and ``dictate_marks`` (2.25) when it names claub-stt (``dictation.STT_ENV``)."""
+        ``dictate_resume`` (2.11) and ``dictate_marks`` (2.25) when it names claub-stt (``dictation.STT_ENV``); ``prepare`` (2.33)
+        always."""
         from claude_assistant.dictation import stt_url  # noqa: PLC0415 (the speech stack, as for QuickQuestion)
 
         webpush = {"webpush"} if self.connector.webpush is not None else set()
         voice = {"calls", "ask", "speech"} if (os.environ.get("CLAUB_VOICE_SERVER_URL") or "").strip() else set()
         dictate = {"dictate", "dictate_resume", "dictate_marks"} if stt_url() else set()
-        return sorted({"instructions", "route", "top_level", *webpush, *voice, *dictate})
+        return sorted({"instructions", "prepare", "route", "top_level", *webpush, *voice, *dictate})
 
     def _push(self) -> dict[str, str]:
         return self.connector.notifications.health()
@@ -272,6 +273,7 @@ class AppV2:
             route("/topics/{id}/move", self._move_topic, ["POST"]),
             route("/topics/{id}/close", self._close_topic, ["POST"]),
             route("/topics/{id}/reopen", self._reopen_topic, ["POST"]),
+            route("/topics/{id}/prepare", self._prepare_topic, ["POST"]),
             route("/topics/{id}/avatar", self._avatar, ["GET"]),
             route("/topics/{id}/instructions", self._instructions, ["GET"]),
             route("/topics/{id}/instructions", self._put_instructions, ["PUT"]),
@@ -1294,7 +1296,7 @@ class AppV2:
         made = self.connector._new_conversation(
             agent, kind, text or " ".join(att.name for att, _ in uploads), topic_id=topic.id,
             title=title.strip() if title and title.strip() else None, start_dir=start_dir,
-            model_override=model, effort_override=effort)
+            model_override=model, effort_override=effort, adopt=True)
         self._begin_send(client_id)
         try:
             accepted = await self.connector._accept(
@@ -1315,6 +1317,20 @@ class AppV2:
         return JSONResponse({"conversation": self.conversation_json(message.conversation_id),
                              "message": self.wire.message_json(message), "disposition": message.disposition},
                             status_code=201)
+
+    async def _prepare_topic(self, request: Request) -> Response:
+        """``POST /topics/{id}/prepare`` (2.33): start the agent of the topic's next new conversation now
+        (``AgentRuntime.prepare``), so that conversation's first turn does not wait for it. Nothing is stored or
+        shown; the next ``POST /conversations`` (or routed or asked message) that starts a conversation in the topic
+        as it is set up adopts it, and it is stopped unused at ``expires_at``. ``prepared: false`` when it was not
+        (the pool has no room to spare, enough are prepared already): the client sends as usual either way."""
+        topic = self._topic_or_404(request.path_params["id"])
+        if topic.parent_id is None:
+            raise Refusal(400, "bad_request", "The root takes no conversations.")
+        if topic.state != "open":
+            raise Refusal(409, "topic_closed", f"{topic.title} is closed.")
+        expires_at = self.core.runtime.prepare(self._workspace_of(topic.id), topic.id)
+        return JSONResponse({"prepared": expires_at is not None, "expires_at": expires_at})
 
     def _model_override(self, body: dict) -> str | None:
         """A new conversation's own model (2.21), checked as the ``model`` setting is; None: its topic's."""
@@ -1490,7 +1506,7 @@ class AppV2:
             # The conversation and the decision naming it are one transaction: a crash leaves neither half.
             with self.store.transaction():
                 made = target = self.connector._new_conversation(
-                    agent, kind, text or " ".join(att.name for att, _ in uploads), topic_id=topic.id)
+                    agent, kind, text or " ".join(att.name for att, _ in uploads), topic_id=topic.id, adopt=True)
                 record = {**record, "conversation_id": made, "continued": False}
                 self.store.idempotency.put(key, API + "/route", 201, record)
         else:

@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 32
+    "minor": 33
   },
   "$defs": {
     "Step": {
@@ -1707,7 +1707,7 @@
           "type": "string"
         },
         "capabilities": {
-          "description": "Any of `calls`, `ask`, `dictate`, `dictate_resume` (2.11: `/dictate?dictation=<id>` resumes a dictation whose socket dropped; see `DictateFrame`), `dictate_marks` (2.25: `DictateMark` and `DictateUnmark` place attached files in the transcript), `speech` (2.31: `GET /messages/{id}/speech` streams an agent's reply, its summary when it has one, spoken in its topic's voice as 16 kHz mono s16le PCM (`audio/L16`); `204` when it says nothing aloud, `400` for a message that is not an agent's, `503` `voice_unavailable`), `webpush`, `instructions`, `route`, `top_level`; a client hides what is missing and ignores what it does not know.",
+          "description": "Any of `calls`, `ask`, `dictate`, `dictate_resume` (2.11: `/dictate?dictation=<id>` resumes a dictation whose socket dropped; see `DictateFrame`), `dictate_marks` (2.25: `DictateMark` and `DictateUnmark` place attached files in the transcript), `speech` (2.31: `GET /messages/{id}/speech` streams an agent's reply, its summary when it has one, spoken in its topic's voice as 16 kHz mono s16le PCM (`audio/L16`); `204` when it says nothing aloud, `400` for a message that is not an agent's, `503` `voice_unavailable`), `prepare` (2.33: `POST /topics/{id}/prepare`, see `PrepareResponse`), `webpush`, `instructions`, `route`, `top_level`; a client hides what is missing and ignores what it does not know.",
           "type": "array",
           "items": {
             "type": "string"
@@ -3372,6 +3372,28 @@
         "conversation",
         "message",
         "disposition"
+      ],
+      "additionalProperties": false
+    },
+    "PrepareResponse": {
+      "description": "`POST /topics/{id}/prepare` (2.33; capability `prepare`, no body): start the agent of the topic's next new conversation now, so that conversation's first turn does not wait for its process to start. Nothing is stored or shown: no conversation, feed item or push. The next conversation started in the topic (`POST /conversations` without `start_dir`, `model_override` or `effort_override`, a routed message or an `/ask` that starts one there) runs on it; unused, it is stopped after `expires_at`. Calling it again for the topic renews it. `404` `unknown_topic`, `400` for the root, `409` `topic_closed`. Never needed: a client sends as usual whatever it answers.",
+      "type": "object",
+      "properties": {
+        "prepared": {
+          "description": "Whether an agent is prepared (false when the server had no room to spare, or enough are prepared already).",
+          "type": "boolean"
+        },
+        "expires_at": {
+          "description": "When it is stopped unless a conversation adopts it (epoch seconds); null when not prepared.",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "prepared",
+        "expires_at"
       ],
       "additionalProperties": false
     },

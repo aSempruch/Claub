@@ -50,7 +50,7 @@ EXPECTED_SERVER_FEATURES = {
     "conversations.patch", "conversations.move", "conversations.promote", "conversations.trash", "conversations.clear", "conversations.compact",
     "top_level", "instructions",
     "devices", "presence", "pushes",
-    "search", "schedules", "reminders", "calls", "ask", "speech", "dictate", "dictate_resume",
+    "search", "schedules", "reminders", "calls", "ask", "speech", "dictate", "dictate_resume", "prepare",
 }
 
 

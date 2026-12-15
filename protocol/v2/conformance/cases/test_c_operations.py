@@ -260,3 +260,26 @@ def test_an_outside_writer_reaches_the_feed(client: Client) -> None:
     items, _ = client.drain(cursor)
     changed = [i["topic"] for i in items if i["type"] == "topic" and i["topic"]["id"] == topic["id"]]
     assert changed and changed[-1]["settings"]["effort"] == "low"
+
+
+@pytest.mark.needs("prepare", "topics.create", "topics.close", "run")
+def test_prepare_shows_nothing_and_the_next_conversation_runs_as_usual(client: Client) -> None:
+    """2.33: `POST /topics/{id}/prepare` stores and shows nothing; a conversation started after it runs as usual."""
+    sync = client.sync()
+    assert "prepare" in sync["server"]["capabilities"]
+    topic = open_topic(sync)
+    r = client.post(f"/topics/{topic['id']}/prepare", expect=200).body
+    assert isinstance(r["prepared"], bool) and (r["expires_at"] is None) == (not r["prepared"])
+    if r["prepared"]:
+        assert r["expires_at"] > time.time() - 5
+    items, _ = client.drain(sync["seq"])
+    assert items == [] and client.sync()["conversations"] == sync["conversations"]
+    started = client.start("lights off", topic["id"])
+    assert client.wait_idle(started["conversation"]["id"])["topic_id"] == topic["id"]
+    root = next(t for t in sync["topics"] if t["parent_id"] is None)
+    assert client.post(f"/topics/{root['id']}/prepare").status == 400
+    assert client.post("/topics/t_nope404/prepare").status == 404
+    closed = _child(client, topic, "Gone")
+    client.post(f"/topics/{closed['id']}/close", expect=200)
+    r = client.post(f"/topics/{closed['id']}/prepare")
+    assert r.status == 409 and r["error"] == "topic_closed"

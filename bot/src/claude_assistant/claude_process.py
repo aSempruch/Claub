@@ -613,6 +613,11 @@ class AgentProcess:
         """True when a send_message call is in progress (stream lock held)."""
         return self._lock.locked()
 
+    async def prepare(self) -> None:
+        """Nothing more to do before the first message of a prepared agent (``AgentRuntime.prepare``): the CLI
+        builds its prompt and connects its MCP servers as it starts, and calls no model until a message is written
+        to its stdin, which nothing does before the first turn."""
+
     async def wait_until_idle(self) -> None:
         """Block until no send_message is in flight.
 
