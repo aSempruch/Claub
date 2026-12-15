@@ -123,3 +123,20 @@ def test_what_cannot_be_asked_is_refused_at_the_upgrade(client: Client) -> None:
         with pytest.raises(InvalidStatus) as exc:
             client.socket("/ask" + query).close()
         assert exc.value.response.status_code == status, query
+
+
+@pytest.mark.needs("speech", "run")
+def test_a_reply_is_spoken_as_16_khz_pcm_and_a_question_is_not(client: Client) -> None:
+    assert "speech" in client.sync()["server"]["capabilities"]
+    topic = top_level(client.sync())[1]
+    started = client.start("turn the lights off", topic["id"])
+    cid = started["conversation"]["id"]
+    client.wait_idle(cid)
+    messages = client.messages(cid)["messages"]
+    reply = next(m for m in messages if m["role"] == "agent")
+    spoken = client.get(f"/messages/{reply['id']}/speech", expect=200)
+    assert spoken.headers["content-type"].startswith("audio/L16") and "rate=16000" in spoken.headers["content-type"]
+    assert len(spoken.content) > 0 and len(spoken.content) % 2 == 0
+    asked = next(m for m in messages if m["role"] == "user")
+    client.get(f"/messages/{asked['id']}/speech", expect=400)
+    client.get("/messages/m_404404/speech", expect=404)

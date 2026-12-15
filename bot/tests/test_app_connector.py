@@ -781,6 +781,7 @@ class FakeVoiceServer:
         self.spoken: list[str] = []
         self.tts_opened = 0
         self.tts_closed = 0
+        self.tts_query: dict = {}
         self.url = ""
         self._runner = None
 
@@ -820,6 +821,7 @@ class FakeVoiceServer:
 
     async def _tts(self, request):
         self.tts_opened += 1
+        self.tts_query = dict(request.query)
         ws = web.WebSocketResponse()
         await ws.prepare(request)
         try:

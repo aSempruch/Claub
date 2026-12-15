@@ -64,7 +64,7 @@ FEATURES = (
     "conversations.patch", "conversations.move", "conversations.promote", "conversations.trash", "conversations.clear", "conversations.compact",
     "top_level", "instructions",
     "devices", "presence", "pushes",
-    "search", "schedules", "reminders", "calls", "ask", "dictate", "dictate_resume",
+    "search", "schedules", "reminders", "calls", "ask", "speech", "dictate", "dictate_resume",
 )
 # The test clock: added to the real time everywhere in this process (POST /_test/clock).
 _CLOCK = [0.0]
