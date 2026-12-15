@@ -25,6 +25,7 @@ class FakeStt:
         self.fail = 0
         self.delay = 0.0
         self.requests: list[dict] = []
+        self.answered = 0
         self.url = ""
         self._runner = None
 
@@ -51,6 +52,7 @@ class FakeStt:
             return web.json_response({"error": "recognition_failed"}, status=500)
         n = sum(1 for r in self.requests)
         answer = self.texts.pop(0) if self.texts else f"segment {n}"
+        self.answered += 1
         return web.json_response(answer if isinstance(answer, dict) else {"text": answer})
 
 
@@ -107,9 +109,10 @@ def _wait(predicate, seconds: float = 5) -> None:
         time.sleep(0.01)
 
 
-def test_dictation_is_heard_whole_with_the_words_to_expect_and_stores_nothing(h, stt) -> None:
+def test_dictation_is_heard_whole_with_the_words_to_expect_and_stores_nothing(h, stt, monkeypatch) -> None:
     capabilities = h.get("/sync").json()["server"]["capabilities"]
     assert {"dictate", "dictate_resume"} <= set(capabilities)
+    monkeypatch.setattr(dictation, "SPECULATE_AFTER_SECONDS", 10)  # speculation: the tests below
     stt.texts = ["deploy Claub to Homelab"]
     # A pause far past a quick question's end of speech does not end dictation, nor split a short one.
     frames = _dictate(h, [SILENT] * 30, _phone_speech(10), [SILENT] * 150, _phone_speech(10))
@@ -280,6 +283,85 @@ def test_an_unmark_takes_it_out_and_a_name_is_marked_once(h, stt) -> None:
         {"type": "mark", "name": "  "}, {"type": "mark"}, _phone_speech(10), {"type": "mark", "name": "c.jpg"},
         {"type": "unmark", "name": "c.jpg"}, {"type": "unmark", "name": "a.jpg"})
     assert frames[-1] == {"type": "final", "text": "[attached: b (x).jpg] hello there"}
+
+
+# --- speculative recognition: the open segment heard at a pause, before `end` ---
+
+PAUSE = int(dictation.SPECULATE_AFTER_SECONDS * 50)  # 20 ms frames: a pause just long enough to speculate
+
+
+def test_a_pause_is_heard_ahead_and_end_uses_it_when_nothing_was_said_since(h, stt, caplog) -> None:
+    caplog.set_level("INFO", logger="claude_assistant.dictation")
+    stt.texts = ["what I said"]
+    stt.delay = 0.2  # still being heard when `end` arrives: awaited, not asked again
+    frames = _dictate(h, _phone_speech(10), [SILENT] * (PAUSE + 20))
+    assert frames[-1] == {"type": "final", "text": "what I said"}
+    [request] = stt.requests
+    # Heard as far as the pause that started it; the quiet after it is not sent again.
+    assert request["bytes"] == (10 + PAUSE) * FRAME
+    assert request["prompt"] == "Homelab, Komodo, Inbox, Main, research."
+    assert any("speculative" in r.getMessage() for r in caplog.records)
+
+
+def test_speech_after_the_pause_discards_it(h, stt) -> None:
+    with h.client.websocket_connect("/app/v2/dictate", headers=h.headers) as ws:
+        _send(ws, _phone_speech(10), [SILENT] * PAUSE)
+        _wait(lambda: stt.answered == 1)
+        _send(ws, _phone_speech(10), [SILENT] * 5)
+        frames = _finish(ws)
+    assert frames[-1] == {"type": "final", "text": "segment 2"}
+    assert [r["bytes"] for r in stt.requests] == [(10 + PAUSE) * FRAME, (10 + PAUSE + 10 + 5) * FRAME]
+    assert stt.requests[0]["prompt"] == stt.requests[1]["prompt"]
+
+
+def test_one_speculation_at_a_time_and_another_at_the_next_pause(h, stt) -> None:
+    stt.delay = 0.5
+    with h.client.websocket_connect("/app/v2/dictate", headers=h.headers) as ws:
+        # The second pause comes while the first (now stale) speculation is still heard: none is started for it.
+        _send(ws, _phone_speech(10), [SILENT] * PAUSE, _phone_speech(10), [SILENT] * PAUSE)
+        _wait(lambda: stt.answered == 1)
+        assert len(stt.requests) == 1
+        # Once it is answered, the next quiet frame of the pause speculates again, and `end` uses that.
+        while len(stt.requests) < 2:
+            _send(ws, [SILENT])
+            time.sleep(0.02)
+        frames = _finish(ws)
+    assert frames[-1] == {"type": "final", "text": "segment 2"}
+    assert len(stt.requests) == 2
+    assert stt.requests[1]["bytes"] > (10 + PAUSE + 10 + PAUSE) * FRAME
+
+
+def test_a_mark_after_the_speculation_makes_it_ask_for_word_times_again(h, stt) -> None:
+    hello = {"text": "hello there", "words": [{"word": "hello", "start": 0.0, "end": 0.1},
+                                              {"word": "there", "start": 0.1, "end": 0.2}]}
+    stt.texts = ["hello there", hello]
+    with h.client.websocket_connect("/app/v2/dictate", headers=h.headers) as ws:
+        _send(ws, _phone_speech(10), [SILENT] * PAUSE)
+        _wait(lambda: stt.answered == 1)
+        ws.send_json({"type": "mark", "name": "IMG_1.jpg"})
+        _send(ws, [SILENT] * 5)
+        frames = _finish(ws)
+    assert [r["words"] for r in stt.requests] == [None, "1"]
+    assert frames[-1] == {"type": "final", "text": "hello there [attached: IMG_1.jpg]"}
+
+
+def test_a_failed_speculation_falls_back_to_hearing_the_segment_at_end(h, stt) -> None:
+    stt.fail = 1
+    with h.client.websocket_connect("/app/v2/dictate", headers=h.headers) as ws:
+        _send(ws, _phone_speech(10), [SILENT] * (PAUSE + 10))
+        _wait(lambda: len(stt.requests) == 1)
+        frames = _finish(ws)
+    assert frames[-1] == {"type": "final", "text": "segment 2"}
+    # One try at the pause (no retries there), then the whole segment at `end`.
+    assert [r["bytes"] for r in stt.requests] == [(10 + PAUSE) * FRAME, (10 + PAUSE + 10) * FRAME]
+
+
+def test_a_named_dictation_keeps_its_speculation_across_sockets(h, stt) -> None:
+    with h.client.websocket_connect("/app/v2/dictate?dictation=s-1", headers=h.headers) as ws:
+        _send(ws, _phone_speech(10), [SILENT] * PAUSE)
+        _wait(lambda: stt.answered == 1)
+    assert _dictate(h, [SILENT] * 5, query="?dictation=s-1")[-1] == {"type": "final", "text": "segment 1"}
+    assert len(stt.requests) == 1
 
 
 def test_vocabulary_keeps_each_word_once_within_its_limit() -> None:

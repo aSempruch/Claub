@@ -11,7 +11,9 @@ streaming recognizer calls use (Nemotron on the Mac Mini's flash-voice-server).
   segment). With `words=1` the answer also has `words`, each `{"word", "start", "end"}` in seconds (word timestamps
   from the same model; Claub asks only for a segment holding a dictation mark, to place a photo between the words).
   `GET /healthz` is 200 once the model is loaded (503 while it downloads and loads). One recognition at a
-  time.
+  time; a request whose client has gone is still recognized (a decode cannot be stopped), which is why Claub keeps
+  at most one speculative request per dictation in flight (Claub sends a dictation's open segment ahead at a 0.7 s
+  pause, and its closed segments as the user goes on: `dictation.py`, "Speculative recognition").
 - **Privacy:** no audio is kept and nothing it hears is logged (request lines are not logged at all, since the
   prompt carries earlier text): only durations, lengths and timings.
 

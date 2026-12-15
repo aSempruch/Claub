@@ -26,6 +26,25 @@ the words claub-stt places around it (the segment is heard with
 ``{"type": "unmark", "name": ...}`` takes it out again (the file was
 removed). A name is marked once; marks are never sent to Whisper as context.
 
+**Speculative recognition.** A short dictation is one open segment, and the
+client sends ``end`` only after its own silence detection (the watch waits
+1.8 s), so recognition would start only then. Instead, once the open segment
+has been quiet for ``SPECULATE_AFTER_SECONDS`` (the same loudness that opens
+and closes segments) and every segment before it is recognized, its audio so
+far is heard ahead, with exactly the request it would get when it closes
+(the same prompt; ``words=1`` when it holds marks). When it closes with
+nothing loud after that point (quiet after it is silence to Whisper too) and
+with the same request (a mark since may add ``words=1``), that answer is its
+text, awaited if still coming; otherwise it is heard as usual. Loud audio
+after the point makes the speculation stale, and the next pause speculates
+again. claub-stt hears one request at a time and cannot stop a decode it has
+begun, so a stale one is not cancelled: it is left to finish, and no other is
+started for the dictation until it has (one in flight at a time). The real
+request is still sent straight away and queues behind it at most. A failed
+speculation is not retried; the segment is then heard as usual, retries
+included. Its answer is not sent as a ``partial``: with the watch's ``end``
+1.8 s into the pause, the ``final`` comes at the same moment.
+
 A pause does not end dictation; only ``end``, the socket closing or
 ``MAX_DICTATION_SECONDS`` of audio do. A recognition that fails is
 retried for ``RETRY_SECONDS`` (once only while the segment before failed
@@ -71,6 +90,9 @@ SEGMENT_SOFT_SECONDS = 20
 SEGMENT_PAUSE_SECONDS = 0.6
 SEGMENT_MAX_SECONDS = 28
 LEAD_IN_SECONDS = 0.3
+# Quiet in the open segment before it is heard ahead (see "Speculative recognition"): past a breath between words,
+# well before the client's own end of speech (1.8 s on the watch).
+SPECULATE_AFTER_SECONDS = 0.7
 RETRY_SECONDS = 120
 RETRY_DELAYS = (1, 2, 4, 8, 15)
 REQUEST_TIMEOUT_SECONDS = 120
@@ -161,6 +183,22 @@ class _Segment:
         return " ".join(out)
 
 
+class _Speculation:
+    """The open segment heard ahead at a pause: its audio up to there and the request made for it."""
+
+    def __init__(self, segment: _Segment, params: dict, pcm: bytes) -> None:
+        self.segment = segment
+        self.params = params
+        self.pcm = pcm
+        self.valid = True  # nothing loud since, so its answer is the segment's
+        self.started = time.monotonic()
+        self.finished: float | None = None
+        self.task: asyncio.Task[dict | None] | None = None
+
+    def running(self) -> bool:
+        return self.task is not None and not self.task.done()
+
+
 class Dictation:
     """One dictation's audio and transcript, heard over one socket or, with an id, several in turn."""
 
@@ -182,6 +220,10 @@ class Dictation:
         self._shown = ""
         self._expiry: asyncio.TimerHandle | None = None
         self._down = False  # a segment just failed every retry: the next ones try once until one succeeds
+        self._recognizing = False  # the worker is hearing a segment
+        self._speculation: _Speculation | None = None  # the latest, stale or not; one at a time
+        self._speculated = 0
+        self._speculations_used = 0
         self.last_active = time.monotonic()
 
     def text(self) -> str:
@@ -279,10 +321,14 @@ class Dictation:
         current.pcm += pcm
         self._heard += len(pcm)
         current.quiet = 0 if loud else current.quiet + len(pcm)
+        if loud and self._speculation is not None and self._speculation.segment is current:
+            self._speculation.valid = False  # said more after it
         if len(current.pcm) >= SEGMENT_MAX_SECONDS * BYTES_PER_SECOND or (
                 len(current.pcm) >= SEGMENT_SOFT_SECONDS * BYTES_PER_SECOND
                 and current.quiet >= SEGMENT_PAUSE_SECONDS * BYTES_PER_SECOND):
             self._close_segment()
+        elif current.quiet >= SPECULATE_AFTER_SECONDS * BYTES_PER_SECOND:
+            self._speculate(current)
 
     def _mark(self, name: str) -> None:
         if name in self._marked:
@@ -293,6 +339,7 @@ class Dictation:
         else:
             self._items.append(_Mark(name))
             self._changed()
+        self._recheck_speculation()
 
     def _unmark(self, name: str) -> None:
         if name not in self._marked:
@@ -302,11 +349,64 @@ class Dictation:
         for segment in self._segments:
             segment.marks = [m for m in segment.marks if m[1] != name]
         self._changed()
+        self._recheck_speculation()
 
     def _close_segment(self) -> None:
         if self._current is not None:
             self._ready.put_nowait(self._current)
             self._current = None
+
+    # --- speculative recognition ---
+
+    def _speculate(self, segment: _Segment) -> None:
+        """Hear the open *segment* ahead, unless one is in flight, this pause was already heard, or an earlier
+        segment is still being recognized (its text is part of this one's prompt)."""
+        spec = self._speculation
+        if spec is not None and (spec.running() or (spec.valid and spec.segment is segment)):
+            return
+        if self._recognizing or not self._ready.empty() or self._worker is None:
+            return
+        spec = self._speculation = _Speculation(segment, self._params(segment), bytes(segment.pcm))
+        spec.task = asyncio.create_task(self._hear_ahead(spec))
+        self._speculated += 1
+
+    async def _hear_ahead(self, spec: _Speculation) -> dict | None:
+        try:
+            async with aiohttp.ClientSession(timeout=_timeout()) as http:
+                return await self._ask(http, spec.pcm, spec.params)
+        except (aiohttp.ClientError, TimeoutError, RuntimeError, ValueError) as exc:
+            log.info("Dictation speculative recognition failed (%s)", type(exc).__name__)
+            return None
+        finally:
+            spec.pcm = b""
+            spec.finished = time.monotonic()
+
+    def _recheck_speculation(self) -> None:
+        """A mark or unmark may change the request its segment needs (``words=1``): then the speculation is stale."""
+        spec = self._speculation
+        if spec is not None and spec.valid and spec.params != self._params(spec.segment):
+            spec.valid = False
+
+    async def _speculative(self, segment: _Segment, params: dict) -> dict | None:
+        """The speculation's answer for *segment* when it still holds (awaited if still coming), else None."""
+        spec = self._speculation
+        if spec is None or spec.task is None:
+            return None
+        if spec.segment is not segment or not spec.valid or spec.params != params:
+            if spec.running():
+                log.info("Dictation segment queued behind a stale speculative recognition (%.1f s in)",
+                         time.monotonic() - spec.started)
+            return None
+        asked = time.monotonic()
+        body = await spec.task
+        if body is None:
+            return None
+        took = (spec.finished or asked) - spec.started
+        waited = time.monotonic() - asked
+        self._speculations_used += 1
+        log.info("Dictation speculative final used: heard in %.1f s, waited %.1f s, about %.1f s saved",
+                 took, waited, max(0.0, took - waited))
+        return body
 
     # --- recognition ---
 
@@ -321,15 +421,19 @@ class Dictation:
         return await asyncio.shield(self._result)
 
     async def _recognize(self) -> None:
-        timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_SECONDS, sock_connect=3)
         try:
-            async with aiohttp.ClientSession(timeout=timeout) as http:
+            async with aiohttp.ClientSession(timeout=_timeout()) as http:
                 while (segment := await self._ready.get()) is not None:
-                    await self._recognize_one(http, segment)
+                    self._recognizing = True
+                    try:
+                        await self._recognize_one(http, segment)
+                    finally:
+                        self._recognizing = False
                     self._changed()
             text = self.text()
-            log.info("Dictation heard %d segments, %.1f s, %d chars (%d failed)", len(self._segments),
-                     self._heard / BYTES_PER_SECOND, len(text), sum(s.failed for s in self._segments))
+            log.info("Dictation heard %d segments, %.1f s, %d chars (%d failed; %d speculative, %d used)",
+                     len(self._segments), self._heard / BYTES_PER_SECOND, len(text),
+                     sum(s.failed for s in self._segments), self._speculated, self._speculations_used)
             if any(char.isalnum() for char in text) and not all(s.failed for s in self._segments):
                 frame = {"type": "final", "text": text}
             elif self._segments and all(s.failed for s in self._segments):
@@ -343,26 +447,41 @@ class Dictation:
             if self._result is not None and not self._result.done():
                 self._result.set_result(frame)
 
-    async def _recognize_one(self, http: aiohttp.ClientSession, segment: _Segment) -> None:
-        seconds = len(segment.pcm) / BYTES_PER_SECOND
+    def _params(self, segment: _Segment) -> dict:
+        """claub-stt's query for *segment*, given what is heard before it (the same for a speculation)."""
         prompt = " ".join(p for p in (self._vocabulary, self._heard_text()[-CONTEXT_CHARS:]) if p)
         params = {"prompt": prompt} if prompt else {}
         if segment.marks:
             params["words"] = "1"
+        return params
+
+    async def _ask(self, http: aiohttp.ClientSession, pcm: bytes, params: dict) -> dict:
+        async with http.post(self._url, params=params or None, data=pcm,
+                             headers={"Content-Type": "application/octet-stream"}) as response:
+            if response.status != 200:
+                raise RuntimeError(f"claub-stt answered {response.status}")
+            body = await response.json()
+        if not isinstance(body, dict):
+            raise ValueError("claub-stt answered no object")
+        return body
+
+    def _heard_as(self, segment: _Segment, body: dict) -> None:
+        segment.text = str(body.get("text") or "").strip()
+        segment.words = _words(body.get("words"))
+        segment.pcm = bytearray()
+        self._down = False
+
+    async def _recognize_one(self, http: aiohttp.ClientSession, segment: _Segment) -> None:
+        seconds = len(segment.pcm) / BYTES_PER_SECOND
+        params = self._params(segment)
+        if (body := await self._speculative(segment, params)) is not None:
+            self._heard_as(segment, body)
+            return
         deadline = time.monotonic() + (0 if self._down else RETRY_SECONDS)
         attempt = 0
         while True:
             try:
-                async with http.post(self._url, params=params or None,
-                                     data=bytes(segment.pcm),
-                                     headers={"Content-Type": "application/octet-stream"}) as response:
-                    if response.status != 200:
-                        raise RuntimeError(f"claub-stt answered {response.status}")
-                    body = await response.json()
-                    segment.text = str(body.get("text") or "").strip()
-                    segment.words = _words(body.get("words"))
-                segment.pcm = bytearray()
-                self._down = False
+                self._heard_as(segment, await self._ask(http, bytes(segment.pcm), params))
                 return
             except (aiohttp.ClientError, TimeoutError, RuntimeError, ValueError) as exc:
                 delay = RETRY_DELAYS[min(attempt, len(RETRY_DELAYS) - 1)]
@@ -403,6 +522,8 @@ class Dictation:
         """Drop everything (an expired or unnamed dictation whose socket is gone)."""
         if self._worker is not None:
             self._worker.cancel()
+        if self._speculation is not None and self._speculation.task is not None:
+            self._speculation.task.cancel()
         if self._outbox is not None:
             self._outbox.close()
         if self._result is not None and not self._result.done():
@@ -484,6 +605,10 @@ class Dictations:
         if self._by_key.get(key) is dictation:
             del self._by_key[key]
             dictation.close()
+
+
+def _timeout() -> aiohttp.ClientTimeout:
+    return aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_SECONDS, sock_connect=3)
 
 
 def _frame(text: str | None) -> dict:
