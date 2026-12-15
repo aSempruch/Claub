@@ -72,6 +72,19 @@ async def test_a_task_whose_tool_call_has_no_description_keeps_the_clis(tmp_path
 
 
 @pytest.mark.asyncio
+async def test_a_long_command_with_no_description_is_shortened_to_one_line(tmp_path: Path) -> None:
+    proc, stdout, _told = _make_proc(tmp_path)
+    command = ("W=$(cat /tmp/watch-serial); for i in $(seq 1 180); do v=$(adb -s $W shell dumpsys package x);\n"
+               "  [ \"$v\" = versionCode=273 ] && break; sleep 5; done")
+    _feed(stdout, _tool_call("toolu_1", "Bash", {"command": command, "run_in_background": True}),
+          _started("b1", description=command))
+    await _settle()
+    [label] = [t.description for t in proc.background]
+    assert label == "W=$(cat /tmp/watch-serial); for i in $(seq 1\N{HORIZONTAL ELLIPSIS}"
+    assert len(label) <= 48 and "\n" not in label
+
+
+@pytest.mark.asyncio
 async def test_a_backgrounded_task_is_tracked_until_its_notification(tmp_path: Path) -> None:
     proc, stdout, told = _make_proc(tmp_path)
     _feed(stdout, _started("b1", description="npm run dev"))

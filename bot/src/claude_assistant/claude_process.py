@@ -180,7 +180,22 @@ def _tool_descriptions(line: bytes) -> dict[str, str]:
             if isinstance(description, str) and description.strip():
                 found[block["id"]] = description.strip()
     return found
-    return None
+
+
+# The longest a task's own description (a backgrounded Bash's whole command, when its call had no ``description``)
+# is shown: the app lists it under a conversation's title.
+TASK_LABEL_CHARS = 48
+
+
+def _short_label(text: str) -> str:
+    """*text* on one line of at most ``TASK_LABEL_CHARS``, cut at a word with an ellipsis when longer."""
+    text = " ".join(text.split())
+    if len(text) <= TASK_LABEL_CHARS:
+        return text
+    cut = text[:TASK_LABEL_CHARS - 1]
+    if " " in cut[TASK_LABEL_CHARS // 2:]:
+        cut = cut[:cut.rindex(" ")]
+    return cut.rstrip(" ;|&") + "\N{HORIZONTAL ELLIPSIS}"
 
 
 class _Lines:
@@ -563,7 +578,7 @@ class AgentProcess:
         before = len(self._background)
         if subtype == "task_started":
             described = (self._call_descriptions.pop(str(event.get("tool_use_id")), None)
-                         or str(event.get("description") or event.get("task_type") or "task"))
+                         or _short_label(str(event.get("description") or event.get("task_type") or "task")))
             task = BackgroundTask(task_id, described,
                                   str(event.get("task_type") or "task"), time.time())
             (self._background if event.get("is_backgrounded") else self._foreground)[task_id] = task

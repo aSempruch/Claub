@@ -17,9 +17,14 @@ export function withSteers(items: ActivityItem[], steers: Message[]): StepEntry[
   return out;
 }
 
+/** Whether the conversation's running turn (queued, working, or its reply still streaming) is drawn. */
+export function liveTurnShown(conv: Conversation | undefined, live: LiveTurn | undefined): conv is Conversation {
+  return !!conv && (conv.run !== "idle" || !!live?.text);
+}
+
 /** The steered messages the running turn's live steps draw (so the message list leaves them out). */
 export function inlineSteers(messages: Message[], conv: Conversation | undefined, live: LiveTurn | undefined): Message[] {
-  if (!conv || !live || (conv.run === "idle" && !live.text)) return [];
+  if (!live || !liveTurnShown(conv, live)) return [];
   return messages.filter((m) => m.role === "user" && m.steered && m.turn_id === live.turn_id);
 }
 

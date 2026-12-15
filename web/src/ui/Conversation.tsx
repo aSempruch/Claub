@@ -14,7 +14,7 @@ import { DictatingRow, DictationBar, MicButton } from "./Dictation.tsx";
 import { LiveThrottle, renderMarkdown } from "./markdown.ts";
 import { SecretDock, SecretLine } from "./Secret.tsx";
 import { EFFORT_LABELS, EffortChoices, ModelChoices } from "./Overlays.tsx";
-import { inlineSteers, stepsSpanSeconds, toolCategory, turnSteers, withSteers } from "../model/steps.ts";
+import { inlineSteers, liveTurnShown, stepsSpanSeconds, toolCategory, turnSteers, withSteers } from "../model/steps.ts";
 import { DeployChip, FilterLine, IconButton, PathText, RowShell, numbering, type Numbering } from "./parts.tsx";
 
 function Markdown(props: { text: string }) {
@@ -248,14 +248,14 @@ function MessageRow(props: { app: App; row: ConvRow; n: Numbering }) {
  * Frontier at the thread's foot (breathing four-point spark + shimmer label when queued or thinking
  * before/between tools; while a tool runs, its own rail node spins and shimmers).
  */
-function LiveTurn(props: { app: App; convId: string }) {
+function LiveTurn(props: { app: App; convId: string; waiting: ConvRow[] }) {
   const { app } = props;
   useTick(1000);
   useLiveReply(app, props.convId);
   const conv = app.conversation(props.convId);
   const turn = app.store.liveTurn(props.convId);
   const [all, setAll] = useState(false);
-  if (!conv || (conv.run === "idle" && !turn?.text)) return null;
+  if (!liveTurnShown(conv, turn)) return null;
   const steps = turn?.items ?? [];
   const steers = inlineSteers(app.store.messages.get(props.convId) ?? [], conv, turn);
   const hidden = all ? 0 : Math.max(0, steps.length - LIVE_STEPS);
@@ -269,10 +269,11 @@ function LiveTurn(props: { app: App; convId: string }) {
   const showFrontier = state === "queued" || (state === "working" && !toolActive);
   return (
     <div class="liveturn" data-live data-run={state} role="status" aria-label={statusLabel}>
-      {(steps.length > 0 || steers.length > 0) && (
+      {(steps.length > 0 || steers.length > 0 || props.waiting.length > 0) && (
         <div class="livesteps">
           {hidden > 0 && <button class="earlier" onClick={(e) => { e.stopPropagation(); setAll(true); }}>{hidden} earlier step{hidden === 1 ? "" : "s"}</button>}
           <TurnSteps items={steps.slice(hidden)} steers={steers} running={state === "working"} />
+          {props.waiting.map((w) => w.kind === "dictating" && <DictatingRow key={w.key} text={w.text} typed={w.typed} step />)}
         </div>
       )}
       {writing && <div class="agent provisional" aria-live="polite"><LiveMarkdown text={turn!.text} /><span class="caretblink" /></div>}
@@ -666,6 +667,10 @@ export function ConversationPane() {
   }
   const conv = app.conversation(id);
   const rows = app.convRows();
+  // Dictations still transcribing into a running turn wait at the foot of its steps, where they will join it.
+  const live = liveTurnShown(conv, conv && app.store.liveTurn(conv.id));
+  const waiting = rows.filter((r) => r.kind === "dictating");
+  const shownRows = live && waiting.length ? rows.filter((r) => r.kind !== "dictating") : rows;
   const n = numbering(app, "conv");
   const topicId = app.convTopicId();
   const resolvedModel = app.store.topics.get(topicId ?? "")?.resolved?.model?.value;
@@ -718,8 +723,8 @@ export function ConversationPane() {
         onWheel={() => app.stopGlide()} onTouchStart={() => app.stopGlide()}>
         <div class="thread" ref={thread}>
           {rows.length === 0 && !(conv && conv.run !== "idle") && !pending && <div class="empty">{id.startsWith("draft:") ? "Write the first message." : conv ? "No messages here yet." : "Loading…"}</div>}
-          {rows.map((row) => <MessageRow key={row.key} app={app} row={row} n={n} />)}
-          {conv && <LiveTurn app={app} convId={conv.id} />}
+          {shownRows.map((row) => <MessageRow key={row.key} app={app} row={row} n={n} />)}
+          {conv && <LiveTurn app={app} convId={conv.id} waiting={live ? waiting : []} />}
         </div>
         {toStart && (
           <div class="tostart">
