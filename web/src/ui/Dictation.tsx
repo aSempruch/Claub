@@ -108,11 +108,12 @@ export function MicButton(props: { app: App; box: string }) {
 
 /**
  * Dictated words after Stop and send, in the thread until Claub has all of them (and the dictations
- * before them are sent); `typed`: a message typed meanwhile, which goes after them.
+ * before them are sent); `typed`: a message typed meanwhile, which goes after them. `step`: into a
+ * running turn, so drawn at the foot of its live steps, where it will join it (Alan, 2026-12-15).
  */
-export function DictatingRow(props: { text: string; typed?: boolean }) {
+export function DictatingRow(props: { text: string; typed?: boolean; step?: boolean }) {
   return (
-    <div class="row msg user pending dictating" data-testid={props.typed ? "held" : "dictating"}>
+    <div class={(props.step ? "step-steer" : "row msg user") + " pending dictating"} data-testid={props.typed ? "held" : "dictating"}>
       <div class="bubblewrap">
         {props.text.trim() && <div class="bubble">{props.text}</div>}
         <div class="sendstate"><span class="spinner" aria-hidden="true" />{props.typed ? "After the dictation…" : "Transcribing…"}</div>

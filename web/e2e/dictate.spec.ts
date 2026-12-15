@@ -235,3 +235,36 @@ test("starting a dictation in another conversation while one listens sends that 
     expect(messages.filter((m: { role: string; text: string }) => m.role === "user" && m.text.startsWith("remind me"))).toHaveLength(1);
   }
 });
+
+test("dictated into a running turn: the words wait at the foot of its steps, where they will join it", async ({ page }) => {
+  const s = await seedSmall();
+  await control.post("/_test/voice", { transcript: TRANSCRIPT, transcribe_s: 3 });
+  await open(page, `/#/c/${s.plan.id}`);
+  await expect(row(page, "conv", "Monday: dentist")).toBeVisible();
+  await control.script(s.plan.id, [
+    { outcome: "reply", text: "Booked Thursday.", run_s: 16, activity: [{ say: "Searching first." }, { tool: "WebSearch", detail: "dentists near me" }, { say: "Checking your calendar." }, { tool: "Read", detail: "calendar/week.md" }] },
+  ]);
+  await keys(page, "i");
+  await page.keyboard.type("find me a dentist");
+  await keys(page, "Enter", "Escape");
+  const live = page.locator("[data-live]");
+  await expect(live.locator(".liveitem")).toHaveText(["WebSearchdentists near me"]);
+
+  await page.getByRole("button", { name: "Dictate" }).click();
+  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me to/);
+  await page.getByRole("button", { name: "Stop and send" }).click();
+  // transcribing: among the live steps, after the latest, not under the message that started the turn
+  const waiting = live.getByTestId("dictating");
+  await expect(waiting).toContainText("Transcribing…");
+  await expect(page.locator(".thread > [data-testid=dictating]")).toHaveCount(0);
+  const order = await live.locator(".livesteps > *, .livesteps .steps > *").evaluateAll((els) => els
+    .filter((e) => !e.classList.contains("steps"))
+    .map((e) => e.getAttribute("data-testid") === "dictating" ? "dictating" : e.hasAttribute("data-steer") ? "steer" : e.classList.contains("liveitem") ? "tool" : "say"));
+  expect(order.at(-1)).toBe("dictating");
+  await page.screenshot({ path: "test-results/dictating-live.png" });
+
+  // once Claub has the words they join the turn as any message sent into it does
+  await expect(waiting).toHaveCount(0, { timeout: 10000 });
+  await expect(live.locator("[data-steer] .bubble")).toHaveText(TRANSCRIPT);
+  await expect(row(page, "conv", TRANSCRIPT)).toHaveCount(0);
+});
