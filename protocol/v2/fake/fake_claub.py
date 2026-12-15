@@ -257,7 +257,8 @@ class State:
         self.dictate_sockets: set[web.WebSocketResponse] = set()
         self.voice = {"connect_delay_s": 0.0, "fail_calls": False, "recognition": "ok",
                       "max_speech_s": ASK_MAX_SPEECH_S, "transcript": "hello there",
-                      "lost_grace_s": LOST_GRACE_S, "transcribe_s": ASK_TRANSCRIBE_S}
+                      "lost_grace_s": LOST_GRACE_S}
+        self.transcribe_s = ASK_TRANSCRIBE_S  # how long a dictation's words take after `end` (fake only, `/_test/voice`)
         self.seed()
 
     # ------------------------------------------------------------ infrastructure
@@ -2577,7 +2578,7 @@ async def dictate_ws(request: web.Request) -> web.StreamResponse:
         else:
             return ws  # the client closed the socket (or the test dropped it): nothing to say
         if d["result"] is None:
-            await asyncio.sleep(s.voice["transcribe_s"])  # a test holds the words back with a longer one
+            await asyncio.sleep(s.transcribe_s)  # a test holds the words back with a longer one
             if d["voiced"] == 0:
                 d["result"] = {"type": "ended", "reason": "no_speech"}
             elif s.voice["recognition"] == "error":
@@ -3071,7 +3072,9 @@ async def t_features(request: web.Request) -> web.Response:
 async def t_voice(request: web.Request) -> web.Response:
     s = S(request)
     body = await body_of(request)
-    for key in ("connect_delay_s", "max_speech_s", "lost_grace_s", "transcribe_s"):
+    if "transcribe_s" in body:  # a test holds a dictation's words back; not part of the reported state
+        s.transcribe_s = float(want(body, "transcribe_s", (int, float)))
+    for key in ("connect_delay_s", "max_speech_s", "lost_grace_s"):
         if key in body:
             s.voice[key] = float(want(body, key, (int, float)))
     if "fail_calls" in body:
