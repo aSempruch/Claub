@@ -589,9 +589,23 @@ class AppConnector:
     async def _retitle(self, agent: str, conversation_id: str, title_source: str) -> None:
         if not self.core.config.titles_enabled:
             return  # titles.enabled: false keeps the provisional title, with no model call
+        conversation = self.store.conversations.get(conversation_id)
+        if conversation is not None and conversation.ephemeral:
+            return  # an ephemeral one keeps its first words as its title; Keep titles it (``retitle_kept``)
         title = await generate_title(title_source, self.core.small_model_for(agent, conversation_id))
         if title:
             self.core.runtime.set_title(agent, conversation_id, title)
+
+    def retitle_kept(self, agent: str | None, conversation_id: str) -> None:
+        """An ephemeral conversation was kept: one still under its provisional title gets a real one, from its
+        first message, as a new conversation does."""
+        conversation = self.store.conversations.get(conversation_id)
+        first = self.store.messages.first_shown(conversation_id)
+        if agent is None or conversation is None or not conversation.title_provisional or first is None:
+            return
+        source = first.shown or " ".join(a.name for a in first.attachments)
+        if source.strip():
+            self._spawn(self._retitle(agent, conversation_id, source))
 
     def _store(self, conversation_id: str, role: str, text: str, attachments: list[str] = (),
                reminder_id: str | None = None, *, said: str | None = None, kind: str | None = None,

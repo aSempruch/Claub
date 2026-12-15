@@ -136,3 +136,32 @@ def test_only_local_claude_transcripts_named_by_a_plain_session_id_go(tmp_path) 
                                ("../a/x", None, "claude")], projects)
     assert gone == 1
     assert sorted(p.name for p in (projects / "a").iterdir()) == ["s2.jsonl", "x.jsonl"]
+
+
+def _title_settles(h, cid: str, want: str) -> dict:
+    deadline = time.monotonic() + 5
+    while (c := h.get(f"/conversations/{cid}").json())["title"] != want:
+        assert time.monotonic() < deadline, c["title"]
+        time.sleep(0.02)
+    return c
+
+
+def test_an_ephemeral_one_keeps_its_first_words_as_its_title_until_it_is_kept(h) -> None:
+    home = _child(h, h.topic(), "Home", ephemeral=True)
+    cid = _started(h, home, "Turn off all the lights")
+    ordinary = _started(h, h.topic(), "Turn off all the lights")
+    _title_settles(h, ordinary, "Drill pick")
+    time.sleep(0.2)  # the generated title would have come by now
+    c = h.get(f"/conversations/{cid}").json()
+    assert c["title"] == "Turn off all the lights" and c["title_provisional"] is True
+    h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"ephemeral": False})
+    assert _title_settles(h, cid, "Drill pick")["title_provisional"] is False
+
+
+def test_keeping_one_renamed_by_hand_leaves_its_name(h) -> None:
+    home = _child(h, h.topic(), "Home", ephemeral=True)
+    cid = _started(h, home)
+    h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"title": "Porch light"})
+    h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"ephemeral": False})
+    time.sleep(0.2)
+    assert h.get(f"/conversations/{cid}").json()["title"] == "Porch light"

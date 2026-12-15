@@ -657,14 +657,19 @@ class AppV2:
                     except BadSetting as exc:
                         raise Refusal(400, "bad_request", str(exc)) from None
                 setter(conversation.id, val)
+            kept = False
             if "ephemeral" in body:
-                self.store.conversations.set_ephemeral(conversation.id, self._want(body, "ephemeral", bool))
+                ephemeral = self._want(body, "ephemeral", bool)
+                self.store.conversations.set_ephemeral(conversation.id, ephemeral)
+                kept = conversation.ephemeral and not ephemeral
             if "pinned_links" in body:
                 links = self._want(body, "pinned_links", list)
                 try:
                     self.store.conversations.set_pinned_links(conversation.id, links)
                 except ValueError as exc:
                     raise Refusal(400, "bad_request", str(exc)) from None
+        if kept:
+            self.connector.retitle_kept(self._agent(conversation.topic_id), conversation.id)
         return JSONResponse(self.conversation_json(conversation.id))
 
     def _target_topic(self, topic_id: Any) -> Topic:
