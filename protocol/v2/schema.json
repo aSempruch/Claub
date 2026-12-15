@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 30
+    "minor": 31
   },
   "$defs": {
     "Step": {
@@ -1703,7 +1703,7 @@
           "type": "string"
         },
         "capabilities": {
-          "description": "Any of `calls`, `ask`, `dictate`, `dictate_resume` (2.11: `/dictate?dictation=<id>` resumes a dictation whose socket dropped; see `DictateFrame`), `dictate_marks` (2.25: `DictateMark` and `DictateUnmark` place attached files in the transcript), `webpush`, `instructions`, `route`, `top_level`; a client hides what is missing and ignores what it does not know.",
+          "description": "Any of `calls`, `ask`, `dictate`, `dictate_resume` (2.11: `/dictate?dictation=<id>` resumes a dictation whose socket dropped; see `DictateFrame`), `dictate_marks` (2.25: `DictateMark` and `DictateUnmark` place attached files in the transcript), `speech` (2.31: `GET /messages/{id}/speech` streams an agent's reply, its summary when it has one, spoken in its topic's voice as 16 kHz mono s16le PCM (`audio/L16`); `204` when it says nothing aloud, `400` for a message that is not an agent's, `503` `voice_unavailable`), `webpush`, `instructions`, `route`, `top_level`; a client hides what is missing and ignores what it does not know.",
           "type": "array",
           "items": {
             "type": "string"

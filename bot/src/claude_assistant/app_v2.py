@@ -34,7 +34,8 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response
+import aiohttp
+from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import BaseRoute, Route, WebSocketRoute
 from starlette.websockets import WebSocket
 
@@ -64,6 +65,9 @@ if TYPE_CHECKING:
     from claude_assistant.app_connector import AppConnector
 
 log = logging.getLogger(__name__)
+
+# ``GET /messages/{id}/speech``: raw 16-bit little-endian PCM, as the phone's call and ask sockets carry it.
+SPEECH_MIME = "audio/L16; rate=16000; channels=1"
 
 MESSAGES_LIMIT, MESSAGES_MAX = 50, 200
 # The fold-up turn of a closed topic (decision 22).
@@ -201,12 +205,12 @@ class AppV2:
 
     def capabilities(self) -> list[str]:
         """``Server.capabilities``: ``route``, ``top_level`` and ``instructions``; ``webpush`` when the instance has
-        its Web Push key; ``calls`` and ``ask`` when the deployment names a voice server; ``dictate`` and
+        its Web Push key; ``calls``, ``ask`` and ``speech`` (2.31) when the deployment names a voice server; ``dictate`` and
         ``dictate_resume`` (2.11) and ``dictate_marks`` (2.25) when it names claub-stt (``dictation.STT_ENV``)."""
         from claude_assistant.dictation import stt_url  # noqa: PLC0415 (the speech stack, as for QuickQuestion)
 
         webpush = {"webpush"} if self.connector.webpush is not None else set()
-        voice = {"calls", "ask"} if (os.environ.get("CLAUB_VOICE_SERVER_URL") or "").strip() else set()
+        voice = {"calls", "ask", "speech"} if (os.environ.get("CLAUB_VOICE_SERVER_URL") or "").strip() else set()
         dictate = {"dictate", "dictate_resume", "dictate_marks"} if stt_url() else set()
         return sorted({"instructions", "route", "top_level", *webpush, *voice, *dictate})
 
@@ -274,6 +278,7 @@ class AppV2:
             route("/conversations/{id}", self._conversation, ["GET"]),
             route("/conversations/{id}/messages", self._messages, ["GET"]),
             route("/attachments/{id}", self._attachment, ["GET"]),
+            route("/messages/{id}/speech", self._speech, ["GET"]),
             route("/pins", self._pins, ["GET"]),
             route("/pins", self._put_pins, ["PUT"]),
             route("/pins", self.idempotent(self._add_pin), ["POST"]),
@@ -839,6 +844,48 @@ class AppV2:
         attachment, path = entry
         return FileResponse(path, media_type=attachment.mime, filename=attachment.name,
                             headers={"X-Content-Type-Options": "nosniff"})
+
+    async def _speech(self, request: Request) -> Response:
+        """``GET /messages/{id}/speech`` (2.31): an agent's stored reply (its summary when it has one) spoken in its
+        topic's voice, streamed as 16 kHz mono s16le while it is synthesized; ``204`` when it says nothing aloud
+        (``[SILENCE]``). The watch plays a quick command's reply with it."""
+        from claude_assistant import speech  # noqa: PLC0415 (the speech stack, as for QuickQuestion)
+        from claude_assistant.claub_core import VoiceUnavailable  # noqa: PLC0415
+        from claude_assistant.voice import TTS_PATH, SpeechText  # noqa: PLC0415
+
+        raw = request.path_params["id"]
+        message_id = parse_message_id(raw)
+        message = self.store.messages.get(message_id) if message_id is not None else None
+        if message is None or self.store.conversations.shown(message.conversation_id) is None:
+            raise Refusal(404, "not_found", f"There is no message {raw}.")
+        if message.role != "agent":
+            raise Refusal(400, "bad_request", "Only an agent's reply is spoken.")
+        conversation = self.store.conversations.shown(message.conversation_id)
+        try:
+            url, voice = self.core.speech_server(self._workspace_of(conversation.topic_id), conversation.id)
+        except VoiceUnavailable as exc:
+            raise Refusal(503, "voice_unavailable", str(exc)) from None
+        text = message.summary or message.shown or message.said or ""
+        probe = SpeechText()
+        if not (probe.feed(text) + probe.finish()).strip():
+            return Response(status_code=204)
+        http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, sock_connect=3))
+        tts = speech.TtsStream(http, url.rstrip("/") + TTS_PATH, voice)
+        tts.feed(text)
+        tts.finish()
+
+        async def frames():
+            converter = speech.FrameConverter()
+            try:
+                async for frame in tts:
+                    yield converter.to_phone(frame)
+            finally:
+                result = await tts.close()
+                if isinstance(result, Exception):
+                    log.warning("Speech synthesis failed for message %s: %s", raw, result)
+                await http.close()
+
+        return StreamingResponse(frames(), media_type=SPEECH_MIME)
 
     async def _pins(self, request: Request) -> Response:
         return JSONResponse(self.wire.pins_json())

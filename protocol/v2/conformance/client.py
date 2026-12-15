@@ -98,6 +98,7 @@ ROUTES: list[tuple[str, str, str | None, dict[int, str | None]]] = [
     ("GET", "/android/release", None, {200: "AndroidRelease"}),
     ("PUT", "/android/release", None, {200: "AndroidRelease"}),
     ("GET", "/android/release/apk", None, {200: None}),
+    ("GET", f"/messages/{ID}/speech", None, {200: None, 204: None}),
     ("POST", "/calls", "StartCallRequest", {201: "CallResponse"}),
     ("GET", "/calls/current", None, {200: "CurrentCallResponse"}),
     ("POST", f"/calls/{ID}/decline", None, {204: None}),

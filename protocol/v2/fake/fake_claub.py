@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 30}
+PROTOCOL = {"major": 2, "minor": 31}
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
@@ -48,9 +48,10 @@ FEATURES = [
     "dictate_drop",
     "secrets",
     "continuation_switch",
+    "speech",
 ]
 TOPIC_CAP = 4096  # TOPIC.md bytes: a write may not take a file over it, or grow one already over it
-CAPABILITIES = ["calls", "ask", "dictate", "dictate_resume", "dictate_marks", "webpush", "instructions", "route", "top_level"]
+CAPABILITIES = ["calls", "ask", "speech", "dictate", "dictate_resume", "dictate_marks", "webpush", "instructions", "route", "top_level"]
 PALETTE = ["red", "orange", "amber", "green", "teal", "cyan", "blue", "indigo", "pink", "slate"]
 STEPS = ["quiet", "bubble", "nag", "call"]
 SETTING_KEYS = ["model", "effort", "voice", "grants", "browser_profile", "skills", "avatar", "heartbeat",
@@ -1534,6 +1535,22 @@ async def list_conversations(request: web.Request) -> web.Response:
 async def get_conversation(request: web.Request) -> web.Response:
     s = S(request)
     return ok(s.conversation_json(s.conversation(request.match_info["id"])))
+
+
+async def get_speech(request: web.Request) -> web.Response:
+    """`GET /messages/{id}/speech` (2.31): a loud 16 kHz tone, 0.2 s per word of the reply (its summary first)."""
+    s = S(request)
+    m = s.messages.get(request.match_info["id"])
+    if m is None:
+        raise Refusal(404, "not_found", "no such message")
+    if m["role"] != "agent":
+        raise Refusal(400, "bad_request", "only an agent's reply is spoken")
+    text = (m["summary"] or m["text"] or "").strip()
+    if not text or text.startswith("[SILENCE]"):
+        return web.Response(status=204)
+    samples = 3200 * len(text.split())
+    tone = b"".join((8000 if (i // 8) % 2 else -8000).to_bytes(2, "little", signed=True) for i in range(16))
+    return web.Response(body=tone * (samples // 16), headers={"Content-Type": "audio/L16; rate=16000; channels=1"})
 
 
 def resolve_attachments(s: State, ids: Any) -> list[dict]:
@@ -3150,6 +3167,7 @@ def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Appli
         web.get(f"{a}/conversations/{{id}}/messages", get_messages),
         web.post(f"{a}/conversations/{{id}}/messages", post_message),
         web.post(f"{a}/uploads", upload), web.get(f"{a}/attachments/{{id}}", get_attachment),
+        web.get(f"{a}/messages/{{id}}/speech", get_speech),
         web.get(f"{a}/search", search),
         web.get(f"{a}/reminders", list_reminders), web.post(f"{a}/reminders/{{id}}/actions", reminder_action),
         web.get(f"{a}/schedules", list_schedules), web.post(f"{a}/schedules/{{id}}/pause", pause_schedule),
