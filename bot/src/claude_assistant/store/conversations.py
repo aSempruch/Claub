@@ -36,6 +36,8 @@ _SHOWN = ("c.hidden = 0 AND EXISTS (SELECT 1 FROM connector_links l"
 TOPIC_CLOSE = "close:"
 TRASH = "trash"
 _TRASHED = f"(c.closed_by IS NOT NULL AND c.closed_by NOT LIKE '{TOPIC_CLOSE}%')"
+# How long an ephemeral conversation stays after it went quiet (``expired``).
+EPHEMERAL_S = 86400.0
 # Ids per IN (...) list.
 _CHUNK = 400
 
@@ -135,6 +137,9 @@ class Conversation:
     model: str | None = None
     # Schema 19: its own effort level, ahead of its topic's ``effort`` (protocol 2.23).
     effort_override: str | None = None
+    # Schema 21: ephemeral (protocol 2.32): its topic's ``ephemeral`` setting was on when it was made; the apps
+    # leave it out of Recent and ``expired`` finds it a day after it went quiet, unless ``set_ephemeral`` kept it.
+    ephemeral: bool = False
 
     @property
     def trashed(self) -> bool:
@@ -157,7 +162,7 @@ def _conversation(row: sqlite3.Row) -> Conversation:
         last_activity_at=row["last_activity_at"] if row["last_activity_at"] is not None else row["updated_at"],
         start_dir=row["start_dir"], voice_model_override=row["voice_model_override"],
         background=_json_list(row["background"]), pinned_links=_json_list(row["pinned_links"]),
-        model=row["model"], effort_override=row["effort_override"],
+        model=row["model"], effort_override=row["effort_override"], ephemeral=bool(row["ephemeral"]),
     )
 
 
@@ -211,13 +216,60 @@ class Conversations:
         with self._db.transaction():
             self._db.execute(
                 "INSERT INTO conversations(id, topic_id, origin, title, title_provisional, hidden,"
-                " created_at, updated_at, last_activity_at, live, start_dir) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
+                " created_at, updated_at, last_activity_at, live, start_dir, ephemeral)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
                 (conversation_id, topic_id, origin, title, int(title_provisional and title is not None),
-                 int(origin in HIDDEN_ORIGINS), now, now, now, start_dir),
+                 int(origin in HIDDEN_ORIGINS), now, now, now, start_dir, int(self._ephemeral_topic(topic_id))),
             )
             if link is not None:
                 self.link(conversation_id, link[0], link[1] or conversation_id)
             return self._get(conversation_id)
+
+    def _ephemeral_topic(self, topic_id: str) -> bool:
+        """The topic's ``ephemeral`` setting after inheritance: the nearest topic up its chain that sets it."""
+        row = self._db.one(
+            "WITH RECURSIVE up(id, parent_id, settings, depth) AS ("
+            " SELECT id, parent_id, settings, 0 FROM topics WHERE id=?"
+            " UNION ALL SELECT t.id, t.parent_id, t.settings, up.depth + 1 FROM topics t JOIN up ON t.id = up.parent_id)"
+            " SELECT json_extract(settings, '$.ephemeral') AS on_ FROM up"
+            " WHERE json_type(settings, '$.ephemeral') IN ('true', 'false') ORDER BY depth LIMIT 1",
+            (topic_id,))
+        return bool(row is not None and row["on_"])
+
+    def set_ephemeral(self, conversation_id: str, ephemeral: bool) -> None:
+        """Make the conversation ephemeral, or keep it (false: an ordinary one from now on)."""
+        self._db.execute("UPDATE conversations SET ephemeral=? WHERE id=?", (int(ephemeral), conversation_id))
+
+    def expired(self, now: float | None = None, idle_s: float = EPHEMERAL_S) -> list[Conversation]:
+        """Ephemeral conversations quiet for *idle_s*, with nothing still going on in them: no turn or background
+        task, no open reminder, active schedule or pending continuation, and not pinned. Unread ones go too."""
+        now = time.time() if now is None else now
+        pinned = pinned_ids(self._db, "conversation")
+        rows = self._db.all(
+            "SELECT c.* FROM conversations c WHERE c.ephemeral = 1 AND c.state = 'idle' AND c.background IS NULL"
+            " AND coalesce(c.last_activity_at, c.updated_at) <= ?"
+            " AND NOT EXISTS (SELECT 1 FROM reminders r WHERE r.conversation_id = c.id AND r.state IN ('open', 'snoozed'))"
+            " AND NOT EXISTS (SELECT 1 FROM schedules s WHERE s.conversation_id = c.id AND s.state = 'active')"
+            " AND NOT EXISTS (SELECT 1 FROM continuations k WHERE k.conversation_id = c.id AND k.state = 'pending')"
+            + (f" AND c.id NOT IN ({_marks(pinned)})" if pinned else ""),
+            [now - idle_s, *pinned])
+        return [_conversation(r) for r in rows]
+
+    def delete(self, conversation_id: str) -> list[tuple[str, str | None, str]]:
+        """Delete the conversation and everything recorded of it (messages, turns, sessions, links, its finished
+        reminders); its attachments' rows lose their message and the orphan sweep removes them. Returns the
+        sessions it had, ``(session_id, cwd, backend)``, so their transcripts can go too; ``KeyError`` when
+        there is no such conversation. The feed announces the deletion (``deleted``)."""
+        with self._db.transaction():
+            row = self._db.one("SELECT topic_id FROM conversations WHERE id=?", (conversation_id,))
+            if row is None:
+                raise KeyError(conversation_id)
+            sessions = [(r["session_id"], r["cwd"], r["backend"] or "claude") for r in self._db.all(
+                "SELECT session_id, cwd, backend FROM sessions WHERE conversation_id=?", (conversation_id,))]
+            self._db.execute("DELETE FROM reminders WHERE conversation_id=?", (conversation_id,))
+            self._db.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
+            restamp_topics(self._db, [row["topic_id"]])
+            return sessions
 
     def get(self, conversation_id: str) -> Conversation | None:
         row = self._db.one("SELECT * FROM conversations WHERE id=?", (conversation_id,))

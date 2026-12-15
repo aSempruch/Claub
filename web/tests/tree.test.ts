@@ -93,6 +93,23 @@ describe("tree", () => {
     expect(a?.kind === "conv" && a.reminder).toBe(null);
   });
 
+  it("leaves ephemeral conversations out of Recent, even one that works or needs him (2.32); the tree still lists them", () => {
+    const d = data();
+    for (const c of [
+      conversation("a", "main", { last_activity_at: 9000 }),
+      conversation("lights", "main", { last_activity_at: 9500, ephemeral: true }),
+      conversation("lights-run", "main", { run: "running", bucket: "running", last_activity_at: 9999, ephemeral: true }),
+      conversation("lights-need", "main", { attention: "needs_you", bucket: "needs_you", last_activity_at: 9998, ephemeral: true }),
+    ]) d.conversations.set(c.id, c);
+    const rows = homeRows(new Tree(d), { folds: {}, showClosed: false });
+    const start = rows.findIndex((r) => r.key === "h:recent");
+    const end = rows.findIndex((r) => r.key === "h:topics");
+    const recentKeys = rows.slice(start + 1, end).map((r) => r.key);
+    expect(recentKeys).toContain("rec:a");
+    expect(recentKeys.filter((k) => k.startsWith("rec:lights"))).toEqual([]);
+    expect(treeConversations(new Tree(d), "main", {}).shown.map((c) => c.id)).toContain("lights");
+  });
+
   it("lets Show more under Recent add older live ones three at a time, and Show fewer go back (Alan, 2026-12-11)", () => {
     const d = data();
     for (let i = 0; i < 15; i++) d.conversations.set(`o${i}`, conversation(`o${i}`, "main", { last_activity_at: 9000 - i }));

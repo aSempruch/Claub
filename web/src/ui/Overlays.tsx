@@ -251,8 +251,8 @@ function Menu(props: { overlay: Extract<Overlay, { kind: "menu" }> }) {
 }
 
 const CHOICES: Record<string, string[]> = { notify: ["all", "needs_you", "none"], ceiling: ["quiet", "bubble", "nag", "call"], effort: [...EFFORTS] };
-const KNOWN = ["color", "emoji", "notify", "ceiling", "grants", "model", "effort", "start_dir"];
-const NAMES: Record<string, string> = { color: "Colour", notify: "Notify", ceiling: "Loudest step", model: "Model", effort: "Effort", browser_profile: "Browser profile", heartbeat: "Heartbeat", grants: "Connections", voice: "Voice", skills: "Skills", avatar: "Picture", start_dir: "Starts in", emoji: "Emoji" };
+const KNOWN = ["color", "emoji", "notify", "ceiling", "grants", "model", "effort", "start_dir", "ephemeral"];
+const NAMES: Record<string, string> = { color: "Colour", notify: "Notify", ceiling: "Loudest step", model: "Model", effort: "Effort", browser_profile: "Browser profile", heartbeat: "Heartbeat", grants: "Connections", voice: "Voice", skills: "Skills", avatar: "Picture", start_dir: "Starts in", emoji: "Emoji", ephemeral: "Ephemeral conversations" };
 
 function show(value: Json): string {
   if (value === null || value === undefined) return "none";
@@ -371,6 +371,10 @@ function TopicSettings(props: { topicId: string }) {
                   ) : CHOICES[key] ? (
                     <span class="choices">
                       {CHOICES[key].map((c) => <button class={"pill small" + (value === c ? " primary" : "")} aria-pressed={value === c} onClick={() => set(key, c)}>{key === "notify" ? NOTIFY_WORDS[c] : key === "effort" ? (EFFORT_LABELS[c] ?? c) : c}</button>)}
+                    </span>
+                  ) : key === "ephemeral" ? (
+                    <span class="choices" title="New conversations here stay out of Recent and are deleted a day after they go quiet, unless kept">
+                      {([true, false] as const).map((on) => <button class={"pill small" + ((value === true) === on ? " primary" : "")} aria-pressed={(value === true) === on} onClick={() => set("ephemeral", on)}>{on ? "on" : "off"}</button>)}
                     </span>
                   ) : key === "grants" ? (
                     <Connections grantable={t.grantable} tools={t.tools ?? {}} value={value} set={(v) => set("grants", v)} />

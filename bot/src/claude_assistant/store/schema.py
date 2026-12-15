@@ -368,8 +368,9 @@ _V15_CONVERSATION_COLUMNS = ("topic_id", "origin", "title", "title_provisional",
                              "context_pct", "closed_by", "read_through", "live", "last_activity_at", "touched",
                              "voice_model_override", "background", "pinned_links", "model")
 _V19_CONVERSATION_COLUMNS = (*_V15_CONVERSATION_COLUMNS, "effort_override")
+_V21_CONVERSATION_COLUMNS = (*_V19_CONVERSATION_COLUMNS, "ephemeral")
 WIRE_COLUMNS: dict[str, tuple[str, ...]] = {
-    **_V3_WIRE_COLUMNS, "conversations": _V19_CONVERSATION_COLUMNS, "topics": _V14_TOPIC_COLUMNS}
+    **_V3_WIRE_COLUMNS, "conversations": _V21_CONVERSATION_COLUMNS, "topics": _V14_TOPIC_COLUMNS}
 # Feed kind and key column of each stamped table.
 _STAMPED = {"topics": ("topic", "id"), "conversations": ("conversation", "id"), "reminders": ("reminder", "id"),
             "schedules": ("schedule", "id"), "settings": ("settings", "key")}
@@ -630,6 +631,13 @@ _V20 = ("CREATE TRIGGER v3_continuations_insert AFTER INSERT ON continuations BE
         "CREATE TRIGGER v3_continuations_update AFTER UPDATE OF state ON continuations"
         " WHEN old.state IS NOT new.state BEGIN " + _touch_conversation("new.conversation_id") + " END;")
 
+# 21 (2026-12-15): an ephemeral conversation (protocol 2.32): made so in a topic whose ``ephemeral`` setting is on,
+# left out of Recent by the apps and deleted, its transcripts too, a day after it went quiet unless kept
+# (``Conversations.set_ephemeral``). Clients see it, so the update trigger watches it.
+_V21 = ("ALTER TABLE conversations ADD COLUMN ephemeral INTEGER NOT NULL DEFAULT 0;\n"
+        "DROP TRIGGER v3_conversations_update;\n"
+        + _update_trigger("conversations", _V21_CONVERSATION_COLUMNS))
+
 MIGRATIONS: tuple[str, ...] = (
-    _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19, _V20,
+    _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19, _V20, _V21,
 )

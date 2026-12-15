@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 31}
+PROTOCOL = {"major": 2, "minor": 32}
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
@@ -55,7 +55,7 @@ CAPABILITIES = ["calls", "ask", "speech", "dictate", "dictate_resume", "dictate_
 PALETTE = ["red", "orange", "amber", "green", "teal", "cyan", "blue", "indigo", "pink", "slate"]
 STEPS = ["quiet", "bubble", "nag", "call"]
 SETTING_KEYS = ["model", "effort", "voice", "grants", "browser_profile", "skills", "avatar", "heartbeat",
-                "ceiling", "notify", "color", "start_dir", "emoji"]
+                "ceiling", "notify", "color", "start_dir", "emoji", "ephemeral"]
 MERGED = ("voice", "heartbeat")
 DEFAULTS = {"model": "opus", "effort": "high", "voice": {}, "heartbeat": {}, "notify": "all"}
 # The connections a topic below the root could be given, with their tools (brokerage's not yet listed).
@@ -431,7 +431,8 @@ class State:
         rec = {"id": new_id("c"), "topic_id": topic_id, "title": title[:60] or "New conversation",
                "title_provisional": provisional, "origin": origin, "run": "idle", "turn_id": None,
                "closed": False, "closed_by": None, "trashed_at": None, "read_through": None, "model_override": None,
-               "voice_model_override": None, "effort_override": None, "created_at": t, "last_activity_at": t, "live": True, "seq": 0}
+               "voice_model_override": None, "effort_override": None, "created_at": t, "last_activity_at": t, "live": True, "seq": 0,
+               "ephemeral": self.resolve(topic_id).get("ephemeral", {}).get("value") is True}
         self.conversations[rec["id"]] = rec
         self.stamp(rec)
         return rec
@@ -513,6 +514,7 @@ class State:
                 "read_through": c["read_through"], "last_message": dict_message(d["last"]) if d["last"] else None,
                 "last_activity_at": c["last_activity_at"], "model_override": c["model_override"],
                 "voice_model_override": c["voice_model_override"], "effort_override": c.get("effort_override"),
+                "ephemeral": bool(c.get("ephemeral")),
                 "context_pct": c.get("context_pct"),
                 "model": c.get("model"), "links": {},
                 "created_at": c["created_at"], "seq": c["seq"]}
@@ -1227,6 +1229,7 @@ def check_settings(settings: Any, allow_null: bool) -> dict:
             raise Refusal(400, "bad_setting", f"{key} cannot be null here", {"key": key})
         bad = ((key == "ceiling" and value not in STEPS) or (key == "notify" and value not in ("all", "needs_you", "none"))
                or (key == "color" and value not in PALETTE)
+               or (key == "ephemeral" and not isinstance(value, bool))
                or (key == "emoji" and not (isinstance(value, str) and value and len(value) <= 16 and not value.isascii()
                                            and not any(ch.isspace() for ch in value)))
                or (key in ("voice", "heartbeat", "grants") and not isinstance(value, dict))
@@ -1747,6 +1750,8 @@ async def patch_conversation(request: web.Request) -> web.Response:
             if key == "effort_override" and val is not None and val not in ("low", "medium", "high", "xhigh", "max"):
                 raise Refusal(400, "bad_request", "effort_override must be one of low, medium, high, xhigh, max")
             conv[key] = val
+    if "ephemeral" in body:
+        conv["ephemeral"] = want(body, "ephemeral", bool)
     if "pinned_links" in body:
         conv["pinned_links"] = pinned_links(conv, want(body, "pinned_links", list), s.now())
     s.stamp_conv(conv)

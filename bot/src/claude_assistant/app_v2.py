@@ -48,6 +48,7 @@ from claude_assistant.app_wire import (
 from claude_assistant.archive import DEMOTED_KINDS, HIDDEN_KINDS, query_terms
 from claude_assistant import topic_files
 from claude_assistant.embedded_mcp import status_response
+from claude_assistant.ephemeral import expire as expire_ephemeral
 from claude_assistant.message_router import (
     ROUTE_TIMEOUT_S, ClaudeRouter, ConversationCandidate, NoRouter, TopicCandidate,
 )
@@ -631,7 +632,8 @@ class AppV2:
 
     async def _patch_conversation(self, request: Request) -> Response:
         """``PATCH /conversations/{id}``: its title (no longer provisional), its own model and its own voice model
-        (null: the topic's), and its pinned links (the whole list: the app unpins or reorders them)."""
+        (null: the topic's), its pinned links (the whole list: the app unpins or reorders them), and whether it is
+        ephemeral (2.32: false keeps it)."""
         conversation = self._conversation_or_404(request.path_params["id"])
         body = await self._body(request)
         title = self._want(body, "title", str, optional=True)
@@ -655,6 +657,8 @@ class AppV2:
                     except BadSetting as exc:
                         raise Refusal(400, "bad_request", str(exc)) from None
                 setter(conversation.id, val)
+            if "ephemeral" in body:
+                self.store.conversations.set_ephemeral(conversation.id, self._want(body, "ephemeral", bool))
             if "pinned_links" in body:
                 links = self._want(body, "pinned_links", list)
                 try:
@@ -1866,6 +1870,7 @@ class AppV2:
         try:
             changed = self.store.conversations.settle()
             self.store.idempotency.prune("key:", IDEMPOTENCY_S)
+            await expire_ephemeral(self.store, self.core.runtime)
         except Exception as exc:
             log.exception("The v2 sweep failed")
             self.core.health.fail("sweep", f"{type(exc).__name__}: {exc}")

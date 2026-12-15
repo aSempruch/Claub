@@ -133,6 +133,19 @@ def test_a_new_conversation_starts_on_the_model_it_was_given(client: Client) -> 
     assert client.start("hello", topic)["conversation"]["model_override"] is None
 
 
+def test_a_conversation_made_in_an_ephemeral_topic_is_ephemeral_until_kept(client: Client) -> None:
+    """2.32: the topic setting ``ephemeral`` makes its new conversations ephemeral; ``PATCH ephemeral: false`` keeps one."""
+    topic = open_topic(client.sync())["id"]
+    child = client.post("/topics", {"parent_id": topic, "title": "Quick ones"}, expect=201).body["id"]
+    assert client.patch(f"/topics/{child}", {"settings": {"ephemeral": "yes"}}, expect=400).body["details"]["key"] == "ephemeral"
+    client.patch(f"/topics/{child}", {"settings": {"ephemeral": True}}, expect=200)
+    started = client.start("lights off", child)["conversation"]
+    assert started["ephemeral"] is True
+    assert client.start("hello", topic)["conversation"]["ephemeral"] is False
+    kept = client.patch(f"/conversations/{started['id']}", {"ephemeral": False}, expect=200).body
+    assert kept["ephemeral"] is False
+
+
 def test_a_conversation_effort_override(client: Client) -> None:
     """2.23: ``effort_override`` on ``POST /conversations`` and ``PATCH /conversations/{id}``."""
     topic = open_topic(client.sync())["id"]

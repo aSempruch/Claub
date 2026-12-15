@@ -1143,6 +1143,19 @@ class AgentRuntime:
             await self._stop_slot(slot)
         return True
 
+    async def release_conversation(self, conv: str) -> bool:
+        """Stop *conv*'s idle process before the conversation is deleted (an ephemeral one expired); False, and
+        nothing done, while a turn holds or waits for it."""
+        if self._conv_busy(conv) or any(w.conv == conv for w in self._waiting):
+            return False
+        slot = self._slots.get(conv)
+        if slot is not None:
+            if slot.running is not None:
+                return False
+            await self._stop_slot(slot)
+        self._idle_convs.pop(conv, None)
+        return True
+
     async def stop_agent(self, agent: str) -> list[str]:
         """Stop the turns of every conversation of the agent (``stop_conversation``); returns those stopped."""
         convs = {slot.conv for slot in self._slots.values() if slot.agent == agent and slot.running}

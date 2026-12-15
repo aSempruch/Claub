@@ -427,6 +427,11 @@ Where it differs from section 8:
   chip with the restart icon sits after its title in Recent, the topic tree, the topic pane and the conversation's
   top bar; its tooltip says when it was set and when it wakes anyway (`DeployChip` in `src/ui/parts.tsx`,
   `src/model/continuation.ts`; tests `tests/continuation.test.ts`, `e2e/pinned.spec.ts`). The wake divider follows.
+- **Ephemeral conversations stay out of Recent** (protocol 2.32, Alan 2026-12-15): a conversation made in a topic
+  whose `ephemeral` setting is on (Topic settings, "Ephemeral conversations") is never in Recent (`recent` in
+  `src/model/tree.ts`); its topic lists it. Its top bar shows an "ephemeral" chip and a Keep button
+  (`PATCH ephemeral: false`), after which it is an ordinary conversation. The server deletes one a day after it
+  went quiet (Claub `AGENTS.md`, "Ephemeral conversations"). Tests `tests/tree.test.ts`, `e2e/ephemeral.spec.ts`.
 - **A new conversation picks its model before its first message** (protocol 2.21, Alan 2026-12-09): a draft
   shows a Model field under "Starts in" (placeholder: the topic's model), and the Model command (`<leader>co`)
   on a draft sets it; it goes as `model_override` on `POST /conversations`, so the first turn already runs on

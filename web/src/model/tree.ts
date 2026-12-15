@@ -284,7 +284,8 @@ export function isWorking(c: Conversation): boolean {
  */
 export function recent(data: Data, inMode: (c: Conversation) => boolean = () => true, more = 0):
   { shown: Conversation[]; left: number } {
-  const live = [...data.conversations.values()].filter((c) => c.live && inMode(c))
+  // An ephemeral conversation (2.32, a quick one in a topic made for them) is never in Recent; its topic lists it.
+  const live = [...data.conversations.values()].filter((c) => c.live && !c.ephemeral && inMode(c))
     .sort((a, b) => b.last_activity_at - a.last_activity_at);
   const always = (c: Conversation) => c.bucket === "needs_you" || c.bucket === "running" || isWorking(c);
   const rest = live.filter((c) => !always(c));

@@ -60,6 +60,7 @@
     "model_override": null,
     "voice_model_override": null,
     "effort_override": null,
+    "ephemeral": false,
     "context_pct": 41.5,
     "model": "claude-opus-5-5",
     "links": {

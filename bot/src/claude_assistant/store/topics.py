@@ -44,6 +44,8 @@ SETTING_KEYS = (
     "start_dir",
     # The topic's own emoji (protocol 2.14): drawn instead of its monogram's letter. Never inherited.
     "emoji",
+    # Protocol 2.32: whether conversations made in it are ephemeral (``Conversations.create`` reads it).
+    "ephemeral",
 )
 # The values of ``ceiling``, ``notify`` and ``color``.
 STEPS = ("quiet", "bubble", "nag", "call")
@@ -130,6 +132,9 @@ def check_setting(key: str, value: Any) -> Any:
         if (not isinstance(value, str) or not value or value != value.strip() or len(value) > EMOJI_MAX
                 or any(ch.isspace() for ch in value) or value.isascii()):
             raise BadSetting(key, f"emoji: one emoji (up to {EMOJI_MAX} code points, no spaces)")
+    elif key == "ephemeral":
+        if not isinstance(value, bool):
+            raise BadSetting(key, "ephemeral: true or false")
     elif key == "description":
         if not isinstance(value, str):
             raise BadSetting(key, "description: expected text")
@@ -226,6 +231,7 @@ class ResolvedSettings:
     compact_pct: int | None = None
     start_dir: str | None = None
     emoji: str | None = None
+    ephemeral: bool | None = None
 
     @property
     def top(self) -> Topic | None:
@@ -636,7 +642,7 @@ class Topics:
             ceiling=values.get("ceiling"), notify=values.get("notify"), color=values.get("color"),
             description=values.get("description"), compact_pct=values.get("compact_pct"),
             start_dir=values.get("start_dir"),
-            emoji=values.get("emoji"),
+            emoji=values.get("emoji"), ephemeral=values.get("ephemeral"),
         )
 
     def resolve_sourced(self, topic_id: str, defaults: dict[str, Any] | None = None) -> dict[str, Sourced]:

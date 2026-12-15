@@ -55,6 +55,7 @@
   "model_override": null,
   "voice_model_override": null,
   "effort_override": null,
+  "ephemeral": false,
   "context_pct": null,
   "model": null,
   "links": {},
