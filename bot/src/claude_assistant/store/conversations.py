@@ -206,13 +206,15 @@ class Conversations:
     def create(
         self, topic_id: str, origin: str, *, link: tuple[str, str | None] | None = None,
         title: str | None = None, title_provisional: bool = False, start_dir: str | None = None,
+        conversation_id: str | None = None,
     ) -> Conversation:
         """A new conversation in *topic_id*, with its connector *link* in the same transaction (an external id
-        of None: the connector calls it by its core id, as the app does), starting in *start_dir* if given."""
+        of None: the connector calls it by its core id, as the app does), starting in *start_dir* if given.
+        It is *conversation_id* when given: the id reserved for a prepared agent (``AgentRuntime.prepare``)."""
         if origin not in ORIGINS:
             raise ValueError(f"unknown origin {origin!r}")
         now = time.time()
-        conversation_id = new_id("c", now)
+        conversation_id = conversation_id or new_id("c", now)
         with self._db.transaction():
             self._db.execute(
                 "INSERT INTO conversations(id, topic_id, origin, title, title_provisional, hidden,"

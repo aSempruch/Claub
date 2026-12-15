@@ -84,6 +84,9 @@ class ScriptedProcess:
         if self._interrupted is not None:
             self._interrupted.set()
 
+    async def prepare(self) -> None:
+        pass
+
     async def wait_until_idle(self) -> None:
         while self.busy:
             await asyncio.sleep(0.01)

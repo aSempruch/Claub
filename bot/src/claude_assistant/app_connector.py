@@ -557,7 +557,7 @@ class AppConnector:
     def _new_conversation(
         self, agent: str, kind: str, title_source: str, *, conversation_id: str | None = None,
         topic_id: str | None = None, title: str | None = None, start_dir: str | None = None,
-        model_override: str | None = None, effort_override: str | None = None,
+        model_override: str | None = None, effort_override: str | None = None, adopt: bool = False,
     ) -> str:
         """A new app conversation under a provisional title; returns its id.
 
@@ -565,15 +565,21 @@ class AppConnector:
         else a new core conversation, in *topic_id* (default the agent's
         topic). Its real title follows in the background, unless *title* is
         given (``POST /conversations``), starting in *start_dir* and on
-        *model_override* / *effort_override* when given.
+        *model_override* / *effort_override* when given. With *adopt* (a
+        person's new conversation) it takes the agent prepared for its topic
+        (``AgentRuntime.prepare``), unless it starts in a directory or on a
+        model or effort of its own, which that process was not started with.
         """
         store = self.store
         shown = title or provisional_title(title_source)
         with store.transaction():
             if conversation_id is None:
+                topic_id = topic_id or store.topics.id_of(agent)
+                plain = start_dir is None and model_override is None and effort_override is None
                 conversation_id = store.conversations.create(
-                    topic_id or store.topics.id_of(agent), kind, link=(self.name, None),
+                    topic_id, kind, link=(self.name, None),
                     title=shown, title_provisional=title is None, start_dir=start_dir,
+                    conversation_id=self.core.runtime.claim_prepared(agent, topic_id) if adopt and plain else None,
                 ).id
                 if model_override is not None:
                     store.conversations.set_model_override(conversation_id, model_override)
@@ -1237,7 +1243,8 @@ class QuickQuestion:
             conversation_id, kind = continues, "quick" if conversation.origin == "quick" else "chat"
         else:
             agent = v2._workspace_of(topic_id)
-            conversation_id, kind = connector._new_conversation(agent, "quick", transcript, topic_id=topic_id), "quick"
+            conversation_id, kind = connector._new_conversation(agent, "quick", transcript, topic_id=topic_id,
+                                                                    adopt=True), "quick"
         if self._routed is not None:
             self._routed["conversation_id"] = conversation_id
         return agent, conversation_id, kind

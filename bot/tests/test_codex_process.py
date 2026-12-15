@@ -126,6 +126,24 @@ async def test_a_turn_sends_the_prompt_directories_model_and_effort(tmp_path: Pa
 
 
 @pytest.mark.asyncio
+async def test_prepare_opens_the_session_and_prompts_nothing(tmp_path: Path, script: Path) -> None:
+    """A prepared agent (``AgentRuntime.prepare``) opens its session (MCP connect, model-free) before the first turn,
+    which then reuses it."""
+    import json
+
+    proc = _FakeCodex(script, workspace=_workspace(tmp_path), agent_name="main", model="codex/gpt-6-luna",
+                      permission_mode="auto")
+    await proc.start(None)
+    try:
+        await proc.prepare()
+        assert proc.session_id == "thr-1"
+        state = json.loads((await proc.send_message("hello", raw=True)).text)
+        assert state["set"] == [["model", "gpt-6-luna"]]  # the session/new of the prepare, not a second one
+    finally:
+        await proc.stop()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("permission_mode", "outcome"), [
     ("auto", {"outcome": "selected", "optionId": "yes"}),
     ("acceptEdits", {"outcome": "selected", "optionId": "no"}),

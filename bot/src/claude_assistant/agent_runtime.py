@@ -50,6 +50,7 @@ from claude_assistant.layout import KEEP_WHOLE, Layout
 from claude_assistant.machines import MissingMachine, host_of, reset_run_dir, run_dir
 from claude_assistant.reply_summary import flatten
 from claude_assistant.store import Store
+from claude_assistant.store.ids import new_id
 from claude_assistant.store.topics import ResolvedSettings, Topic
 from claude_assistant.subscription_usage import UsageTracker
 from claude_assistant.turn_events import OnEvent, TurnResult
@@ -92,6 +93,11 @@ REAP_INTERVAL_S = 30
 
 # How many of an agent's conversations ``last_active`` remembers (the most recent; live ones always).
 ACTIVITY_KEPT = 32
+
+# A prepared agent (``AgentRuntime.prepare``): how long it waits for its topic's next conversation before it is
+# stopped (the idle reaper's next pass after that), and how many may wait at once.
+PREPARED_TTL_S = 120
+MAX_PREPARED = 2
 
 
 def _when(ts: float, now: float | None = None) -> str:
@@ -146,6 +152,17 @@ class _Slot:
     cleared: bool = False
     # What its process was started with (``AgentRuntime.fingerprint``); None for one placed by hand.
     fingerprint: tuple | None = None
+
+
+@dataclass(eq=False)
+class _Prepared:
+    """A process started for a topic's next conversation before it exists (``AgentRuntime.prepare``)."""
+
+    conv: str  # the id reserved for that conversation, its slot's key
+    agent: str
+    topic_id: str
+    at: float  # time.monotonic() of the prepare
+    expires_at: float  # time.time() it is stopped after, unless adopted or renewed
 
 
 class Labels:
@@ -454,6 +471,9 @@ class AgentRuntime:
         # The remote ports (``REMOTE_PORTS``) of remote processes, by port: the process holding it (None while it
         # is being built). A port is free again once its process no longer holds it (``holds_remote_port``).
         self._remote_ports: dict[int, AgentProcess | None] = {}
+        # The prepared agents, by topic (``prepare``), and their starts in progress.
+        self._prepared: dict[str, _Prepared] = {}
+        self._preparing: set[asyncio.Task] = set()
 
     # --- Agent definitions ---
 
@@ -470,7 +490,7 @@ class AgentRuntime:
         topic_id = None
         if conv is not None:
             conversation = self.store.conversations.get(conv)
-            topic_id = conversation.topic_id if conversation else None
+            topic_id = conversation.topic_id if conversation else self._prepared_topic(conv)
         if topic_id is None:
             topic = self.store.topics.by_agent(agent)
             topic_id = topic.id if topic else None
@@ -527,7 +547,8 @@ class AgentRuntime:
     def conversation_topic(self, agent: str, conv: str | None) -> Topic:
         """The topic conversation *conv* belongs to; the agent's top-level topic when the store has no such one."""
         conversation = self.store.conversations.get(conv) if conv else None
-        topic = self.store.topics.get(conversation.topic_id) if conversation else None
+        topic_id = conversation.topic_id if conversation else self._prepared_topic(conv)
+        topic = self.store.topics.get(topic_id) if topic_id else None
         return topic or self.store.topics.by_agent(agent) or self.store.topics.root()
 
     def topic_folder(self, agent: str, topic: Topic) -> Path:
@@ -1082,6 +1103,7 @@ class AgentRuntime:
         if self._slots.get(slot.conv) is slot:
             del self._slots[slot.conv]
             self._prune(slot.conv)
+        self._forget_prepared(slot.conv)
         process, slot.process = slot.process, None
         if process is None:
             return None
@@ -1184,9 +1206,13 @@ class AgentRuntime:
         ]
         if not idle:
             return False, None
-        # One running background tasks goes last: stopping it ends them.
-        victim = min(idle, key=lambda slot: (bool(slot.process.background), slot.last_activity))
-        if victim.process.background:
+        # A prepared agent goes first (nothing is lost but the head start), one running background tasks last:
+        # stopping it ends them.
+        victim = min(idle, key=lambda slot: (self._prepared_of(slot.conv) is None, bool(slot.process.background),
+                                             slot.last_activity))
+        if (prepared := self._prepared_of(victim.conv)) is not None:
+            log.info("Stopping the agent prepared for topic %s (%s) to make room", prepared.topic_id, victim.agent)
+        elif victim.process.background:
             log.warning("Stopping the idle process of %s (%s) to make room, ending its %d background task(s)",
                         victim.conv, victim.agent, len(victim.process.background))
         else:
@@ -1357,6 +1383,12 @@ class AgentRuntime:
             process = slot.process
             if process is None or process.is_alive or self._conv_busy(conv):
                 continue
+            if (prepared := self._prepared_of(conv)) is not None:
+                # No conversation to tell: it is dropped, and the topic's next conversation starts its own.
+                log.warning("The agent prepared for topic %s (%s) died before it was used", prepared.topic_id,
+                            slot.agent)
+                await self._stop_slot(slot)
+                continue
             log.warning("The process of %s (%s) died unexpectedly", conv, slot.agent)
             discard = getattr(process, "discard_private_files", None)
             if callable(discard):
@@ -1398,6 +1430,11 @@ class AgentRuntime:
         for slot in self.idle_past_deadline(time.monotonic()):
             if not self._reapable(slot, time.monotonic()):
                 continue
+            if (prepared := self._prepared_of(slot.conv)) is not None:
+                log.info("Prepared agent for topic %s (%s) expired unused after %.0f s", prepared.topic_id,
+                         slot.agent, time.monotonic() - prepared.at)
+                await self._stop_slot(slot)
+                continue
             log.info(
                 "Stopping the idle process of %s (%s, idle %.0fs)",
                 slot.conv, slot.agent, time.monotonic() - slot.last_activity,
@@ -1427,6 +1464,86 @@ class AgentRuntime:
             self._drop(slot)
         if self._stopping:
             await asyncio.gather(*self._stopping.values(), return_exceptions=True)
+
+    # --- Prepared agents ---
+
+    def prepare(self, agent: str, topic_id: str) -> float | None:
+        """Start the process of *topic_id*'s next conversation now, before its first words exist; when it is
+        stopped unless adopted (``time.time()``), or None when it is not prepared.
+
+        A client that is about to start a conversation (the watch's assistant button) calls it, so the first turn
+        does not wait for the CLI, its prompt and its MCP servers. The process runs in the pool under a
+        conversation id reserved for it, with no conversation stored: nothing shows anywhere until
+        ``claim_prepared`` hands the id to the topic's next new conversation. It calls no model (Claude reads
+        nothing until a message is written to it; an ACP backend opens its session, ``prepare``, which is
+        model-free). It is an idle process to the pool: never busy, so a deploy does not wait for it, the first an
+        eviction takes, and stopped by the idle reaper ``PREPARED_TTL_S`` after its (last) prepare.
+
+        A topic has at most one (preparing it again renews it), at most ``MAX_PREPARED`` wait at once, and one is
+        started only while the pool keeps a free slot besides it: it never evicts a process or delays a turn.
+        """
+        now, wall = time.monotonic(), time.time()
+        prepared = self._prepared.get(topic_id)
+        if prepared is not None and prepared.agent == agent:
+            slot = self._slots.get(prepared.conv)
+            if slot is not None and slot.running is None:
+                prepared.at, prepared.expires_at = now, wall + PREPARED_TTL_S
+                slot.idle_deadline = now + PREPARED_TTL_S
+                return prepared.expires_at
+        if (len(self._prepared) >= MAX_PREPARED or self.queued()
+                or len(self._slots) + 1 >= self.max_processes):
+            return None
+        conv = new_id("c", wall)
+        prepared = self._prepared[topic_id] = _Prepared(conv, agent, topic_id, now, wall + PREPARED_TTL_S)
+        slot = self._slots[conv] = _Slot(conv, agent, last_activity=now, idle_deadline=now + PREPARED_TTL_S)
+        task = asyncio.create_task(self._start_prepared(slot, prepared))
+        self._preparing.add(task)
+        task.add_done_callback(self._preparing.discard)
+        log.info("Preparing an agent for topic %s (%s) as %s", topic_id, agent, conv)
+        return prepared.expires_at
+
+    async def _start_prepared(self, slot: _Slot, prepared: _Prepared) -> None:
+        """Start *slot*'s process and have it do its model-free session work, holding the conversation's lock, so a
+        turn of the conversation that adopted it meanwhile waits for it rather than starting another. A failure
+        drops it; the topic's next conversation starts its own."""
+        try:
+            async with self._holding(slot.conv):
+                process = await self._start_into(slot)
+                await process.prepare()
+                log.info("Prepared agent for topic %s (%s) ready after %.1f s", prepared.topic_id, slot.agent,
+                         time.monotonic() - prepared.at)
+        except Exception as exc:  # noqa: BLE001 (a prepare is only ever a head start)
+            if not isinstance(exc, Cleared):
+                log.warning("Preparing an agent for topic %s (%s) failed: %s: %s", prepared.topic_id, slot.agent,
+                            type(exc).__name__, exc)
+            if self._slots.get(slot.conv) is slot and slot.running is None:
+                await self._stop_slot(slot)
+            else:
+                self._forget_prepared(slot.conv)
+
+    def claim_prepared(self, agent: str, topic_id: str) -> str | None:
+        """The id reserved for *topic_id*'s next conversation of *agent* when an agent is prepared for it (the caller
+        stores the conversation under it at once, so its first turn runs on that process), else None."""
+        prepared = self._prepared.get(topic_id)
+        if prepared is None or prepared.agent != agent or prepared.conv not in self._slots:
+            return None
+        del self._prepared[topic_id]
+        slot = self._slots[prepared.conv]
+        log.info("Prepared agent for topic %s (%s) adopted after %.1f s by %s%s", topic_id, agent,
+                 time.monotonic() - prepared.at, prepared.conv, "" if slot.process is not None else " (still starting)")
+        return prepared.conv
+
+    def _prepared_of(self, conv: str | None) -> _Prepared | None:
+        return next((p for p in self._prepared.values() if p.conv == conv), None)
+
+    def _prepared_topic(self, conv: str | None) -> str | None:
+        """The topic a prepared conversation id was reserved in (it has no conversation stored yet)."""
+        prepared = self._prepared_of(conv)
+        return prepared.topic_id if prepared is not None else None
+
+    def _forget_prepared(self, conv: str) -> None:
+        if (prepared := self._prepared_of(conv)) is not None:
+            del self._prepared[prepared.topic_id]
 
     # --- State of the live processes ---
 

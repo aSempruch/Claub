@@ -132,6 +132,7 @@ class _FakeProcess:
         self.reap_threshold = 3600.0
         self.background: list = []
         self.on_background = None
+        self.prepared = 0
 
     async def start(self, session_id: str | None = None, run_hooks: bool = True) -> None:
         self.is_alive = True
@@ -141,6 +142,9 @@ class _FakeProcess:
     async def stop(self, run_hooks: bool = True) -> None:
         self.is_alive = False
         self.stops.append(run_hooks)
+
+    async def prepare(self) -> None:
+        self.prepared += 1
 
     async def wait_until_idle(self) -> None:
         pass
