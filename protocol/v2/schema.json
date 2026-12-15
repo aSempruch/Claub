@@ -842,7 +842,7 @@
           ]
         },
         "ephemeral": {
-          "description": "Made in a topic whose `ephemeral` setting was on: clients leave it out of Recent, and the server deletes it, with its transcripts, a day after it went quiet (once nothing runs, waits or is pinned in it), announced as a deletion in the feed. `PATCH /conversations/{id}` with `ephemeral: false` keeps it. Added in 2.32 (an older server leaves it out: not ephemeral).",
+          "description": "Made in a topic whose `ephemeral` setting was on: its unread replies count for nothing (its `attention` is `none` unless a reminder or a failure needs Alan, so no badge and no push), clients leave it out of Recent, and the server deletes it, with its transcripts, a day after it went quiet (once nothing runs, waits or is pinned in it), announced as a deletion in the feed. `PATCH /conversations/{id}` with `ephemeral: false` keeps it. Added in 2.32 (an older server leaves it out: not ephemeral).",
           "type": "boolean"
         },
         "context_pct": {

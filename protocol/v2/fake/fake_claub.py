@@ -478,11 +478,13 @@ class State:
         reasons = []
         if f["open_reminder"]:
             reasons.append("reminder")
-        if f["unread"] and (c["origin"] in ("chat", "quick", "voice") or f["user_wrote"]):
+        # An ephemeral one's (2.32) unread replies count for nothing: no badge, no push.
+        counted = f["unread"] and not c.get("ephemeral")
+        if counted and (c["origin"] in ("chat", "quick", "voice") or f["user_wrote"]):
             reasons.append("reply")
         if f["failed"]:
             reasons.append("failed")
-        attention = "needs_you" if reasons else "unread" if f["unread"] else "none"
+        attention = "needs_you" if reasons else "unread" if counted else "none"
         pinned = self.pinned("conversation", c["id"])
         topic_open = self.topics[c["topic_id"]]["state"] == "open"
         # Background tasks (2.12) count as running.

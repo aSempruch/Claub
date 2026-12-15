@@ -41,19 +41,23 @@ class Derived:
 
 
 def derive(*, origin: str, run: str, closed: bool, last_activity_at: float, facts: Facts, now: float,
-           background: bool = False) -> Derived:
+           background: bool = False, ephemeral: bool = False) -> Derived:
     """The attention table, the live rule and the bucket order of the spec's section 6.
 
     A conversation whose process runs a *background* task is running too: it is live and in the Running bucket.
+    An *ephemeral* one's unread replies count for nothing (Alan, 2026-12-15: quick commands to the Home Assistant
+    topic should not badge the tabs or push): no ``reply`` reason, no ``unread`` attention. A reminder or a
+    failure still needs him.
     """
     reasons: list[str] = []
     if facts.open_reminder:
         reasons.append("reminder")
-    if facts.unread and (origin in CHAT_ORIGINS or facts.user_wrote):
+    counted = facts.unread and not ephemeral
+    if counted and (origin in CHAT_ORIGINS or facts.user_wrote):
         reasons.append("reply")
     if facts.failed_after_mark:
         reasons.append("failed")
-    attention = "needs_you" if reasons else "unread" if facts.unread else "none"
+    attention = "needs_you" if reasons else "unread" if counted else "none"
     running = run != "idle" or background
     live = (not closed and facts.topic_open and (
         facts.pinned or running or attention != "none" or facts.pending is not None

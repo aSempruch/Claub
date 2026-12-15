@@ -261,7 +261,7 @@ export interface Conversation {
   voice_model_override?: string | null;
   /** The effort level it runs on (`low`, `medium`, `high`, `xhigh`, `max`), ahead of its topic's `effort`; null: the topic's. Added in 2.23 (an older server leaves it out). */
   effort_override?: string | null;
-  /** Made in a topic whose `ephemeral` setting was on: clients leave it out of Recent, and the server deletes it, with its transcripts, a day after it went quiet (once nothing runs, waits or is pinned in it), announced as a deletion in the feed. `PATCH /conversations/{id}` with `ephemeral: false` keeps it. Added in 2.32 (an older server leaves it out: not ephemeral). */
+  /** Made in a topic whose `ephemeral` setting was on: its unread replies count for nothing (its `attention` is `none` unless a reminder or a failure needs Alan, so no badge and no push), clients leave it out of Recent, and the server deletes it, with its transcripts, a day after it went quiet (once nothing runs, waits or is pinned in it), announced as a deletion in the feed. `PATCH /conversations/{id}` with `ephemeral: false` keeps it. Added in 2.32 (an older server leaves it out: not ephemeral). */
   ephemeral?: boolean;
   context_pct: number | null;
   /** The model its last turn ran on, as the API names it (e.g. `claude-opus-5-5`); null before its first turn. Added in 2.17 (an older server leaves it out). */

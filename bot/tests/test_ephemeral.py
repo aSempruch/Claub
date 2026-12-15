@@ -165,3 +165,13 @@ def test_keeping_one_renamed_by_hand_leaves_its_name(h) -> None:
     h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"ephemeral": False})
     time.sleep(0.2)
     assert h.get(f"/conversations/{cid}").json()["title"] == "Porch light"
+
+
+def test_its_replies_neither_badge_nor_push_until_it_is_kept(h) -> None:
+    home = _child(h, h.topic(), "Home", ephemeral=True)
+    cid = _started(h, home)
+    c = h.get(f"/conversations/{cid}").json()
+    assert c["unread"] >= 1 and c["attention"] == "none" and c["bucket"] != "needs_you"
+    r = h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"ephemeral": False})
+    assert r.status_code == 200, r.text
+    assert h.get(f"/conversations/{cid}").json()["attention"] == "needs_you"

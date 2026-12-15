@@ -708,7 +708,7 @@ class Conversations:
         return {c.id: (facts[c.id], derive(
             origin=c.origin, run=c.state, closed=c.closed_by is not None,
             last_activity_at=c.last_activity_at or c.updated_at, facts=facts[c.id], now=now,
-            background=bool(c.background)))
+            background=bool(c.background), ephemeral=c.ephemeral))
             for c in conversations if c.id in facts}
 
     def _maybe_live(self, now: float) -> tuple[str, list]:

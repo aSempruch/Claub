@@ -35,6 +35,17 @@ def test_derive_follows_the_attention_table(origin, facts, attention, reasons) -
     assert d.unread == facts.get("unread", 0)
 
 
+def test_an_ephemeral_ones_unread_replies_count_for_nothing_but_a_reminder_or_failure_does() -> None:
+    def eph(**facts):
+        return derive(origin="chat", run="idle", closed=False, last_activity_at=NOW - 10, facts=Facts(**facts),
+                      now=NOW, ephemeral=True)
+    d = eph(unread=2, user_wrote=True)
+    assert (d.attention, d.reasons, d.unread, d.bucket) == ("none", (), 2, "idle")
+    assert (eph(unread=1, open_reminder=True).attention, eph(unread=1, open_reminder=True).reasons) == (
+        "needs_you", ("reminder",))
+    assert eph(failed_after_mark=True).reasons == ("failed",)
+
+
 def test_the_bucket_is_needs_you_then_running_then_waiting_then_idle() -> None:
     pending = ("schedule", NOW + 60)
     assert _derive(run="running", open_reminder=True, pending=pending).bucket == "needs_you"
