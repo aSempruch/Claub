@@ -54,14 +54,20 @@ Runtime dependencies: `preact`, `marked`, `dompurify` and the two font packages.
 src/data/     api.ts      REST: every answer goes through the generated decode()
               db.ts       the local copy in IndexedDB
               store.ts    resources as they are now, the outbox, drafts, read marks, live turns
-              sync.ts     /sync, /changes, the /events socket, the outbox, the requests
+              sync.ts     /sync, /changes, the /events socket, presence
+              outbox.ts   queued sends with client ids, retry backoff and read marks
+              requests.ts on-demand message paging, search and resource operations
 src/keys/     engine.ts   sequences, counts, the which-key pause; no DOM
               keymap.ts   every key: one table for the engine, the menu and the help picker
               flash.ts    the `s` jump's rules (flash.nvim): matching, labels, its keys; no DOM
 src/model/    tree.ts     children, colours, the strongest mark below a topic, the rows of Home and Topic
               fmt.ts      times, schedules in words, the fuzzy matcher
 src/ui/       app.ts      which pane has the keys, the cursors, every action by id
-              Shell, Home, TopicPane, Conversation, Picker, Overlays, parts
+              Shell, Home, TopicPane, Picker, CallBar, Dictation, Secret, parts
+              Conversation  composes ConversationHeader, PinnedLinks, MessageList, TurnActivity,
+                            DraftOwn, BackgroundStrip, MessageBox
+              Overlays      dispatcher for Prompt, Menu, ModelEffort, TopicSettings, TopicLog,
+                            Instructions, Settings, NotSent, ImageViewer (plus WhichKey, ModelChoices)
 src/call/     pcm.ts      the call's frames: 16 kHz s16le, 20 ms; resampling, framing, the playback queue
               worklet.ts  the AudioWorklet: microphone to frames, frames to the loudspeaker
               audio.ts    getUserMedia (echo cancellation, noise suppression) and the worklet
@@ -124,7 +130,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   In the thread a message's files are links to them, except pictures (Alan, 2026-12-13): an `image/*` attachment,
   his or the agent's, is a thumbnail (at most 320×240), and a click opens it as large as the window over the page
   (Download, Close, Esc or a click outside closes it; overlay `image`). A picture the browser cannot draw falls back to
-  its link. Markdown images stay dropped (below): only Claub's own files are shown. `Attachments` in `src/ui/Conversation.tsx`.
+  its link. Markdown images stay dropped (below): only Claub's own files are shown. `Attachments` in `src/ui/MessageList.tsx`.
   Rules: `src/model/attaching.ts`; tests `tests/attaching.test.ts`, `e2e/attach.spec.ts`.
 - **Dictation** (Alan's request 2026-11-30, as the Android app's; most of all for the phone's Home Screen
   app): the message box's mic (in send's place while there is nothing to send; beside Stop while a turn
@@ -175,7 +181,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   tasks (`background_tasks`: a backgrounded command, a background subagent, a monitor) is in Recent even
   while no turn runs, and so is one that works while a reply there waits for Alan: its row has
   the needs-you mark and no reminder card until it stops (`isWorking` in `src/model/tree.ts`); its row says the one task and how long it has run (`npm run dev · 12m`) or how many
-  and the oldest's time (`2 in background · 2h 05m`), with every task in the tooltip; with a turn running
+  and the oldest's time (`2 in background · 2h 05m`), with every task in the tooltip; above the message box each task is a line that a click expands in place to its whole command or prompt (2.34 `detail`), in a box of at most a third of the window that scrolls; with a turn running
   too it adds `+N in background`. The tree marks it running. In the conversation, a strip above the
   message box lists each task's kind (command, agent, monitor, workflow, task), words and time. Rules:
   `src/model/background.ts`; tests `tests/background.test.ts`, `e2e/background.spec.ts` (fake:
@@ -193,7 +199,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   effort override or the default effort its own model brought, and how full its context window was
   (`context_pct`, amber from 75 %, red from 90 %); the tooltip has the model's id. Before a first turn it
   names the model it will run on. Clicking it opens **Model and effort** (also the conversation menu's entry; `ModelEffort` in
-  `src/ui/Overlays.tsx`): the new conversation's model and effort pills, each click applied at once, the
+  `src/ui/ModelEffort.tsx`): the new conversation's model and effort pills, each click applied at once, the
   default's pill (the topic's model, the effort it falls back to; dashed `.pill.topic`, also on a draft's pills)
   back to the topic's (a chosen one clicked again stays: `pickOrFollow`), and a model with a default effort in Settings clearing the
   conversation's own effort in the same PATCH; "Other model…" opens the typed Model prompt (`<leader>co`). Every model
@@ -209,7 +215,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   spellcheck, hints for password managers to ignore it) with an eye to show it, Save (or Enter) and Skip.
   Its `secret` notice, at its place in the list, is one line: the label and "waiting · answer below"
   (a click takes the keys to the card's field). The field is uncontrolled: its value is read
-  when it is sent (`POST /secrets/{id}`, `Sync.answerSecret`) and the field is emptied at once; it never
+  when it is sent (`POST /secrets/{id}`, `Requests.answerSecret`) and the field is emptied at once; it never
   goes to state, the drafts, the outbox, the local copy or a log, and there is no `<form>`, so the
   browser offers no password save. Keys typed there are text, not commands (`isTyping`); Esc leaves the
   field. A docked card for a new request takes the keys when the message box is empty and nothing else
@@ -251,10 +257,10 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   own message above a long reply). When the message of Alan's that the reply at the top of the view
   answers is above the view or cut off by its top edge, an up-arrow button (`to-start`) sits in the
   thread's lower right; a tap scrolls that message to the top (and holds the view there, as a scroll
-  up does). `askedAbove` in `Conversation.tsx`. Test: `e2e/phone.spec.ts` "on a long reply, the up
+  up does). `askedAbove` in `src/ui/MessageList.tsx`. Test: `e2e/phone.spec.ts` "on a long reply, the up
   button…". The Android app has the same button.
 - **A turn's steps** render along a vertical timeline rail, matching the Android app (`TurnSteps` in
-  `Conversation.tsx`, Alan 2026-12-09): each narration as plain text with no bullet (the latest in full
+  `src/ui/TurnActivity.tsx`, Alan 2026-12-09): each narration as plain text with no bullet (the latest in full
   text colour, earlier ones gray), and consecutive tool calls connected on a `1.5 px` hairline rail with
   monochrome category icons, amber dots for writes/edits, a subagent branch + `sub` badge, and a spinning
   live-gradient ring + shimmer sweep on the active tool (a click expands it: the tool's name on top, its detail on the lines below at full width, Alan 2026-12-10). When queued or
@@ -419,7 +425,7 @@ Where it differs from section 8:
 - **A compaction is a divider** (protocol 2.16, Alan 2026-11-30): a `compaction` notice is drawn as a dashed
   accent rule across the conversation with its label ("Compacted while idle · context 42% → 1%") in a pill,
   so it is plain that above it the agent has only a summary; other notices stay quiet lines
-  (`src/ui/Conversation.tsx`; test `e2e/more.spec.ts`).
+  (`src/ui/MessageList.tsx`; test `e2e/more.spec.ts`).
 - **A wake is a divider** (protocol 2.19, Alan 2026-12-09): a `wake` notice, which Claub posts before a turn it
   started itself after a restart (a continuation, or background tasks the restart ended), is a quiet solid rule
   with its label ("Woke after Claub restarted · continuation set 1:04 AM") in a grey pill that wraps on a phone.
@@ -436,7 +442,7 @@ Where it differs from section 8:
 - **A new conversation picks its model before its first message** (protocol 2.21, Alan 2026-12-09): a draft
   shows a Model field under "Starts in" (placeholder: the topic's model), and the Model command (`<leader>co`)
   on a draft sets it; it goes as `model_override` on `POST /conversations`, so the first turn already runs on
-  it (`DraftOwn` in `src/ui/Conversation.tsx`; test `e2e/ops.spec.ts`). The `GET /models` catalog is persisted
+  it (`DraftOwn` in `src/ui/DraftOwn.tsx`; test `e2e/ops.spec.ts`). The `GET /models` catalog is persisted
   in IndexedDB `meta` (`models`, `models_at`) for 6 hours (`MODELS_TTL_MS` in `src/ui/app.ts`), warmed when
   the app comes online, and re-pinned locally whenever `Settings.pinned_models` changes (`applyPinnedModels`),
   so pickers draw immediately without waiting or shifting. Settings also configures per-model default effort

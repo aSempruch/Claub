@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backgroundLine, backgroundTasks, ranFor, taskKind } from "../src/model/background.ts";
+import { backgroundLine, backgroundTasks, ranFor, taskFullText, taskKind } from "../src/model/background.ts";
 import { conversationMark, isWorking, recent, running, type Data } from "../src/model/tree.ts";
 import { conversation } from "./fixtures.ts";
 
@@ -49,5 +49,14 @@ describe("a conversation that needs Alan while it works", () => {
     expect(running(data).map((c) => c.id)).toEqual(["w"]);
     expect(recent(data).shown.map((c) => c.id).sort()).toEqual(["n", "w"]);
     expect(isWorking(needsAndWorking) && !isWorking(needsOnly)).toBe(true);
+  });
+});
+
+describe("a background task opened (2.34)", () => {
+  it("shows its whole command or prompt, else its words", () => {
+    const t = { id: "b1", description: "Run the tests", kind: "local_bash", started_at: 0 };
+    expect(taskFullText({ ...t, detail: "cd bot && uv run pytest -q" })).toBe("cd bot && uv run pytest -q");
+    expect(taskFullText({ ...t, detail: null })).toBe("Run the tests");
+    expect(taskFullText(t)).toBe("Run the tests");
   });
 });

@@ -8,6 +8,7 @@ import type { App, Pane } from "./app.ts";
 import { deployQueued } from "../model/continuation.ts";
 import type { Conversation } from "@protocol";
 import { Clock, Restart } from "./icons.tsx";
+import { renderMarkdown } from "./markdown.ts";
 
 /** The palette a topic's colour is chosen from (`unknown` is never sent, so it is not offered). */
 export const PALETTE: TopicColor[] = ["red", "orange", "amber", "green", "teal", "cyan", "blue", "indigo", "pink", "slate"];
@@ -232,4 +233,9 @@ export function DeployChip(props: { app: App; c: Conversation | undefined | null
   const title = deployQueued(props.c, props.app.store.serverNow(), props.app.store.skew);
   if (!title) return null;
   return <span class="chip deploy" title={title} aria-label="Deploy queued"><Restart size={10} />deploy queued</span>;
+}
+
+/** Agent text rendered from sanitized Markdown. */
+export function Markdown(props: { text: string }) {
+  return <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(props.text) }} />;
 }

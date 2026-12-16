@@ -1,0 +1,169 @@
+// Running and completed turn activity: timeline steps, folded activity capsules and live streaming replies.
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ActivityItem, Message } from "@protocol";
+import { activityLine, elapsed } from "../model/fmt.ts";
+import { inlineSteers, liveTurnShown, stepsSpanSeconds, toolCategory, turnSteers, withSteers } from "../model/steps.ts";
+import type { App, ConvRow } from "./app.ts";
+import { DictatingRow } from "./Dictation.tsx";
+import { useLiveReply, useTick } from "./hooks.ts";
+import { Chevron, EditIcon, FileDoc, Globe, Layers, Plug, Search, Server, Spark, Terminal } from "./icons.tsx";
+import { LiveThrottle, renderMarkdown } from "./markdown.ts";
+import { Markdown } from "./parts.tsx";
+
+/**
+ * A reply as it is written. Rendering parses and sanitises the whole text, so it is done at most every
+ * `LIVE_RENDER_MS` however fast the deltas come (a timer draws the newest text after the last one), and
+ * not cached, since no prefix is shown again.
+ */
+function LiveMarkdown(props: { text: string }) {
+  const throttle = useRef<LiveThrottle | null>(null);
+  throttle.current ??= new LiveThrottle();
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [, set] = useState(0);
+  const { text, wait } = throttle.current.take(props.text, performance.now());
+  useEffect(() => {
+    if (wait > 0 && timer.current === null) {
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        set((n) => n + 1);
+      }, wait);
+    }
+  });
+  useEffect(() => () => { if (timer.current !== null) clearTimeout(timer.current); }, []);
+  const html = useMemo(() => renderMarkdown(text, { live: true }), [text]);
+  return <div class="md" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+/** How many of a running turn's latest steps show before the rest fold into "N earlier steps". */
+const LIVE_STEPS = 12;
+
+/** Monochrome icon for a tool call's category. */
+function ToolIcon(props: { item: ActivityItem }) {
+  switch (toolCategory(props.item)) {
+    case "mcp": return <Plug size={12} />;
+    case "file": return <FileDoc size={12} />;
+    case "search": return <Search size={12} />;
+    case "edit": return <EditIcon size={12} />;
+    case "web": return <Globe size={12} />;
+    case "terminal": return <Terminal size={12} />;
+  }
+}
+
+/**
+ * A turn's steps in order along a vertical timeline rail: each narration as readable text (the
+ * latest one in full text colour, earlier ones gray), and consecutive tool calls connected on a
+ * hairline rail with monochrome category icons, amber nodes for writes, and a live spinning ring
+ * + shimmer on the step currently under way. A click on a tool row expands its full detail.
+ * `steers` are messages sent into the turn while it ran: each is drawn where it came in.
+ */
+export function TurnSteps(props: { items: ActivityItem[]; running?: boolean; steers?: Message[] }) {
+  const { items, running } = props;
+  let latest = -1;
+  items.forEach((item, i) => { if (item.kind === "narration") latest = i; });
+  const entries = withSteers(items, props.steers ?? []);
+  const isTool = (idx: number) => {
+    const e = entries[idx];
+    return e?.kind === "item" && e.item.kind === "tool";
+  };
+  return (
+    <div class="steps">
+      {entries.map((entry, e) => {
+        if (entry.kind === "steer") {
+          const m = entry.message;
+          return <div class="step-steer" key={"s:" + m.id} data-steer><div class="bubble">{m.text}</div><div class="sendstate">joined the running turn</div></div>;
+        }
+        const { item, index: i } = entry;
+        return item.kind === "narration"
+          ? <div class={"step-narration" + (i === latest ? " latest" : "")} key={item.id}><Markdown text={(item.text ?? "").trim()} /></div>
+          : <ToolStep key={item.id} item={item} now={!!running && i === items.length - 1} railTop={isTool(e - 1)} railBot={isTool(e + 1)} />;
+      })}
+    </div>
+  );
+}
+
+function ToolStep(props: { item: ActivityItem; now: boolean; railTop: boolean; railBot: boolean }) {
+  const [whole, setWhole] = useState(false);
+  const { item, now, railTop, railBot } = props;
+  const line = activityLine(item);
+  const cls = "liveitem"
+    + (item.subagent ? " sub" : "")
+    + (railTop ? " rail-top" : "")
+    + (railBot ? " rail-bot" : "")
+    + (whole ? " whole" : "")
+    + (now ? " now" : item.changing ? " changing" : "");
+  return (
+    <div class={cls} title={whole ? "Shorten" : "Show all of it"} onClick={(e) => { e.stopPropagation(); setWhole(!whole); }}>
+      <span class="step-node" aria-hidden="true" />
+      <span class="step-body">
+        <span class="step-ico" aria-hidden="true"><ToolIcon item={item} /></span>
+        <b class={now ? "shimmer" : undefined}>{line.label}</b>
+        {item.remote && <span class="step-remote" title={`On ${item.remote}`}><Server />{item.remote}</span>}
+        {item.subagent && <span class="step-sub">sub</span>}
+        {line.detail && <span class="step-detail">{line.detail}</span>}
+      </span>
+    </div>
+  );
+}
+
+/** A finished turn's tool activity: a compact surface capsule unfolding to its timeline steps. */
+export function ActivityFold(props: { app: App; message: Message }) {
+  const [open, setOpen] = useState(false);
+  const a = props.message.activity;
+  const summary = a?.summary || props.message.text;
+  const dur = a ? stepsSpanSeconds(a.items) : null;
+  return (
+    <div class="activity">
+      <button class="fold" onClick={(e) => { e.stopPropagation(); setOpen(!open); }} aria-expanded={open}>
+        <Layers size={12} />
+        <span class="fold-summary">{summary}</span>
+        {dur !== null && <span class="fold-dur">{elapsed(dur)}</span>}
+        <Chevron open={open} size={12} />
+      </button>
+      {open && a && <TurnSteps items={a.items} steers={turnSteers(props.app.store.messages.get(props.message.conversation_id) ?? [], props.message.turn_id)} />}
+    </div>
+  );
+}
+
+/**
+ * While a turn runs: its timeline steps, the provisional reply as it streams, and the Shimmer
+ * Frontier at the thread's foot (breathing four-point spark + shimmer label when queued or thinking
+ * before/between tools; while a tool runs, its own rail node spins and shimmers).
+ */
+export function LiveTurn(props: { app: App; convId: string; waiting: ConvRow[] }) {
+  const { app } = props;
+  useTick(1000);
+  useLiveReply(app, props.convId);
+  const conv = app.conversation(props.convId);
+  const turn = app.store.liveTurn(props.convId);
+  const [all, setAll] = useState(false);
+  if (!liveTurnShown(conv, turn)) return null;
+  const steps = turn?.items ?? [];
+  const steers = inlineSteers(app.store.messages.get(props.convId) ?? [], conv, turn);
+  const hidden = all ? 0 : Math.max(0, steps.length - LIVE_STEPS);
+  const writing = !!turn?.text;
+  const state = conv.run === "queued" ? "queued" : writing ? "writing" : "working";
+  const since = conv.run_started_at ?? null;
+  const statusLabel = state === "working" && since !== null ? `working · ${elapsed(app.store.serverNow() - since)}` : state;
+  const entries = withSteers(steps.slice(hidden), steers);
+  const lastEntry = entries[entries.length - 1];
+  const toolActive = state === "working" && lastEntry?.kind === "item" && lastEntry.item.kind === "tool";
+  const showFrontier = state === "queued" || (state === "working" && !toolActive);
+  return (
+    <div class="liveturn" data-live data-run={state} role="status" aria-label={statusLabel}>
+      {(steps.length > 0 || steers.length > 0 || props.waiting.length > 0) && (
+        <div class="livesteps">
+          {hidden > 0 && <button class="earlier" onClick={(e) => { e.stopPropagation(); setAll(true); }}>{hidden} earlier step{hidden === 1 ? "" : "s"}</button>}
+          <TurnSteps items={steps.slice(hidden)} steers={steers} running={state === "working"} />
+          {props.waiting.map((w) => w.kind === "dictating" && <DictatingRow key={w.key} text={w.text} typed={w.typed} step />)}
+        </div>
+      )}
+      {writing && <div class="agent provisional" aria-live="polite"><LiveMarkdown text={turn!.text} /><span class="caretblink" /></div>}
+      {showFrontier && (
+        <div class={"frontier" + (state === "queued" ? " queued" : "")} data-frontier>
+          <Spark size={14} queued={state === "queued"} />
+          <span class={"shimmer" + (state === "queued" ? " queued" : "")}>{state === "queued" ? "Queued…" : "Thinking…"}</span>
+        </div>
+      )}
+    </div>
+  );
+}

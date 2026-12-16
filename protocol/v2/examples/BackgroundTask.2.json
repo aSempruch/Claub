@@ -1,0 +1,7 @@
+{
+  "id": "b9q4m1",
+  "description": "Run the full test suite",
+  "kind": "local_bash",
+  "started_at": 1794079620.0,
+  "detail": "cd bot && uv run pytest -q 2>&1 | tail -40"
+}

@@ -84,7 +84,7 @@ function topicDrag(app: App, t: Topic): RowDrag {
       const before = moved ? app.tree.dropBefore(moved, t.id, lower(e)) : undefined;
       if (!moved || before === undefined) return;
       e.preventDefault();
-      app.run(() => app.sync.moveTopic(moved, t.parent_id!, before));
+      app.run(() => app.requests.moveTopic(moved, t.parent_id!, before));
     },
   };
 }
@@ -121,7 +121,7 @@ function PushOffer(props: { app: App }) {
   return (
     <div class="pushoffer" data-push-offer>
       <span class="grow">{error || "Get a notification when an agent writes to you."}</span>
-      <button class="pill primary" onClick={() => void enablePush(app.sync.api).then(done, (e) => setError("Not turned on: " + (e instanceof Error ? e.message : String(e))))}>Turn on notifications</button>
+      <button class="pill primary" onClick={() => void enablePush(app.api).then(done, (e) => setError("Not turned on: " + (e instanceof Error ? e.message : String(e))))}>Turn on notifications</button>
       <button class="pill" onClick={() => { dismissPushOffer(); done(); }}>Not now</button>
     </div>
   );
@@ -226,8 +226,8 @@ export function HomeRow(props: { app: App; row: Row; n: Numbering }) {
                 <div class="line2">
                   <PathText path={c.topic_path} />
                   <span class="actions">
-                    <button class="pill primary" onClick={(e) => { e.stopPropagation(); app.run(() => app.sync.reminderAction(r.id, "done")); }}>Done</button>
-                    <button class="pill" onClick={(e) => { e.stopPropagation(); app.run(() => app.sync.reminderAction(r.id, "snooze")); }}>Snooze</button>
+                    <button class="pill primary" onClick={(e) => { e.stopPropagation(); app.run(() => app.requests.reminderAction(r.id, "done")); }}>Done</button>
+                    <button class="pill" onClick={(e) => { e.stopPropagation(); app.run(() => app.requests.reminderAction(r.id, "snooze")); }}>Snooze</button>
                   </span>
                 </div>
               </div>

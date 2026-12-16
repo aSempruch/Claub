@@ -23,7 +23,7 @@ app.store.subscribe(() => {
   watch();
   if (!refreshed && app.store.server) {
     refreshed = true;
-    void refreshPush(app.sync.api, app.store.server.capabilities).catch((e) => console.warn("claub: push was not refreshed", e));
+    void refreshPush(app.api, app.store.server.capabilities).catch((e) => console.warn("claub: push was not refreshed", e));
   }
 });
 if ("serviceWorker" in navigator) {

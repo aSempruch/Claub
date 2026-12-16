@@ -7,6 +7,11 @@ export function backgroundTasks(c: Conversation | undefined | null): BackgroundT
   return [...(c?.background_tasks ?? [])].sort((a, b) => a.started_at - b.started_at);
 }
 
+/** What a task runs in full (2.34): its whole command or prompt, or its words when the server sent none. */
+export function taskFullText(t: BackgroundTask): string {
+  return t.detail?.trim() || t.description;
+}
+
 /** Claude Code's task type as a word: command, agent, monitor, workflow; any other is a task. */
 export function taskKind(kind: string): string {
   switch (kind) {

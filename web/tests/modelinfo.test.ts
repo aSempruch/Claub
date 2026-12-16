@@ -128,7 +128,7 @@ describe("long-lived model catalog cache", () => {
     app.store.hydrate(await persistence.load());
 
     let calls = 0;
-    app.sync.models = async () => {
+    app.requests.models = async () => {
       calls++;
       return [{ value: "opus", label: "Opus 5.5", backend: "claude", pinned: true }];
     };

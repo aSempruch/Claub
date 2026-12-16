@@ -101,7 +101,7 @@ function SecretCard(props: { app: App; message: Message; of: number }) {
     try {
       const sent = value;
       value = null;
-      const got = (await app.sync.answerSecret(s.id, sent)).state;
+      const got = (await app.requests.answerSecret(s.id, sent)).state;
       if (got !== "pending") close(got, null);
     } catch (e) {
       const failed = answerFailure(e);

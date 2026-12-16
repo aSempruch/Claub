@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Api } from "../src/data/api.ts";
+import { Outbox } from "../src/data/outbox.ts";
+import { Requests } from "../src/data/requests.ts";
 import { Store } from "../src/data/store.ts";
 import { SOCKET_ACK_MS, SOCKET_OPEN_MS, SOCKET_QUIET_MS, Sync, backoffDelay, type SocketLike } from "../src/data/sync.ts";
 import { conversation, message, nextSeq, syncResponse, topic } from "./fixtures.ts";
@@ -21,6 +23,12 @@ function rig(handler: Handler, apiOpts: { timeoutMs?: number } = {}, clock = { n
   const timers: (() => void)[] = [];
   const delays: number[] = [];
   const store = new Store();
+  const outbox = new Outbox(store, api, {
+    backoff: () => 1,
+    setTimer: (fn, ms) => { timers.push(fn); delays.push(ms); },
+    clearTimer: () => undefined,
+  });
+  const requests = new Requests(store, api);
   const sync = new Sync(store, api, {
     socket: (url) => {
       const s = { url, sent: [] as string[], readyState: 1, onopen: null, onmessage: null, onclose: null, onerror: null, send(d: string) { this.sent.push(d); }, close() { this.readyState = 3; } };
@@ -31,6 +39,7 @@ function rig(handler: Handler, apiOpts: { timeoutMs?: number } = {}, clock = { n
     setTimer: (fn, ms) => { timers.push(fn); delays.push(ms); },
     clearTimer: () => undefined,
     now: () => clock.now,
+    onOnline: () => void outbox.flush(),
   });
   const frame = (f: unknown) => sockets[sockets.length - 1].onmessage!({ data: JSON.stringify(f) });
   const tick = async () => {
@@ -38,7 +47,7 @@ function rig(handler: Handler, apiOpts: { timeoutMs?: number } = {}, clock = { n
     for (const fn of run) fn();
     await settle();
   };
-  return { store, sync, calls, sockets, frame, tick, delays, clock };
+  return { store, sync, outbox, requests, calls, sockets, frame, tick, delays, clock };
 }
 const settle = () => new Promise((r) => setTimeout(r, 5));
 const hello = { type: "hello", seq: 50, now: 1000, protocol: { major: 2, minor: 0 }, resync: false, push: { fcm: "ok", webpush: "ok" } };
@@ -139,7 +148,7 @@ describe("sync", () => {
     }, { timeoutMs: 20 });
     r.store.bootstrap(syncResponse());
     r.store.mergeMessages("c1", [], false);
-    r.sync.send("c1", "hello");
+    r.outbox.send("c1", "hello");
     await new Promise((done) => setTimeout(done, 40));
     expect(r.store.outbox[0]?.state).toBe("pending");
     await r.tick(); // the outbox's retry: not held back by the request that never answered
@@ -233,7 +242,7 @@ describe("sync", () => {
     });
     r.store.bootstrap(syncResponse());
     r.store.mergeMessages("c1", [], false);
-    const id = r.sync.send("c1", "hello");
+    const id = r.outbox.send("c1", "hello");
     await settle();
     expect(r.store.outbox[0].state).toBe("pending");
     await r.tick();
@@ -255,7 +264,7 @@ describe("sync", () => {
     });
     r.store.bootstrap(syncResponse());
     r.store.mergeMessages("c1", [], false);
-    r.sync.send("c1", "", [{ id: "f1", name: "a.png", mime: "image/png", size: 3 }]);
+    r.outbox.send("c1", "", [{ id: "f1", name: "a.png", mime: "image/png", size: 3 }]);
     expect(r.store.outbox[0].attachments!.map((a) => a.id)).toEqual(["f1"]);
     await settle();
     const post = r.calls.find((c) => c.method === "POST")!;
@@ -272,12 +281,12 @@ describe("sync", () => {
       return { status: 201, body: { message: message("m" + nextSeq(), "c1", nextSeq(), { role: "user", text: body.text, client_id: body.client_id }), disposition: "started", turn_id: "u" } };
     });
     r.store.bootstrap(syncResponse());
-    const bad = r.sync.send("c1", "bad");
-    r.sync.send("c1", "good");
+    const bad = r.outbox.send("c1", "bad");
+    r.outbox.send("c1", "good");
     await settle();
     expect(r.store.outbox.map((o) => [o.text, o.state])).toEqual([["bad", "failed"]]);
     expect(r.store.messages.get("c1")!.map((m) => m.text)).toEqual(["good"]);
-    r.sync.discardSend(bad);
+    r.outbox.discardSend(bad);
     expect(r.store.outbox).toHaveLength(0);
   });
 
@@ -293,9 +302,9 @@ describe("sync", () => {
       return { status: 201, body: { message: message("m2", "c9", 2, { role: "user", client_id: body.client_id }), disposition: "steered", turn_id: "u" } };
     });
     r.store.bootstrap(syncResponse());
-    const first = r.sync.startConversation("main", "first");
+    const first = r.outbox.startConversation("main", "first");
     await settle();
-    r.sync.send(`new:${first}`, "second"); // written before the conversation exists
+    r.outbox.send(`new:${first}`, "second"); // written before the conversation exists
     await r.tick();
     expect(r.store.created.get(first)).toBe("c9");
     expect(r.calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(["/conversations", "/conversations", "/conversations/c9/messages"]);
@@ -312,9 +321,9 @@ describe("sync", () => {
       return { status: 201, body: { conversation: conversation(`c${made}`, "main"), message: message(`m${made}`, `c${made}`, made, { role: "user", client_id: body.client_id }), disposition: "started" } };
     });
     r.store.bootstrap(syncResponse());
-    r.sync.startConversation("main", "here", { startDir: "/srv/repo", model: "opus" });
+    r.outbox.startConversation("main", "here", { startDir: "/srv/repo", model: "opus" });
     await settle();
-    r.sync.startConversation("main", "anywhere");
+    r.outbox.startConversation("main", "anywhere");
     await settle();
     const bodies = r.calls.filter((c) => c.method === "POST").map((c) => c.body);
     expect([bodies[0].start_dir, bodies[0].model_override]).toEqual(["/srv/repo", "opus"]);
@@ -336,7 +345,7 @@ describe("sync", () => {
       return { status: 200, body: stored[body.client_id] };
     });
     r.store.bootstrap(syncResponse());
-    const id = r.sync.route("plan the week");
+    const id = r.outbox.route("plan the week");
     await settle();
     expect(r.store.outbox.map((o) => [o.kind, o.state])).toEqual([["route", "pending"]]);
     // the stored message arrives by the feed before the retry: it is shown, and the send stays queued for its answer
@@ -368,7 +377,7 @@ describe("sync", () => {
     });
     r.store.bootstrap(syncResponse());
     await r.sync.connect();
-    r.sync.markRead("c1", "m3");
+    r.outbox.markRead("c1", "m3");
     await settle();
     expect(r.store.reads.get("c1")).toBe("m3");
     up = true;
@@ -390,11 +399,11 @@ describe("sync", () => {
       return { body: { messages: all.slice(start, end), has_before: start > 0, has_after: false } };
     });
     r.store.bootstrap(syncResponse());
-    await r.sync.openConversation("c1");
+    await r.requests.openConversation("c1");
     expect(r.store.messages.get("c1")).toHaveLength(50);
     expect(r.store.earlier.get("c1")).toBe("more");
-    await r.sync.loadEarlier("c1");
-    await r.sync.loadEarlier("c1");
+    await r.requests.loadEarlier("c1");
+    await r.requests.loadEarlier("c1");
     expect(r.store.messages.get("c1")!.map((m) => m.order)).toEqual(all.map((m) => m.order));
     expect(r.store.earlier.get("c1")).toBe("none");
   });
