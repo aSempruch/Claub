@@ -6,9 +6,11 @@ of its connectors for each of them. Every conversation ID here is the core's
 (``c_…``, from the store); what a connector calls it (a Discord thread; the
 app uses the core id) is a connector link in the store, and the connector with a link
 to a conversation is its owner (``ClaubCore.owner``), which the core sends
-everything about it to. An instance has Discord, the app, or both; a
+everything about it to. An instance has Discord, the app, or both; the
+core picks among them by what each says it can do (``serves_as_home``,
+``has_voice_channel``, ``rings_user``, ``keeps_reminders``), never by name. A
 conversation the core starts itself goes to a connector that is
-``outreach_ready``, else to the first one attached (``ClaubCore.home``).
+``outreach_ready``, else to ``ClaubCore.home``.
 """
 from __future__ import annotations
 
@@ -20,6 +22,7 @@ from pathlib import Path
 from typing import Protocol
 
 from claude_assistant.reach import Reminder
+from claude_assistant.store.messages import Message
 from claude_assistant.turn_events import OnEvent
 from claude_assistant.voice import VoiceEndpoint
 
@@ -75,17 +78,32 @@ class VoiceCall:
 
 class Connector(Protocol):
     name: str  # also its name in connector links
+    # Whether this connector is ``home`` whenever it is attached: where notices go, and conversations the core
+    # starts while no connector is ready for outreach. Without one that is, the first attached is home.
+    serves_as_home: bool
+    # Whether agents' calls happen in a voice channel the user joins: with such a connector the voice tools exist
+    # when a voice channel is configured (``voice_channel_id``), and a call starts without ringing anyone.
+    has_voice_channel: bool
+    # Whether an agent's call rings the user, who answers it (``VoiceCall.ring``); used when no connector has a voice
+    # channel.
+    rings_user: bool
+    # Whether a ``reach_user`` message here is a stored reminder that escalates (``deliver_reach``); elsewhere it is
+    # an ordinary post, shown once.
+    keeps_reminders: bool
+    # Shows a secret request in a conversation (``secret_requests.SecretRequests``), or None without a place for them.
+    show_secret: Callable[[str, str, str], Message | None] | None
 
     def reachable(self, agent: str) -> bool: ...
 
     def outreach_ready(self) -> bool:
         """Whether conversations the core starts itself should come here.
 
-        Discord answers False: it is where they go when nothing is ready (or
-        the instance has nothing else). The app answers True only when it
-        can actually get the user's attention: a device is registered and
-        push is configured (``CLAUB_FCM_CREDENTIALS``), so a test or
-        emulator registration alone cannot pull them off Discord.
+        A connector that ``serves_as_home`` (Discord) answers False: it is
+        where they go when nothing is ready (or the instance has nothing
+        else). The app answers True only when it can actually get the
+        user's attention: a device is registered and push is configured
+        (``CLAUB_FCM_CREDENTIALS``), so a test or emulator registration
+        alone cannot pull them off Discord.
         """
         ...
 
@@ -131,6 +149,14 @@ class Connector(Protocol):
     async def has_conversation(self, agent: str, conversation_id: str) -> bool: ...
 
     async def notify(self, agent: str, text: str) -> None: ...
+
+    async def alert(self, agent: str, text: str) -> None:
+        """Tell the user something about Claub itself (``ClaubCore.alert``), from *agent*."""
+        ...
+
+    async def wait_until_connected(self) -> None:
+        """Return once the connector can show notices (its channels resolve); at once with nothing to wait for."""
+        ...
 
     async def prepare_voice_call(
         self, agent: str, initial_prompt: str, *, conversation_id: str | None = None, outgoing: bool = False,

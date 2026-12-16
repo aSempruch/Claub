@@ -143,6 +143,10 @@ class AppConnector:
     """Claub's app connector: the server protocol v2 runs on, and the core's Connector for the app's conversations."""
 
     name = "app"
+    serves_as_home = False    # home only on an instance with nothing else
+    has_voice_channel = False
+    rings_user = True         # an agent's call rings the user's phone
+    keeps_reminders = True    # a reach_user message is a reminder that escalates (``deliver_reach``)
 
     def __init__(
         self, core: ClaubCore, *, port: int, reach: ReachStore, push: PushSender, files_dir: Path,
@@ -332,8 +336,9 @@ class AppConnector:
     def _notice_conversation(self, agent: str) -> str | None:
         """The conversation a notice for *agent* goes in: its latest open app conversation.
 
-        When it has none, a new one on an instance without Discord (nothing
-        else would show the notice), else none and the notice is dropped.
+        When it has none, a new one when the app is ``home`` (an instance
+        without Discord: nothing else would show the notice), else none and
+        the notice is dropped.
         """
         topic = self.store.topics.by_agent(agent)
         latest = self.store.conversations.linked_to(
@@ -341,7 +346,7 @@ class AppConnector:
         ) if topic is not None else []
         if latest:
             return latest[0][0].id
-        if self.core.connector("discord") is not None:
+        if self.core.home is not self:
             log.info("No app conversation for %s to show a notice in", agent)
             return None
         return self._new_conversation(agent, "chat", "", title=NOTICE_CONVERSATION_TITLE)
@@ -349,7 +354,7 @@ class AppConnector:
     async def notify(self, agent: str, text: str) -> None:
         """Store *text* as a ``failure`` notice (a scheduled task failed, say) for *agent*, and push it.
 
-        The core sends these here only on an instance without Discord (``ClaubCore.home``).
+        The core sends these here only when the app is ``home`` (an instance without Discord).
         """
         conversation_id = self._notice_conversation(agent)
         if conversation_id is not None:
@@ -455,6 +460,9 @@ class AppConnector:
         into ``reminder_action`` (that lock is not re-entrant).
         """
         await self.notifications.reminder(reminder)
+
+    async def wait_until_connected(self) -> None:
+        """At once: the app stores and pushes a notice without connecting to anything first."""
 
     def connected(self) -> bool:
         """The API server is listening (for ``/status``)."""

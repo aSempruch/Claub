@@ -564,7 +564,7 @@ class AgentRuntime:
         topic = self.store.topics.by_agent(agent)
         return topic.settings.get("avatar") if topic is not None else None
 
-    def channel_of(self, agent: str, connector: str = "discord") -> str | None:
+    def channel_of(self, agent: str, connector: str) -> str | None:
         """What *connector* calls the agent's top-level topic (its Discord channel), if anything."""
         topic = self.store.topics.by_agent(agent)
         return self.store.topics.external_id(topic.id, connector) if topic is not None else None

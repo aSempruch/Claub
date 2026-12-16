@@ -1052,6 +1052,16 @@ async def test_run_request_rejects_another_agents_thread(tmp_path: Path) -> None
 
 
 @pytest.mark.asyncio
+async def test_an_alert_is_posted_in_the_agents_channel(tmp_path: Path) -> None:
+    bot = _two_agent_bot(tmp_path)
+    channel = _text_channel()
+    with patch.object(bot._client, "get_channel", return_value=channel) as get_channel:
+        await bot.alert("journalist", "Claub test: backup is failing: disk full")
+    channel.send.assert_awaited_once_with("Claub test: backup is failing: disk full")
+    assert get_channel.call_args.args[0] == int(bot.core.runtime.channel_of("journalist", "discord"))
+
+
+@pytest.mark.asyncio
 async def test_run_request_needs_the_agents_channel(tmp_path: Path) -> None:
     bot = _two_agent_bot(tmp_path)
     bot.core.runtime.run_turn = AsyncMock()

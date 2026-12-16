@@ -15,8 +15,10 @@ import pytest
 
 from claude_assistant.turn_events import TurnResult
 from claude_assistant.agent_runtime import AgentRuntime
+from claude_assistant.app_connector import AppConnector
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.config import AssistantConfig
+from claude_assistant.discord_connector import DiscordConnector
 from claude_assistant.reach import QuietHours, ReachStore, Step
 from claude_assistant.store import Store
 from tests.fakes import FakeConnector, _ticks, harness_auth, harness_request, linked, make_topics
@@ -51,12 +53,12 @@ def config() -> AssistantConfig:
 
 @pytest.fixture
 def discord_fake(config: AssistantConfig) -> FakeConnector:
-    return FakeConnector(AGENTS, name="discord")
+    return FakeConnector(AGENTS, like=DiscordConnector)
 
 
 @pytest.fixture
 def app(config: AssistantConfig) -> FakeConnector:
-    app = FakeConnector(AGENTS, name="app")
+    app = FakeConnector(AGENTS, like=AppConnector)
     app.ready = True
     app.post.return_value = True
     # A stand-in cannot ring (app calls are tested in test_app_voice.py), so its calls are shown as nags.

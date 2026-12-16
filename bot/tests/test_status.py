@@ -93,7 +93,7 @@ async def test_status_shape(config, tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("CLAUB_INSTANCE", "alan")
     monkeypatch.setenv("CLAUB_VERSION", "abc1234")
     core = _core(config, tmp_path, backup_dir=tmp_path / "backups")
-    fake = FakeConnector(AGENTS, name="discord")
+    fake = FakeConnector(AGENTS, like=DiscordConnector)
     fake.connected = lambda: True
     core.attach(fake)
     core.schedule_store.create("main", cron="0 9 * * *", prompt="morning", one_shot=False)

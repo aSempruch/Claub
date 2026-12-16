@@ -111,6 +111,11 @@ class DiscordConnector:
     """Claub's Discord connector: agents' channels, threads, webhooks and voice channel."""
 
     name = "discord"
+    serves_as_home = True     # its channels are always there to post in
+    has_voice_channel = True  # agents' calls join the configured voice channel
+    rings_user = False
+    keeps_reminders = False   # a reach_user message is an ordinary post
+    show_secret = None
 
     def __init__(self, core: ClaubCore, token: str) -> None:
         self.core = core
@@ -1051,6 +1056,10 @@ class DiscordConnector:
         channel = self._client.get_channel(int(channel_id))
         if channel and isinstance(channel, discord.TextChannel):
             await channel.send(text)
+
+    async def alert(self, agent: str, text: str) -> None:
+        """A notice about Claub itself, posted in *agent*'s channel like any notice (``notify``)."""
+        await self.notify(agent, text)
 
     def connected(self) -> bool:
         """Logged in and the gateway is up (for ``/status``)."""

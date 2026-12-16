@@ -39,6 +39,10 @@ def linked(store, agent: str, connector: str, external_id: str, origin: str = "c
     return store.conversations.create(store.topics.id_of(agent), origin, link=(connector, str(external_id))).id
 
 
+# What the core asks a connector it can do (``connector.Connector``), besides ``show_secret``.
+CAPABILITIES = ("serves_as_home", "has_voice_channel", "rings_user", "keeps_reminders")
+
+
 class FakeConnector:
     """A connector that records what the core asks of it.
 
@@ -46,11 +50,16 @@ class FakeConnector:
     the store (see ``linked``). Once a test gives it the ``store``, its
     ``post_new_conversation`` links the conversation as ``<name>-<n>`` and
     returns it, as a connector that opened a thread would. It is ready for
-    outreach only when a test sets ``ready``.
+    outreach only when a test sets ``ready``. Given *like* (``DiscordConnector``,
+    ``AppConnector``) it takes that connector's name and answers the core's
+    capability questions (``CAPABILITIES``) as it does; otherwise it has none.
     """
 
-    def __init__(self, agents, *, name: str = "fake", store=None) -> None:
-        self.name = name
+    def __init__(self, agents, *, name: str = "fake", store=None, like: type | None = None) -> None:
+        self.name = like.name if like is not None else name
+        for capability in CAPABILITIES:
+            setattr(self, capability, getattr(like, capability) if like is not None else False)
+        self.show_secret = None
         self.store = store
         self.ready = False
         self.reachable_agents: set[str] = set(agents)
@@ -63,6 +72,7 @@ class FakeConnector:
         self.turn_events: list = []
         self.has_conversation = AsyncMock()
         self.notify = AsyncMock()
+        self.alert = AsyncMock()
         self.prepare_voice_call = AsyncMock()
         self.deliver_reach = AsyncMock()
         self.wait_until_connected = AsyncMock()
@@ -339,7 +349,8 @@ class V2Harness:
 
     Turns run in ``ScriptedProcess`` (``scripts`` sets them); push is a
     ``FakePush``; titles are a fixed string. ``headers`` signs Alan in from
-    the web; ``api`` prefixes ``/app/v2``.
+    the web; ``api`` prefixes ``/app/v2``. ``discord`` is a stand-in for the
+    Discord connector, attached beside the app.
     """
 
     TOKEN = "app-secret"
@@ -356,6 +367,7 @@ class V2Harness:
         from claude_assistant.app_connector import AppConnector
         from claude_assistant.claub_core import ClaubCore
         from claude_assistant.config import AssistantConfig
+        from claude_assistant.discord_connector import DiscordConnector
         from claude_assistant.reach import ReachStore
         from claude_assistant.scripted import ScriptedProcess, ScriptedRouter, Scripts
         from claude_assistant.store import Store
@@ -379,7 +391,8 @@ class V2Harness:
         )
         self.reach = ReachStore(store)
         self.core = ClaubCore(config=self.config, runtime=runtime, reach=self.reach)
-        self.core.attach(FakeConnector(("main", "research"), name="discord"))
+        self.discord = FakeConnector(("main", "research"), like=DiscordConnector)
+        self.core.attach(self.discord)
         self.push = FakePush()
         self.webpush = FakeWebPush() if webpush else None
         auth = build_app_auth(self.config, fetch=self.keys.certs)

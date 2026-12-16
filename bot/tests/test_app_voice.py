@@ -123,7 +123,6 @@ class Harness(V2Harness):
         FakeSession.opening_s = 0.0
         FakeSession.handoff_gate = None
         super().__init__(tmp_path, monkeypatch)
-        self.discord = self.core.connector("discord")
         if not discord:
             self.core._connectors.remove(self.discord)
             self.discord = None

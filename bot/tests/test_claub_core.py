@@ -10,6 +10,7 @@ from claude_assistant.turn_events import ToolUse, TurnResult
 from claude_assistant import claub_core, connector
 from claude_assistant.agent_runtime import AgentRuntime, Cleared
 from claude_assistant.claude_process import AuthenticationError
+from claude_assistant.app_connector import AppConnector
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.config import AssistantConfig
 from claude_assistant.store import Store
@@ -294,7 +295,7 @@ async def test_voice_join_without_a_voice_server_is_refused_before_the_call(core
 
 @pytest.mark.asyncio
 async def test_voice_join_refusal_from_the_connector_is_returned(core, fake, monkeypatch) -> None:
-    fake.name = "discord"
+    fake.has_voice_channel = True
     monkeypatch.setenv("CLAUB_VOICE_SERVER_URL", "ws://voice.example:10301")
     fake.prepare_voice_call.return_value = "Join the configured voice channel first."
     assert await core.join_voice("main", "Say hi") == "Join the configured voice channel first."
@@ -567,7 +568,7 @@ def _recording_health() -> tuple["Health", list[str]]:
 async def test_alert_without_the_app_goes_to_the_default_agent_in_discord(core, fake) -> None:
     fake.name = "discord"
     await core.alert("Claub test: scheduler is failing: boom")
-    fake.notify.assert_awaited_once_with("main", "Claub test: scheduler is failing: boom")
+    fake.alert.assert_awaited_once_with("main", "Claub test: scheduler is failing: boom")
     fake.wait_until_connected.assert_awaited_once()
 
 
@@ -581,12 +582,11 @@ async def test_health_notices_go_through_alert(config, tmp_path, fake, monkeypat
     from claude_assistant import health as health_module
     monkeypatch.setattr(health_module, "COALESCE_S", 0)
     core = _core(config, tmp_path)
-    fake.name = "discord"
     core.attach(fake)
     core.health.fail("scheduler", "boom")
     for _ in range(5):
         await asyncio.sleep(0)
-    fake.notify.assert_awaited_once_with("main", "Claub claub: scheduler is failing: boom")
+    fake.alert.assert_awaited_once_with("main", "Claub claub: scheduler is failing: boom")
 
 
 @pytest.mark.asyncio
@@ -627,7 +627,7 @@ async def test_a_failed_non_primary_connector_reaches_health(config, tmp_path, f
     health, _ = _recording_health()
     core = _core(config, tmp_path, health=health)
     core.attach(fake)
-    app = FakeConnector(AGENTS, name="app")
+    app = FakeConnector(AGENTS, like=AppConnector)
     app.run = AsyncMock(side_effect=OSError("port 9420 in use"))
     core.attach(app)
 
@@ -883,7 +883,7 @@ async def test_alerts_off_sends_nothing_but_status_still_records(config, tmp_pat
     await core.alert("direct")
     for _ in range(10):
         await asyncio.sleep(0)
-    fake.notify.assert_not_awaited()
+    fake.alert.assert_not_awaited()
     body = core.status()
     assert body["alerts"] == "off" and body["health"]["backup"]["ok"] is False
 

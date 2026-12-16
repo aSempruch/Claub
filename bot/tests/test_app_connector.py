@@ -87,11 +87,10 @@ def eventually(condition, timeout: float = 5.0) -> None:
 
 
 class Harness(V2Harness):
-    """``V2Harness`` with its turns a ``FakeTurns`` (``turns``), and its Discord stand-in as ``discord``."""
+    """``V2Harness`` with its turns a ``FakeTurns`` (``turns``)."""
 
     def __init__(self, tmp_path: Path, monkeypatch, push=None, **kwargs) -> None:
         super().__init__(tmp_path, monkeypatch, **kwargs)
-        self.discord = self.core.connector("discord")
         if push is not None:
             self.app.push = self.push = push
         self.attachments_dir = tmp_path / "attachments"
@@ -524,7 +523,7 @@ def test_core_alert_goes_to_the_app_with_a_push_and_to_discord(h, monkeypatch) -
     _quiet_now(h, monkeypatch, quiet=False)
     h.register()
     h.run(h.core.alert, "Claub alan: scheduler is failing: boom")  # no app conversation yet: Discord only
-    h.discord.notify.assert_awaited_once_with("main", "Claub alan: scheduler is failing: boom")
+    h.discord.alert.assert_awaited_once_with("main", "Claub alan: scheduler is failing: boom")
     assert h.store.conversations.linked_to("app", limit=10) == []
 
     cid = h.open()
@@ -533,7 +532,7 @@ def test_core_alert_goes_to_the_app_with_a_push_and_to_discord(h, monkeypatch) -
     assert h.messages(cid)[-1] == ("notice", "Claub alan: backup is failing: disk full")
     eventually(lambda: len(h.push.sent) == 2 and not h.app._pushes)
     assert h.push.sent[-1][1]["body"] == "Claub alan: backup is failing: disk full"
-    assert h.discord.notify.await_count == 2
+    assert h.discord.alert.await_count == 2
 
 
 def test_an_alert_in_quiet_hours_is_stored_but_not_pushed(h, monkeypatch) -> None:
@@ -545,7 +544,7 @@ def test_an_alert_in_quiet_hours_is_stored_but_not_pushed(h, monkeypatch) -> Non
     assert h.messages(cid)[-1] == ("notice", "Claub alan: backup is failing: disk full")
     time.sleep(0.05)
     assert len(h.push.sent) == 1 and not h.app._pushes
-    h.discord.notify.assert_awaited_once_with("main", "Claub alan: backup is failing: disk full")
+    h.discord.alert.assert_awaited_once_with("main", "Claub alan: backup is failing: disk full")
 
 
 def test_alerts_app_mode_skips_discord(h, monkeypatch) -> None:
@@ -554,7 +553,7 @@ def test_alerts_app_mode_skips_discord(h, monkeypatch) -> None:
     monkeypatch.setattr(h.core, "alerts", "app")
     h.run(h.core.alert, "Claub alan: x is failing: y")
     assert h.messages(cid)[-1] == ("notice", "Claub alan: x is failing: y")
-    h.discord.notify.assert_not_awaited()
+    h.discord.alert.assert_not_awaited()
 
 
 def test_core_alert_reaches_discord_when_the_app_fails(h, monkeypatch) -> None:
@@ -563,7 +562,7 @@ def test_core_alert_reaches_discord_when_the_app_fails(h, monkeypatch) -> None:
 
     monkeypatch.setattr(h.app, "alert", broken)
     h.run(h.core.alert, "Claub alan: x is failing: y")
-    h.discord.notify.assert_awaited_once_with("main", "Claub alan: x is failing: y")
+    h.discord.alert.assert_awaited_once_with("main", "Claub alan: x is failing: y")
 
 
 def test_deliver_reach_pushes_or_withdraws_and_never_acts(h, monkeypatch) -> None:

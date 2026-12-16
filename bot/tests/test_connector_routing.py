@@ -3,7 +3,9 @@
 A conversation goes to the connector that owns its ID; one the core starts
 itself goes to a connector ready for outreach, else to ``home`` (Discord when
 the instance has it, else the app). Voice-channel joins and notices go to
-Discord when there is one.
+Discord when there is one. The core picks by what each connector says it can
+do (``serves_as_home``, ``has_voice_channel``, ``rings_user``,
+``keeps_reminders``), never by its name.
 """
 from __future__ import annotations
 
@@ -17,6 +19,7 @@ from claude_assistant.connector import Notice
 from claude_assistant.idle_compaction import Compacted
 from claude_assistant.turn_events import TurnResult
 from claude_assistant.agent_runtime import AgentRuntime
+from claude_assistant.app_connector import AppConnector
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.config import AssistantConfig
 from claude_assistant.discord_connector import DiscordConnector
@@ -48,12 +51,12 @@ def _core(config: AssistantConfig, tmp_path: Path) -> ClaubCore:
 
 @pytest.fixture
 def discord_fake(config: AssistantConfig) -> FakeConnector:
-    return FakeConnector(AGENTS, name="discord")
+    return FakeConnector(AGENTS, like=DiscordConnector)
 
 
 @pytest.fixture
 def app(config: AssistantConfig) -> FakeConnector:
-    return FakeConnector(AGENTS, name="app")
+    return FakeConnector(AGENTS, like=AppConnector)
 
 
 @pytest.fixture
@@ -139,7 +142,7 @@ async def test_a_core_without_a_connector_does_not_start(config: AssistantConfig
 
 def test_home_is_discord_when_attached_else_the_app(config: AssistantConfig, tmp_path: Path) -> None:
     both = _core(config, tmp_path)
-    app, discord_fake = FakeConnector(AGENTS, name="app"), FakeConnector(AGENTS, name="discord")
+    app, discord_fake = FakeConnector(AGENTS, like=AppConnector), FakeConnector(AGENTS, like=DiscordConnector)
     both.attach(app)
     both.attach(discord_fake)
     assert both.home is discord_fake and both.outreach is discord_fake
@@ -147,9 +150,98 @@ def test_home_is_discord_when_attached_else_the_app(config: AssistantConfig, tmp
     assert both.outreach is app
 
     alone = _core(config, tmp_path / "alone")
-    only = FakeConnector(AGENTS, name="app")
+    only = FakeConnector(AGENTS, like=AppConnector)
     alone.attach(only)
     assert alone.home is only and alone.outreach is only  # ready or not: there is nowhere else
+
+
+def test_each_connector_says_what_it_can_do() -> None:
+    assert (DiscordConnector.serves_as_home, DiscordConnector.has_voice_channel,
+            DiscordConnector.rings_user, DiscordConnector.keeps_reminders) == (True, True, False, False)
+    assert (AppConnector.serves_as_home, AppConnector.has_voice_channel,
+            AppConnector.rings_user, AppConnector.keeps_reminders) == (False, False, True, True)
+    assert DiscordConnector.show_secret is None and callable(AppConnector.show_secret)
+
+
+def test_home_is_the_connector_that_serves_as_home_whatever_the_attach_order(config, tmp_path) -> None:
+    core = _core(config, tmp_path)
+    discord_fake, app = FakeConnector(AGENTS, like=DiscordConnector), FakeConnector(AGENTS, like=AppConnector)
+    core.attach(discord_fake)
+    core.attach(app)
+    assert core.home is discord_fake
+
+    neither = _core(config, tmp_path / "neither")
+    first, second = FakeConnector(AGENTS, name="one"), FakeConnector(AGENTS, name="two")
+    neither.attach(first)
+    neither.attach(second)
+    assert neither.home is first
+
+
+def _voice_tools(core: ClaubCore) -> dict:
+    """What ``_build_mcp_app`` gives the voice server: whether it joins calls, and whether they ring a phone."""
+    from claude_assistant import claub_core
+    seen: dict = {}
+    real = claub_core.create_voice_server
+
+    def record(known, join_voice=None, text_self=None, text_status=None, *, auth, phone=False):
+        seen.update(join=join_voice is not None, phone=phone)
+        return real(known, join_voice, text_self, text_status, auth=auth, phone=phone)
+
+    with patch.object(claub_core, "create_voice_server", record):
+        core._build_mcp_app()
+    return seen
+
+
+@pytest.mark.parametrize(("likes", "voice_channel_id", "expected"), [
+    ((DiscordConnector,), "123", {"join": True, "phone": False}),
+    ((DiscordConnector,), None, {"join": False, "phone": False}),
+    ((AppConnector, DiscordConnector), "123", {"join": True, "phone": False}),
+    # A connector with a voice channel decides, configured or not: the app does not ring in its place.
+    ((AppConnector, DiscordConnector), None, {"join": False, "phone": False}),
+    ((AppConnector,), "123", {"join": True, "phone": True}),
+    ((), None, {"join": False, "phone": True}),
+])
+def test_the_voice_tools_follow_what_the_connectors_can_do(tmp_path, likes, voice_channel_id, expected) -> None:
+    core = _core(AssistantConfig(voice_channel_id=voice_channel_id), tmp_path)
+    for like in likes:
+        core.attach(FakeConnector(AGENTS, like=like))
+    if not likes:
+        core.attach(FakeConnector(AGENTS))  # a connector that can do neither
+    assert _voice_tools(core) == expected
+
+
+@pytest.mark.asyncio
+async def test_an_agents_call_joins_the_voice_channel_else_rings_the_user(config, tmp_path) -> None:
+    both = _core(config, tmp_path)
+    app = FakeConnector(AGENTS, like=AppConnector)
+    both.attach(app)
+    both.attach(FakeConnector(AGENTS, like=DiscordConnector))
+    with patch.object(both, "join_voice", new=AsyncMock(return_value="joined")) as join:
+        assert await both.start_voice("main", "Say hi", "c_1") == "joined"
+    assert "via" not in join.await_args.kwargs  # the voice channel's connector, ``join_voice``'s default
+
+    alone = _core(config, tmp_path / "alone")
+    alone.attach(app)
+    with patch.object(alone, "join_voice", new=AsyncMock(return_value="rang")) as join:
+        assert await alone.start_voice("main", "Say hi", "c_1") == "rang"
+    assert join.await_args.kwargs["via"] is app and join.await_args.kwargs["conversation_id"] == "c_1"
+
+    neither = _core(config, tmp_path / "neither")
+    neither.attach(FakeConnector(AGENTS))
+    refused = await neither.start_voice("main", "Say hi", "c_1")
+    assert refused == "This instance has no voice channel and no phone to call."
+    assert await neither.join_voice("main", "Say hi") == "This instance has no Discord voice channel."
+
+
+@pytest.mark.asyncio
+async def test_an_alert_waits_for_each_connector_and_one_failing_does_not_stop_the_others(core, discord_fake,
+                                                                                           app) -> None:
+    app.alert.side_effect = RuntimeError("db locked")
+    await core.alert("Claub test: x is failing: y")
+    discord_fake.wait_until_connected.assert_awaited_once()
+    app.wait_until_connected.assert_awaited_once()
+    discord_fake.alert.assert_awaited_once_with("main", "Claub test: x is failing: y")
+    app.alert.assert_awaited_once_with("main", "Claub test: x is failing: y")
 
 
 @pytest.mark.asyncio

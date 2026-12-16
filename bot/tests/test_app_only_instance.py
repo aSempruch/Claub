@@ -59,7 +59,6 @@ def test_it_starts_on_the_app_alone(monkeypatch, tmp_path, caplog) -> None:
     core = _main(monkeypatch, tmp_path, yaml)["core"]
     assert [c.name for c in core._connectors] == ["app"]
     assert isinstance(core.home, AppConnector) and core.outreach is core.home
-    assert core.connector("discord") is None
     assert "voice_channel_id and allowed_user_ids are unused" in caplog.text
 
 
@@ -118,6 +117,11 @@ def test_an_alert_reaches_the_app_and_is_pushed(h) -> None:
     assert latest is not None and latest.title == NOTICE_CONVERSATION_TITLE
     assert [m.shown for m in _notices(h)] == ["Claub test: scheduler is failing: boom"]
     eventually(lambda: h.pushed("message"))
+
+
+def test_the_app_is_home_and_has_nothing_to_connect_to_before_a_notice(h) -> None:
+    assert h.core.home is h.app
+    assert h.run(h.app.wait_until_connected) is None
 
 
 def test_a_failure_notice_reaches_the_app_and_is_pushed(h) -> None:

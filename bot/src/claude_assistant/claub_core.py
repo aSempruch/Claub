@@ -263,22 +263,19 @@ class ClaubCore:
     # --- Connector ---
 
     def attach(self, connector: Connector) -> None:
-        """Add a connector the user is reached through; the first attached is ``home``."""
+        """Add a connector the user is reached through (``home`` says which one is home)."""
         self._connectors.append(connector)
 
     @property
     def home(self) -> Connector:
         """Where notices go, and conversations the core starts while no connector is ready for outreach.
 
-        Discord on an instance that has it, else the app (the one connector there).
+        The connector that ``serves_as_home`` (Discord) on an instance that has it, else the first attached (the app,
+        the one connector there).
         """
         if not self._connectors:
             raise RuntimeError("No connector is attached: an instance needs Discord, the app, or both")
-        return self.connector("discord") or self._connectors[0]
-
-    def connector(self, name: str) -> Connector | None:
-        """The attached connector called *name* (``discord``, ``app``), if any."""
-        return next((c for c in self._connectors if c.name == name), None)
+        return next((c for c in self._connectors if c.serves_as_home), self._connectors[0])
 
     def owner(self, conversation_id: str) -> Connector:
         """The attached connector that hosts *conversation_id* (it has a link there); KeyError when none does."""
@@ -320,8 +317,7 @@ class ClaubCore:
         self.home  # raises when no connector is attached
         self._started = True
         self._started_at, self._started_mono = time.time(), time.monotonic()
-        app = self.connector("app")
-        show_secret = getattr(app, "show_secret", None) if app is not None else None
+        show_secret = next((c.show_secret for c in self._connectors if c.show_secret is not None), None)
         if show_secret is not None:
             self.secrets = SecretRequests(self.runtime.store, show_secret)
             if stale := self.secrets.cancel_stale():
@@ -716,30 +712,31 @@ class ClaubCore:
     async def alert(self, text: str) -> None:
         """Tell the user something about Claub itself (a health notice), from the default agent.
 
-        It goes to the app as a notice when the instance has it (in the
-        agent's latest app conversation; none is created; pushed outside
-        quiet hours), and to the agent's Discord channel when the instance
-        has Discord, unless ``CLAUB_ALERTS`` is ``app``. A failure in the
-        app is logged and Discord still gets it.
+        It goes to every connector (``Connector.alert``): to the app as a
+        notice when the instance has it (in the agent's latest app
+        conversation; none is created; pushed outside quiet hours), and to
+        the agent's Discord channel when the instance has Discord, unless
+        ``CLAUB_ALERTS`` names one connector (``app``), which alone gets it.
+        A failure in one connector is logged and the others still get it.
         """
         if self.alerts == "off":
             return
         agent = self.default_agent
-        app, discord = self.connector("app"), self.connector("discord")
-        if app is not None:
-            try:
-                await app.alert(agent, text)
-            except Exception:
-                log.exception("Could not show a notice in the app")
-        if discord is None or self.alerts == "app":
-            return
-        # A notice from startup (the integrity check) comes before Discord has
-        # connected, when its channels do not resolve yet.
+        await asyncio.gather(*(self._alert_via(connector, agent, text) for connector in self._connectors
+                               if self.alerts in ("all", connector.name)))
+
+    async def _alert_via(self, connector: Connector, agent: str, text: str) -> None:
+        # A notice from startup (the integrity check) comes before a connector that connects (Discord) has, when
+        # its channels do not resolve yet.
         try:
-            await asyncio.wait_for(discord.wait_until_connected(), ALERT_CONNECT_WAIT_S)
+            await asyncio.wait_for(connector.wait_until_connected(), ALERT_CONNECT_WAIT_S)
         except TimeoutError:
-            log.warning("Discord is not connected after %ss; sending the notice anyway", ALERT_CONNECT_WAIT_S)
-        await discord.notify(agent, text)
+            log.warning("%s is not connected after %ss; sending the notice anyway",
+                        connector.name, ALERT_CONNECT_WAIT_S)
+        try:
+            await connector.alert(agent, text)
+        except Exception:
+            log.exception("Could not show a notice in %s", connector.name)
 
     # --- Links to the bridges ---
 
@@ -990,14 +987,15 @@ class ClaubCore:
             auth=auth,
             continuations=self._continuations,
         ) if schedules else None
-        # With Discord, the voice tools exist when it names a voice channel; without it, when the app can ring.
-        discord = self.connector("discord") is not None
-        voice = bool(self.config.voice_channel_id) if discord else self.connector("app") is not None
+        # With a connector that has a voice channel, the voice tools exist when one is configured; without one, when
+        # a connector can ring the user.
+        channel = self._voice_channel_connector() is not None
+        voice = bool(self.config.voice_channel_id) if channel else self._ringing_connector() is not None
         voice_mcp = create_voice_server(
             self.runtime.known, self.start_voice if voice else None, self.voice_request if voice else None,
-            self.text_self_status if voice else None, phone=not discord, auth=auth)
+            self.text_self_status if voice else None, phone=not channel, auth=auth)
         memory_mcp = create_memory_server(self.runtime.archives, self.runtime.layout, self.runtime.known, auth=auth)
-        # Discord-only instances have no phone to reach, so their agents never get the tools.
+        # Without the app there is no phone to reach, so agents never get the tools.
         reach_mcp = create_reach_server(self, auth=auth) if self.config.app_enabled and schedules else None
         topics_mcp = create_topics_server(self.runtime, self.runtime.known, auth=auth)
         # Only where the app connector hosts pages (app.url): elsewhere agents never get the tools.
@@ -1073,6 +1071,14 @@ class ClaubCore:
             self.config, self.runtime.settings_for(agent_name, conversation_id),
             os.environ.get("CLAUB_VOICE_NAME") or None)
 
+    def _voice_channel_connector(self) -> Connector | None:
+        """The attached connector whose calls happen in a voice channel (``has_voice_channel``), if any."""
+        return next((c for c in self._connectors if c.has_voice_channel), None)
+
+    def _ringing_connector(self) -> Connector | None:
+        """The attached connector whose calls ring the user (``rings_user``), if any."""
+        return next((c for c in self._connectors if c.rings_user), None)
+
     def voice_in_use(self) -> str:
         session = self._voice_session
         if session is None:
@@ -1082,13 +1088,14 @@ class ClaubCore:
     async def start_voice(self, agent_name: str, initial_prompt: str, conversation: str) -> str:
         """An agent's ``join_voice_channel`` from *conversation*.
 
-        With Discord it joins the voice channel, as it always has. Without
-        Discord it rings the user's phone (an app call) in *conversation*.
+        With a connector that has a voice channel (Discord) it joins that
+        channel. Without one it rings the user (an app call) in
+        *conversation*, through the connector that ``rings_user``.
         """
-        if self.connector("discord") is not None:
+        if self._voice_channel_connector() is not None:
             return await self.join_voice(agent_name, initial_prompt)
-        app = self.connector("app")
-        if app is None:
+        ringer = self._ringing_connector()
+        if ringer is None:
             return "This instance has no voice channel and no phone to call."
 
         async def ring(call: VoiceCall) -> None:
@@ -1099,7 +1106,7 @@ class ClaubCore:
             return self.voice_in_use()
         try:
             return await self.join_voice(
-                agent_name, initial_prompt, via=app, on_prepared=ring, conversation_id=conversation)
+                agent_name, initial_prompt, via=ringer, on_prepared=ring, conversation_id=conversation)
         except CallNotAnswered as exc:
             return "The user declined the call." if isinstance(exc, Declined) else "The user did not answer the call."
 
@@ -1109,7 +1116,7 @@ class ClaubCore:
         on_joined: Callable[[], None] | None = None, conversation_id: str | None = None,
         outgoing: bool = False, reminder_id: str | None = None,
     ) -> str:
-        """Start a voice call with *agent_name* through *via* (default the Discord voice channel).
+        """Start a voice call with *agent_name* through *via* (default the connector with a voice channel).
 
         *conversation_id* is the conversation the call is in (its topic gives
         the voice, the model and the tools), *outgoing* says the user started
@@ -1138,7 +1145,7 @@ class ClaubCore:
                 return self.voice_in_use()
             # The opening turn runs before the bot joins, and its
             # message_text_self requests need the call's conversation.
-            via = via or self.connector("discord")
+            via = via or self._voice_channel_connector()
             if via is None:
                 return "This instance has no Discord voice channel."
             prepared = await via.prepare_voice_call(
@@ -1443,9 +1450,9 @@ class ClaubCore:
         at least nag for a reminder.
 
         While no connector is ready for outreach (no device registered, or
-        no push configured), the message is an ordinary post in Discord, as
-        it would be without the app: nothing is stored and nothing escalates,
-        so None is returned.
+        no push configured), the message is an ordinary post in ``home``
+        (Discord), a connector without ``keeps_reminders``: nothing is
+        stored and nothing escalates, so None is returned.
 
         An empty or whitespace-only *message* is a ValueError, and nothing
         is posted or stored.
@@ -1461,7 +1468,7 @@ class ClaubCore:
         # Reserved now so the message carries its reminder's ID from the start.
         reminder_id = store.new_id()
         conversation_id = await self._post_reach_message(connector, agent, message, reminder_id, conversation)
-        if connector is not self.connector("app"):  # Discord keeps no reminders: an ordinary post
+        if not connector.keeps_reminders:  # an ordinary post: nothing is stored and nothing escalates
             log.info("reach_user for %s posted in %s; the app is not ready for outreach", agent, connector.name)
             return None
         if conversation_id is None:
@@ -1915,11 +1922,8 @@ class ClaubCore:
     async def _connectors_ready(self) -> None:
         """Wait until each connector that connects (Discord) has, at most ``ALERT_CONNECT_WAIT_S`` each."""
         for connector in self._connectors:
-            wait = getattr(connector, "wait_until_connected", None)
-            if wait is None:
-                continue
             try:
-                await asyncio.wait_for(wait(), ALERT_CONNECT_WAIT_S)
+                await asyncio.wait_for(connector.wait_until_connected(), ALERT_CONNECT_WAIT_S)
             except TimeoutError:
                 log.warning("%s is not connected after %ss; going on", connector.name, ALERT_CONNECT_WAIT_S)
 
