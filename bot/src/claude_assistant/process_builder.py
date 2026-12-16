@@ -15,8 +15,9 @@ import logging
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
+from claude_assistant import browser
 from claude_assistant.agy_process import AgyProcess
 from claude_assistant.backends import BACKEND_AGY, BACKEND_CODEX, backend_of
 from claude_assistant.call_transcript import RECAP_HEADING, RECAP_INTRO, call_transcript
@@ -37,6 +38,16 @@ from claude_assistant.store.topics import ResolvedSettings
 from claude_assistant.subscription_usage import UsageTracker
 
 log = logging.getLogger(__name__)
+
+
+class Fingerprint(NamedTuple):
+    """What a live process was started with that a change must restart it for."""
+
+    model: str | None
+    effort: str | None
+    grants: str
+    browser_profile: str
+    machine: str | None
 
 
 def disallowed_skills(config: AssistantConfig, settings: ResolvedSettings | None, all_skills: list[str]) -> list[str]:
@@ -120,7 +131,7 @@ def build_agent_process(
         mcp_servers_allowed=granted.allowed_servers if granted else None,
         mcp_servers_narrowed=granted.narrowed if granted else frozenset(),
         pass_env=config.pass_env,
-        browser_profile=(settings.browser_profile if settings else None) or name,
+        browser_profile=browser.profile_for(name, settings),
         # The prompt's topic chain and the per-turn header, from the top-level topic down.
         topic_chain=topic_chain,
         model=model,
@@ -235,10 +246,6 @@ class ProcessBuilder:
         except MissingMachine as exc:
             raise ConfigurationError(str(exc)) from None
 
-    def browser_profile(self, agent: str, settings: ResolvedSettings | None) -> str:
-        """The browser profile a process uses: its topic's (inherited), else the agent's name."""
-        return (settings.browser_profile if settings else None) or agent
-
     @functools.cached_property
     def harness_auth(self) -> HarnessAuth:
         """The instance key in ``data/`` that each process's harness token derives from (made at first use).
@@ -339,9 +346,12 @@ class ProcessBuilder:
     ) -> AgentProcess:
         identity = self._identity(agent, conv, settings, port=port)
         given = self.granted(agent, settings, identity)
-        remote, read_roots, on_tools = None, self.layout.read_roots(agent), self.store.topics.learn_tools
+        is_remote = host is not None and port is not None
+        remote = None
+        read_roots = self.layout.read_roots(agent, remote=is_remote)
+        on_tools = self.store.topics.learn_tools
         config_dir = self.config_dir
-        if host is not None and port is not None:
+        if is_remote:
             remote = Remote(host, self.layout.ssh_config, port, self.mcp_port)
             # Its private files and skills go to its machine's own run folder, all the machine sees of Claub's.
             config_dir = self._machine_run_dir(settings.machine)
@@ -350,8 +360,6 @@ class ProcessBuilder:
             if skipped:
                 log.info("Remote %s for %s (%s): not passing its stdio servers %s", host, agent, conv,
                          ", ".join(skipped))
-            # Only its attachments are mounted there; the browser's output stays here.
-            read_roots = [self.layout.attachments_dir / agent]
             if self.generated:
                 on_tools = self._learn_given_tools
         return build_agent_process(
@@ -406,14 +414,14 @@ class ProcessBuilder:
             "CLAUB_AGENT_NAME": agent,
             "CLAUB_CONVERSATION_ID": identity.get("conversation_id"),
             "CLAUB_TOPIC_ID": identity.get("topic_id"),
-            "CLAUB_BROWSER_PROFILE": self.browser_profile(agent, settings),
+            browser.PROFILE_ENV: browser.profile_for(agent, settings),
             **(identity.get("layout_env") or {}),
         }
         definitions = self.connections(agent)
         return granted(definitions, settings.grants if settings else None, reference_env(ids), ids,
                        known=self.store.topics.known_tools(), reported=self.reported_servers(definitions))
 
-    def fingerprint(self, agent: str, conv: str) -> tuple:
+    def fingerprint(self, agent: str, conv: str) -> Fingerprint:
         """What a process of *conv* is started with that a change must restart it for.
 
         Its model and effort, its topic's grants, its browser profile and the remote it runs on.
@@ -421,11 +429,11 @@ class ProcessBuilder:
         """
         settings = self._settings_for(agent, conv)
         grants = settings.grants if settings else None
-        return (
+        return Fingerprint(
             self.models.effective_model(agent, conv),
             self.models.effective_effort(agent, conv),
             json.dumps(grants, sort_keys=True),
-            self.browser_profile(agent, settings),
+            browser.profile_for(agent, settings),
             settings.machine if settings else None,
         )
 

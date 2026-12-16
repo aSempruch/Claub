@@ -10,8 +10,8 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from claude_assistant.app_android import APK_MIME, AndroidReleases, ReleaseError
 from claude_assistant.app_events import MAX_DEVICE_ID
 from claude_assistant.app_v2.request import Refusal, read_body, want
+from claude_assistant.notifications import PushUnavailable
 from claude_assistant.store import Device
-from claude_assistant.webpush import checked_subscription
 
 if TYPE_CHECKING:
     from claude_assistant.app_v2 import AppV2
@@ -51,32 +51,17 @@ class DeviceRoutes:
         capabilities = [c for c in want(body, "capabilities", list) if isinstance(c, str) and len(c) <= 64]
         if len(device_id) > MAX_DEVICE_ID or len(name) > 200 or len(capabilities) > 32:
             raise Refusal(400, "bad_request", "The device id, name or capabilities are too long.")
-        if kind == "fcm":
-            target = want(body, "token", str).strip()
-            if not target or len(target) > 4096:
-                raise Refusal(400, "bad_request", "token must be the device's FCM token.")
-        elif kind == "webpush":
-            if self.connector.webpush is None:
-                raise Refusal(503, "unavailable", "This server has no Web Push.")
-            try:
-                target = checked_subscription(body.get("subscription"), self._origin(request))
-            except ValueError as exc:
-                raise Refusal(400, "bad_request", f"{exc}.") from None
-        else:
-            raise Refusal(400, "bad_request", "kind is fcm or webpush.")
+        try:
+            target = self.connector.notifications.check_registration(kind, body, request.headers)
+        except PushUnavailable as exc:
+            raise Refusal(503, "unavailable", str(exc)) from None
+        except ValueError as exc:
+            raise Refusal(400, "bad_request", f"{exc}.") from None
         device = self.store.devices.register(
             device_id, kind=kind, target=target, name=name, capabilities=capabilities,
             client=request.headers.get("x-claub-client"), actor=request.state.actor.name)
         log.info("Device registered: %s (%s, %s) by %s", device_id, name, kind, device.actor)
         return JSONResponse(self._device_json(device))
-
-    @staticmethod
-    def _origin(request: Request) -> str:
-        """The origin of the page that registers: the subject Web Push names to the browser's push service."""
-        origin = request.headers.get("origin", "")
-        if origin.startswith(("https://", "http://")) and len(origin) <= 300:
-            return origin
-        return "https://" + request.headers.get("host", "localhost")
 
     async def delete(self, request: Request) -> Response:
         """``DELETE /devices/{id}``: 204 whether or not it was registered."""

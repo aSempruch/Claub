@@ -55,6 +55,7 @@ from .agent_process import (
     tool_limits,
     tool_silence,
 )
+from . import browser
 from .backends import BACKEND_CLAUDE
 from .embedded_mcp import HARNESS_SERVERS
 from .grants import process_env, tool_server
@@ -1033,9 +1034,7 @@ class AgentProcess:
         if self.agent_name:
             env["CLAUB_AGENT_NAME"] = self.agent_name
         # The topic's browser profile (by default its label).
-        profile = self.browser_profile or self.agent_name
-        if profile:
-            env["CLAUB_BROWSER_PROFILE"] = profile
+        env.update(browser.env(self.agent_name, self.browser_profile))
         if self.conversation_id:
             env["CLAUB_CONVERSATION_ID"] = self.conversation_id
         if self.topic_id:

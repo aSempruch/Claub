@@ -7,8 +7,14 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from claude_assistant.notifications import plan_cancel, plan_message, plan_reminder, pushable
-from claude_assistant.push import Where, cancel_push, message_push, reminder_push
+from claude_assistant import push as push_module
+from claude_assistant.health import Health
+from claude_assistant.notifications import (
+    PUSH_FAILING_NOTICE, WEBPUSH_FAILING_NOTICE, build_senders, failing_notice, plan_cancel, plan_message,
+    plan_reminder, pushable,
+)
+from claude_assistant.push import NoPush, Where, cancel_push, message_push, reminder_push
+from claude_assistant.webpush import KEY_DIR, KEY_FILE, WebPushSender
 from claude_assistant.store.devices import Device
 
 SCHEMA = json.loads((Path(__file__).resolve().parents[2] / "protocol" / "v2" / "schema.json").read_text())
@@ -118,3 +124,31 @@ def test_a_cancel_names_exactly_one_thing():
     for bad in ({}, {"reminder_id": "r", "conversation_id": "c", "through": "m"}, {"conversation_id": "c"}):
         with pytest.raises(ValueError):
             cancel_push(**bad)
+
+
+def test_failing_notice_selects_the_service_text() -> None:
+    assert failing_notice("fcm") == PUSH_FAILING_NOTICE
+    assert failing_notice("webpush") == WEBPUSH_FAILING_NOTICE
+
+
+def test_build_senders_respects_enabled_and_preserves_startup_failure_rules(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("CLAUB_FCM_CREDENTIALS", raising=False)
+    push_sender, wp_sender = build_senders(None, tmp_path, enabled=False)  # type: ignore[arg-type]
+    assert isinstance(push_sender, NoPush) and wp_sender is None
+    assert not (tmp_path / KEY_DIR).exists()
+
+    # Enabled with valid setup: NoPush (no creds) + WebPushSender.
+    push_sender, wp_sender = build_senders(None, tmp_path, enabled=True)  # type: ignore[arg-type]
+    assert isinstance(push_sender, NoPush) and isinstance(wp_sender, WebPushSender)
+
+    # Broken Web Push key fails health and returns None while startup continues.
+    (tmp_path / KEY_DIR / KEY_FILE).write_text("corrupt")
+    health = Health(None)
+    push_sender, wp_sender = build_senders(None, tmp_path, enabled=True, health=health)  # type: ignore[arg-type]
+    assert isinstance(push_sender, NoPush) and wp_sender is None
+    assert health.snapshot()["webpush"]["ok"] is False
+
+    # Broken FCM credentials still raises to abort startup.
+    monkeypatch.setattr(push_module, "build_sender", lambda http: (_ for _ in ()).throw(ValueError("bad creds")))
+    with pytest.raises(ValueError, match="bad creds"):
+        build_senders(None, tmp_path, enabled=True, health=health)  # type: ignore[arg-type]

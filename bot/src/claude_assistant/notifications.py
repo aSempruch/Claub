@@ -40,17 +40,23 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
+import aiohttp
+
+from claude_assistant import push as push_module
+from claude_assistant import webpush as webpush_module
+from claude_assistant.health import Health
 from claude_assistant.presence import Presence
 from claude_assistant.push import (
     ERROR, OK, UNREGISTERED, NoPush, PushSender, Where, call_push, cancel_push, message_push, reminder_push,
     update_push,
 )
-from claude_assistant.store.devices import APP_UPDATE, CALLS, FAILING_AFTER, SILENT_PUSH, Device
+from claude_assistant.store.devices import APP_UPDATE, CALLS, SILENT_PUSH, Device
 
 log = logging.getLogger(__name__)
 
@@ -117,7 +123,46 @@ def plan_cancel(devices: list[Device], *, payload: Payload) -> list[Push]:
 
 # Errors in a row from one push service after which it counts as failing.
 FAILURE_LIMIT = 3
+# A device with this many errors in a row from its push service shows as ``failing``.
+FAILING_AFTER = 3
 SENDER_NAMES = {"fcm": "FCM", "webpush": "Web Push"}
+# What is said once when a push service starts failing (``FAILURE_LIMIT`` errors in a row).
+PUSH_FAILING_NOTICE = (
+    "Push notifications to the Claub app are failing (FCM returned errors on the last "
+    f"{FAILURE_LIMIT} sends). Until a push gets through again, the phone does not ring, and on an "
+    "instance with Discord conversations agents start go there instead of the app. Check the Claub "
+    "logs and CLAUB_FCM_CREDENTIALS."
+)
+WEBPUSH_FAILING_NOTICE = (
+    "Notifications to the Claub web app are failing (browser push services returned errors on the last "
+    f"{FAILURE_LIMIT} sends). Check the Claub logs."
+)
+
+
+def failing_notice(kind: str) -> str:
+    """What is said once when push service *kind* starts failing."""
+    return PUSH_FAILING_NOTICE if kind == "fcm" else WEBPUSH_FAILING_NOTICE
+
+
+class PushUnavailable(RuntimeError):
+    """A push service the caller asked for is not set up on this server."""
+
+
+def build_senders(
+    http: aiohttp.ClientSession, data_dir: Path, *, enabled: bool, health: Health | None = None,
+) -> tuple[PushSender, webpush_module.WebPushSender | None]:
+    """The FCM and Web Push senders for an app-enabled instance.
+
+    With *enabled* false (``app.push: false``) neither is set up: nothing is
+    pushed and no Web Push key is made. Otherwise a bad ``CLAUB_FCM_CREDENTIALS``
+    raises out of ``push.build_sender`` and stops startup: a phone that silently
+    never rings is worse than no start. A Web Push key file that cannot be read
+    turns Web Push off (health subsystem ``webpush``) and returns ``None``.
+    """
+    if not enabled:
+        log.info("Push is off (app.push: false)")
+        return NoPush(), None
+    return push_module.build_sender(http), webpush_module.build_sender(data_dir, http, health=health)
 
 
 class Notifications:
@@ -156,6 +201,24 @@ class Notifications:
         self.failing: set[str] = set()
         # The newest message pushed, by conversation, until it is read.
         self._pushed: dict[str, int] = {}
+
+    # --- Registration ---
+
+    def check_registration(self, kind: str, body: Mapping[str, Any], headers: Mapping[str, str]) -> str:
+        """Validate a device registration's push target for *kind* and return the target to store.
+
+        Raises ``PushUnavailable`` when this server has no sender for that kind,
+        or ``ValueError`` when *kind* or the payload cannot be pushed to.
+        """
+        if kind == "fcm":
+            return push_module.checked_token(body.get("token"))
+        if kind == "webpush":
+            if self.senders.get("webpush") is None:
+                raise PushUnavailable("This server has no Web Push.")
+            return webpush_module.checked_subscription(
+                body.get("subscription"), webpush_module.subscription_origin(headers),
+            )
+        raise ValueError("kind is fcm or webpush")
 
     # --- Health ---
 

@@ -65,7 +65,7 @@ from claude_assistant.claub_core import ClaubCore
 from claude_assistant.connector import Notice, Request, TurnOutcome, VoiceCall
 from claude_assistant.file_sender import extract_files
 from claude_assistant.idle_compaction import Compacted
-from claude_assistant.notifications import FAILURE_LIMIT, Notifications
+from claude_assistant.notifications import Notifications, failing_notice
 from claude_assistant.pages import FilePolicy, PageHost
 from claude_assistant.push import PushSender
 from claude_assistant.reach import ReachStore, Reminder
@@ -100,19 +100,8 @@ ORIGINS = ("chat", "quick", "schedule", "heartbeat", "voice", "reminder")
 PUSH_TIMEOUT_S = 10
 # How long close() lets pushes under way finish before cancelling them.
 PUSH_GRACE_S = 2.0
-# What is said once when a push service starts failing (``notifications.FAILURE_LIMIT`` errors in a row).
-PUSH_FAILING_NOTICE = (
-    "Push notifications to the Claub app are failing (FCM returned errors on the last "
-    f"{FAILURE_LIMIT} sends). Until a push gets through again, the phone does not ring, and on an "
-    "instance with Discord conversations agents start go there instead of the app. Check the Claub "
-    "logs and CLAUB_FCM_CREDENTIALS."
-)
 # The title of the conversation a notice opens when an agent has none and the instance has no Discord.
 NOTICE_CONVERSATION_TITLE = "Claub"
-WEBPUSH_FAILING_NOTICE = (
-    "Notifications to the Claub web app are failing (browser push services returned errors on the last "
-    f"{FAILURE_LIMIT} sends). Check the Claub logs."
-)
 # How often each WebSocket is pinged, and how long its pong may take.
 WS_PING_S = 5.0
 # How long close() lets uvicorn shut down on its own before cancelling it.
@@ -223,7 +212,7 @@ class AppConnector:
     def outreach_ready(self) -> bool:
         """A phone that can ring is registered and FCM is configured and not failing (``Notifications.ready``).
 
-        A browser alone does not count. After ``FAILURE_LIMIT`` FCM errors
+        A browser alone does not count. After ``notifications.FAILURE_LIMIT`` FCM errors
         in a row outreach falls back to Discord until a push succeeds again.
         """
         return self.notifications.ready()
@@ -530,8 +519,7 @@ class AppConnector:
     def _push_started_failing(self, kind: str) -> None:
         """A push service began failing: one notice (``ClaubCore.notify``) for the default agent. The next
         success ends the streak, so a later one notifies again."""
-        text = PUSH_FAILING_NOTICE if kind == "fcm" else WEBPUSH_FAILING_NOTICE
-        self._spawn(self.core.notify(self.core.default_agent, text))
+        self._spawn(self.core.notify(self.core.default_agent, failing_notice(kind)))
 
     def _push_in_background(self, message: Message, *, alert: bool = False) -> None:
         """Notify of *message* without making its turn wait for a push service."""

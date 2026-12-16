@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from claude_assistant import browser
 from claude_assistant.archive import ArchiveRegistry
 from claude_assistant.backends import BACKEND_AGY, BACKEND_CLAUDE, BACKEND_CODEX, backend_of
 from claude_assistant.claude_process import (
@@ -35,7 +36,7 @@ from claude_assistant.health import Health
 from claude_assistant.idle_compaction import IDLE_S, LATEST_S, MIN_CONTEXT_PCT, Compacted, IdleConversation
 from claude_assistant.layout import Layout
 from claude_assistant.model_choice import ModelChoice
-from claude_assistant.process_builder import ProcessBuilder
+from claude_assistant.process_builder import Fingerprint, ProcessBuilder
 from claude_assistant.reply_summary import flatten
 from claude_assistant.store import Store
 from claude_assistant.store.ids import new_id
@@ -139,7 +140,7 @@ class _Slot:
     # /clear dropped it under its turn: the turn ends as cleared.
     cleared: bool = False
     # What its process was started with (``ProcessBuilder.fingerprint``); None for one placed by hand.
-    fingerprint: tuple | None = None
+    fingerprint: Fingerprint | None = None
 
 
 @dataclass(eq=False)
@@ -866,8 +867,8 @@ class AgentRuntime:
         if self.on_released is None:
             return
         try:
-            profile = slot.fingerprint[3] if slot.fingerprint else self.builder.browser_profile(
-                slot.agent, self.settings_for(slot.agent, slot.conv))
+            profile = (slot.fingerprint.browser_profile if slot.fingerprint
+                       else browser.profile_for(slot.agent, self.settings_for(slot.agent, slot.conv)))
             self.on_released(profile, slot.conv)
         except Exception:
             log.exception("Could not release what %s held", slot.conv)

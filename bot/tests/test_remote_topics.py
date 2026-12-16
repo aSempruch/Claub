@@ -21,7 +21,7 @@ import pytest
 from claude_assistant.claude_process import (
     REMOTE_PORTS, AgentProcess, ConfigurationError, Remote, remote_command, ssh_env,
 )
-from claude_assistant.config import PLAYWRIGHT_OUTPUT_DIR
+from claude_assistant import browser
 from claude_assistant.machines import reset_run_dir, run_dir
 from tests.test_claub_runtime import CLAUB_ADDS, HOME, HOST, USER_ENV, WORK, _instance, _shape, _user_env
 
@@ -139,7 +139,7 @@ def _without_browser_output(cmd):
         if skip:
             skip = False
             continue
-        if arg == '--add-dir' and index + 1 < len(cmd) and cmd[index + 1] == str(PLAYWRIGHT_OUTPUT_DIR):
+        if arg == '--add-dir' and index + 1 < len(cmd) and cmd[index + 1] == str(browser.OUTPUT_DIR):
             skip = True
             continue
         out.append(arg)

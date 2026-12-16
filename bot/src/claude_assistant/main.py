@@ -24,8 +24,7 @@ from claude_assistant.firing_history import FiringHistory
 from claude_assistant.integrity import check_databases, claub_databases
 from claude_assistant.instance_lock import Locked, hold
 from claude_assistant.layout import Layout, StartupRefused
-from claude_assistant.push import NoPush, build_sender
-from claude_assistant.webpush import WebPushSender, load_or_create_key
+from claude_assistant.notifications import build_senders
 from claude_assistant.reach import ReachStore
 from claude_assistant.schedule_store import ScheduleStore
 from claude_assistant.store import DB_NAME, SchemaTooNew, SchemaTooOld, Store
@@ -125,25 +124,10 @@ async def _run_with_app(
     """Attach the app connector, then run the core.
 
     The app listens on ``app.bind``. The push senders need an HTTP session,
-    which needs the running loop. A bad ``CLAUB_FCM_CREDENTIALS`` raises out
-    of ``build_sender`` and stops startup: a phone that silently never rings
-    is worse than no start. The Web Push key is made under *data_dir* at the
-    first start (``webpush``); a key file that cannot be read turns Web Push
-    off (health subsystem ``webpush``), and the bot starts. With
-    ``app.push: false`` neither is set up: nothing is pushed and no key is made.
+    which needs the running loop (``notifications.build_senders``).
     """
     async with aiohttp.ClientSession() as http:
-        push, webpush = NoPush(), None
-        if core.config.app_push:
-            push = build_sender(http)
-            try:
-                webpush = WebPushSender(load_or_create_key(data_dir), http)
-            except (ValueError, OSError) as exc:
-                # The bot runs without Web Push and says so (/status, one notice): phones are unaffected.
-                log.error("Web Push is off: %s", exc)
-                core.health.fail("webpush", f"Web Push is off: {exc}")
-        else:
-            log.info("Push is off (app.push: false)")
+        push, webpush = build_senders(http, data_dir, enabled=core.config.app_push, health=core.health)
         core.attach(AppConnector(
             core, port=port, reach=reach, push=push, files_dir=data_dir / "app-files", v2_auth=v2_auth,
             min_clients=core.config.app_min_clients, webpush=webpush, host=core.config.app_bind,

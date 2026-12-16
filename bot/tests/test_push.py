@@ -14,7 +14,7 @@ from google.oauth2 import service_account
 
 from claude_assistant import push
 from claude_assistant.notifications import Notifications
-from claude_assistant.push import FcmSender, NoPush, build_sender
+from claude_assistant.push import MAX_TOKEN_LEN, FcmSender, NoPush, build_sender, checked_token
 from claude_assistant.reach import ReachStore
 
 pytestmark = pytest.mark.asyncio
@@ -231,3 +231,10 @@ async def test_concurrent_sends_refresh_expired_credentials_once(creds_file: Pat
     results = await asyncio.gather(*(sender.send(f"t{i}", {}, ttl_s=60) for i in range(5)))
     assert results == ["ok"] * 5 and len(refreshes) == 1
     assert {c["headers"]["Authorization"] for c in http.calls} == {"Bearer fresh"}
+
+
+async def test_checked_token_strips_and_rejects_invalid() -> None:
+    assert checked_token("  tok-1  ") == "tok-1"
+    for bad in (None, 123, "", "   ", "x" * (MAX_TOKEN_LEN + 1)):
+        with pytest.raises(ValueError, match="FCM token"):
+            checked_token(bad)

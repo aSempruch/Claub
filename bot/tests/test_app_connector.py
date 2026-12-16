@@ -23,6 +23,7 @@ import pytest
 from aiohttp import web
 
 from claude_assistant import app_connector as app_module
+from claude_assistant import notifications as notifications_module
 from claude_assistant.app_connector import SPOKEN_SUFFIX, AppConnector
 from claude_assistant.attachments import SavedFile, footer_for
 from claude_assistant.connector import Connector, Notice, Request, TurnOutcome
@@ -615,8 +616,8 @@ def test_failing_push_sends_outreach_to_discord_until_a_push_succeeds(h) -> None
     _push_once(h, cid, "three")
     assert not h.app.outreach_ready() and h.core.outreach is h.discord
     eventually(lambda: h.discord.notify.await_count == 1)
-    h.discord.notify.assert_awaited_once_with("main", app_module.PUSH_FAILING_NOTICE)
-    assert "failing" in app_module.PUSH_FAILING_NOTICE and "Discord" in app_module.PUSH_FAILING_NOTICE
+    h.discord.notify.assert_awaited_once_with("main", notifications_module.PUSH_FAILING_NOTICE)
+    assert "failing" in notifications_module.PUSH_FAILING_NOTICE and "Discord" in notifications_module.PUSH_FAILING_NOTICE
     _push_once(h, cid, "four")
     _push_once(h, cid, "five")
     time.sleep(0.05)

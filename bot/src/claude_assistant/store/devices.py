@@ -26,8 +26,6 @@ KINDS = ("fcm", "webpush")
 CALLS, BUBBLES, SILENT_PUSH = "calls", "bubbles", "silent_push"
 # It installs Android releases from this server: it gets ``UpdatePush`` (2.9).
 APP_UPDATE = "app_update"
-# A device with this many errors in a row from its push service shows as ``failing``.
-FAILING_AFTER = 3
 
 
 @dataclass(frozen=True)

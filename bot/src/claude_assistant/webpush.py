@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -31,6 +32,7 @@ import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from claude_assistant.health import Health
 from claude_assistant.push import ERROR, OK, UNREGISTERED
 
 log = logging.getLogger(__name__)
@@ -42,6 +44,7 @@ _HTTP_TIMEOUT = aiohttp.ClientTimeout(total=8)
 _TOKEN_S = 12 * 3600
 _TOKEN_MARGIN_S = 3600
 MAX_ENDPOINT = 2048
+MAX_ORIGIN = 300
 # The push services a subscription's endpoint may be at: Chrome and the Chromium browsers (FCM), Firefox,
 # Safari, and Edge (WNS). The bot POSTs to the endpoint a client names, so it goes nowhere else; a browser
 # with another push service is refused at registration, and its host is added here.
@@ -78,7 +81,7 @@ def load_or_create_key(data_dir: Path) -> ec.EllipticCurvePrivateKey:
 
     A file that is there and cannot be read as a P-256 key raises
     ``ValueError`` (the start goes on without Web Push and says so:
-    ``main``). Remove the file to have a new key made.
+    ``build_sender``). Remove the file to have a new key made.
     """
     directory = data_dir / KEY_DIR
     path = directory / KEY_FILE
@@ -122,6 +125,23 @@ def public_key(key: ec.EllipticCurvePrivateKey) -> str:
     """The key's public half as browsers take it: the uncompressed point, base64url without padding."""
     return _b64(key.public_key().public_bytes(serialization.Encoding.X962,
                                               serialization.PublicFormat.UncompressedPoint))
+
+
+def _header(headers: Mapping[str, str], name: str, default: str = "") -> str:
+    if name in headers:
+        return headers[name]
+    for key, value in headers.items():
+        if key.lower() == name:
+            return value
+    return default
+
+
+def subscription_origin(headers: Mapping[str, str]) -> str:
+    """The origin of the page that registers: the subject Web Push names to the browser's push service."""
+    origin = _header(headers, "origin")
+    if origin.startswith(("https://", "http://")) and len(origin) <= MAX_ORIGIN:
+        return origin
+    return "https://" + _header(headers, "host", "localhost")
 
 
 def checked_subscription(subscription: object, origin: str) -> str:
@@ -217,3 +237,22 @@ class WebPushSender:
         except Exception as exc:  # noqa: BLE001
             log.warning("Web Push send to %s failed: %s", url.hostname, type(exc).__name__)
             return ERROR
+
+
+def build_sender(
+    data_dir: Path, http: aiohttp.ClientSession, *, health: Health | None = None,
+) -> WebPushSender | None:
+    """The Web Push sender from ``<data_dir>/webpush/``; None when the key file cannot be read.
+
+    A broken key file is logged and reported to *health* (subsystem
+    ``webpush``), and startup goes on without Web Push so phones are
+    unaffected.
+    """
+    try:
+        return WebPushSender(load_or_create_key(data_dir), http)
+    except (ValueError, OSError) as exc:
+        # The bot runs without Web Push and says so (/status, one notice): phones are unaffected.
+        log.error("Web Push is off: %s", exc)
+        if health is not None:
+            health.fail("webpush", f"Web Push is off: {exc}")
+        return None

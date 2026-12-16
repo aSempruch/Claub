@@ -23,6 +23,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from claude_assistant import browser
 from claude_assistant.store.db import Database
 from claude_assistant.store.ids import new_id
 
@@ -59,9 +60,6 @@ _MERGED = ("voice", "heartbeat")
 _OWN = ("emoji",)
 # An emoji is one short sequence (a ZWJ family, a flag, a keycap): at most this many code points.
 EMOJI_MAX = 16
-
-
-_PROFILE = re.compile(r"[A-Za-z0-9_-]+\Z")
 
 
 class BadSetting(ValueError):
@@ -114,8 +112,10 @@ def check_setting(key: str, value: Any) -> Any:
         if not isinstance(value, list) or not all(isinstance(s, str) and s for s in value):
             raise BadSetting(key, "skills: expected a list of skill names")
     elif key == "browser_profile":
-        if not isinstance(value, str) or not _PROFILE.fullmatch(value):
-            raise BadSetting(key, "browser_profile: letters, digits, '-' and '_' only")
+        try:
+            browser.check_profile(value)
+        except ValueError as exc:
+            raise BadSetting(key, str(exc)) from None
     elif key == "avatar":
         if not isinstance(value, str) or not value.strip():
             raise BadSetting(key, "avatar: expected a URL")

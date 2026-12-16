@@ -33,20 +33,17 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from claude_assistant.config import VALID_EFFORT_LEVELS, validate_model
 from claude_assistant.store import DB_NAME, SchemaTooNew, SchemaTooOld, Store
 from claude_assistant.store.topics import SETTING_KEYS, BadSetting, Topic
 from claude_assistant.store.topics import check_setting as store_check_setting
 from claude_assistant.store.topics import tools_rule
 
 ACTOR = "admin"
-_PROFILE = re.compile(r"[A-Za-z0-9_-]+\Z")
 
 
 class UsageError(ValueError):

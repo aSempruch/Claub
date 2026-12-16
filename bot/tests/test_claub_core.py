@@ -8,7 +8,7 @@ import pytest
 
 from claude_assistant.turn_events import ToolUse, TurnResult
 from claude_assistant import (
-    bridge_links, claub_core, connector, daily_backup, reach_engine, scheduled_turns, voice_calls,
+    bridge_links, browser, claub_core, connector, daily_backup, reach_engine, scheduled_turns, voice_calls,
 )
 from claude_assistant.agent_runtime import AgentRuntime, Cleared
 from claude_assistant.claude_process import AuthenticationError
@@ -90,7 +90,8 @@ def test_the_one_shot_model_is_haiku_unless_chosen(tmp_path, config, monkeypatch
 
 
 def test_core_has_no_discord_dependency() -> None:
-    for module in (claub_core, connector, voice_calls, reach_engine, scheduled_turns, daily_backup, bridge_links):
+    for module in (claub_core, connector, voice_calls, reach_engine, scheduled_turns, daily_backup, bridge_links,
+                   browser):
         assert "import discord" not in Path(module.__file__).read_text()
 
 
@@ -1020,10 +1021,10 @@ async def test_a_released_conversation_frees_its_browser_lease_at_the_bridge(cor
         monkeypatch.setenv("CLAUB_BROWSER_BRIDGE_URL", f"http://127.0.0.1:{port}")
         monkeypatch.setenv("BROWSER_BRIDGE_SECRET", "b-secret")
         core.runtime.on_released("main", "c_1")
-        await asyncio.gather(*core.bridges._browser_releases)
+        await asyncio.gather(*core.browser._releases)
         monkeypatch.delenv("CLAUB_BROWSER_BRIDGE_URL")
         core.runtime.on_released("main", "c_2")  # no bridge: nothing to tell
-        assert not core.bridges._browser_releases
+        assert not core.browser._releases
     finally:
         await runner.cleanup()
     assert seen == [("/release/main", "b-secret", "c_1")]

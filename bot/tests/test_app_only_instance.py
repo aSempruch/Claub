@@ -85,8 +85,9 @@ def test_the_app_binds_where_configured(monkeypatch, tmp_path) -> None:
 
 def test_push_off_sends_nothing_and_makes_no_webpush_key(monkeypatch, tmp_path) -> None:
     """``app.push: false``: no FCM sender (a credentials file is not even read) and no Web Push key."""
+    from claude_assistant import push as push_module
     from claude_assistant.push import NoPush
-    monkeypatch.setattr(main_module, "build_sender", lambda http: pytest.fail("FCM was built with push off"))
+    monkeypatch.setattr(push_module, "build_sender", lambda http: pytest.fail("FCM was built with push off"))
     core = _main(monkeypatch, tmp_path, "app_enabled: true\napp_push: false\n")["core"]
     assert isinstance(core.home.push, NoPush) and core.home.webpush is None
     assert not (tmp_path / "data" / "webpush").exists()

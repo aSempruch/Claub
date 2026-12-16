@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from . import browser
 from .acp_client import AcpClient, AcpClosed, AcpError, AcpUpdate
 from .agent_process import (
     INACTIVITY_TIMEOUT,
@@ -408,9 +409,7 @@ class AcpAgentProcess:
         env: dict[str, str] = {}
         if self.agent_name:
             env["CLAUB_AGENT_NAME"] = self.agent_name
-        profile = self.browser_profile or self.agent_name
-        if profile:
-            env["CLAUB_BROWSER_PROFILE"] = profile
+        env.update(browser.env(self.agent_name, self.browser_profile))
         if self.conversation_id:
             env["CLAUB_CONVERSATION_ID"] = self.conversation_id
         if self.topic_id:

@@ -15,9 +15,6 @@ from claude_assistant.quiet_hours import QuietHours
 
 log = logging.getLogger(__name__)
 
-# Where the browser MCP writes its screenshots and downloads (every agent may read them).
-PLAYWRIGHT_OUTPUT_DIR = Path("/tmp/playwright")
-
 
 def validate_model(model: str | None) -> str | None:
     if model is not None and (not isinstance(model, str) or not model.strip()):

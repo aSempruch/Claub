@@ -18,7 +18,8 @@ Each concern is an object the core owns:
 - ``scheduled_turns`` (``scheduled_turns``): schedule firings, heartbeat
   wakes, memory tidy-ups, continuations and restart wakes;
 - ``daily_backup`` (``daily_backup``): the daily backup and the notes' commit;
-- ``bridges`` (``bridge_links``): the host-side bridges' probes and browser leases.
+- ``bridges`` (``bridge_links``): the host-side bridges' probes;
+- ``browser`` (``browser``): browser leases freed at the browser bridge.
 """
 from __future__ import annotations
 
@@ -38,6 +39,7 @@ import uvicorn
 from claude_assistant.agent_runtime import AGENT_DIED, AgentRuntime, Cleared
 from claude_assistant.backends import backend_of
 from claude_assistant.bridge_links import BridgeLinks
+from claude_assistant.browser import BrowserLeases
 from claude_assistant.claude_process import AuthenticationError
 from claude_assistant.config import AssistantConfig, HeartbeatConfig, validate_model
 from claude_assistant.connector import Connector, Notice, TurnOutcome
@@ -124,7 +126,8 @@ class ClaubCore:
         runtime.health = self.health
         # The host-side bridges' health probes, and the browser leases freed at the bridge.
         self.bridges = BridgeLinks(self.health)
-        runtime.on_released = self.bridges.release_browser
+        self.browser = BrowserLeases()
+        runtime.on_released = self.browser.release
         # The startup check's result per SQLite file (``integrity.check_databases``), reported at start.
         self.integrity = integrity
         # Daily backups to *backup_dir* (CLAUB_BACKUP_DIR; None turns them off), each followed by the notes' commit.
@@ -469,7 +472,7 @@ class ClaubCore:
         model_catalog.cancel_background_refresh()
         if self._backup_task:
             self._backup_task.cancel()
-        self.bridges.cancel_releases()
+        self.browser.cancel()
         if self._heartbeat_follower is not None:
             self._heartbeat_follower.cancel()
         for task in self._heartbeat_tasks.values():

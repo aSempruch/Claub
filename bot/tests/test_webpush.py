@@ -13,8 +13,10 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from claude_assistant.health import Health
 from claude_assistant.webpush import (
-    KEY_DIR, KEY_FILE, WebPushSender, checked_subscription, load_or_create_key, public_key,
+    KEY_DIR, KEY_FILE, MAX_ORIGIN, WebPushSender, build_sender, checked_subscription, load_or_create_key,
+    public_key, subscription_origin,
 )
 
 
@@ -230,3 +232,20 @@ def test_text_is_sent_as_utf8_not_as_escapes(tmp_path, monkeypatch):
     sender = WebPushSender(load_or_create_key(tmp_path), FakeHttp(201))
     _send(sender, Browser(), {"body": "Investing \u203a é"})
     assert "Investing \u203a é".encode() in seen[0]
+
+
+def test_subscription_origin_uses_origin_header_or_falls_back_to_host():
+    assert subscription_origin({"Origin": "https://claub.example.com"}) == "https://claub.example.com"
+    assert subscription_origin({"origin": "http://localhost:8080"}) == "http://localhost:8080"
+    assert subscription_origin({"origin": "ftp://bad.example", "host": "app.example"}) == "https://app.example"
+    assert subscription_origin({"origin": "https://" + "a" * MAX_ORIGIN, "Host": "app.example"}) == "https://app.example"
+    assert subscription_origin({}) == "https://localhost"
+
+
+def test_build_sender_turns_webpush_off_and_reports_health_on_broken_key(tmp_path):
+    (tmp_path / KEY_DIR).mkdir()
+    (tmp_path / KEY_DIR / KEY_FILE).write_text("not a key")
+    health = Health(None)
+    assert build_sender(tmp_path, FakeHttp(201), health=health) is None
+    assert health.snapshot()["webpush"]["ok"] is False
+    assert "Web Push is off" in health.snapshot()["webpush"]["error"]

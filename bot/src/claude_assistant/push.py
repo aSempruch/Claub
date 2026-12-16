@@ -40,6 +40,18 @@ TTL_S = 3600
 # Room for a notification's text, in UTF-8 bytes: FCM caps the whole data
 # payload at 4 KB, and counts bytes, not characters.
 MAX_BODY_BYTES = 1000
+# Longest FCM registration token accepted from a device.
+MAX_TOKEN_LEN = 4096
+
+
+def checked_token(token: object) -> str:
+    """A device's FCM registration token, stripped; ``ValueError`` when missing, blank or oversized."""
+    if not isinstance(token, str):
+        raise ValueError("token must be the device's FCM token")
+    cleaned = token.strip()
+    if not cleaned or len(cleaned) > MAX_TOKEN_LEN:
+        raise ValueError("token must be the device's FCM token")
+    return cleaned
 
 
 # --- Payloads (``MessagePush``, ``ReminderPush``, ``CallPush``, ``CancelPush`` in protocol/v2/schema.json) ---

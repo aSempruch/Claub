@@ -113,9 +113,9 @@ bot/                              # Python package (discord bot)
     pages.py                      # PageHost — hosted pages: publish, view tokens, the wrapper, page files, the page socket
     pages_server.py               # FastMCP `pages` server: publish_page, page_state, page_action, pin_link, unpin_link
     pages_static/                 # The pages wrapper (wrapper.html/js/css) and the page API injected into every page (page_api.js)
-    push.py                       # FCM push (CLAUB_FCM_CREDENTIALS) and the push payloads of both protocols
-    webpush.py                    # Web Push: the instance's VAPID key (data/webpush/) and the sender
-    notifications.py              # Notifications — who is pushed what (messages, reminders, cancels), sender health
+    push.py                       # FCM push (CLAUB_FCM_CREDENTIALS), token validation and the push payloads
+    webpush.py                    # Web Push: the instance's VAPID key (data/webpush/), subscription validation and the sender
+    notifications.py              # Notifications — who is pushed what (messages, reminders, cancels), sender setup, registration and health
     presence.py                   # Presence — what each device shows, from its presence frames
     speech.py                     # STT/TTS streams, 16 kHz phone ↔ 48 kHz call frame conversion, MarkerFilter
     dictation.py                  # WS /app/v2/dictate: the composer mic's speech in, Whisper's transcript out (claub-stt), nothing stored
@@ -157,7 +157,8 @@ bot/                              # Python package (discord bot)
     integrity.py                  # Startup PRAGMA quick_check of the SQLite files
     backup.py                     # Daily VACUUM INTO backups of data/, retention; `python -m claude_assistant.backup`
     daily_backup.py               # DailyBackup — runs backup.py at start and nightly, then prunes tmp/ and commits the notes
-    bridge_links.py               # BridgeLinks — probes the host-side bridges' /status, frees browser leases at the bridge
+    bridge_links.py               # BridgeLinks — probes the host-side bridges' /status
+    browser.py                    # BrowserLeases — browser profile validation/env, output root, and bridge lease releases
   tests/                          # pytest + pytest-asyncio
 
 README.md                         # Public-facing project overview and first-time setup

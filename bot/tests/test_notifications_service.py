@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from claude_assistant import app_connector as app_module
+from claude_assistant import notifications as notifications_module
 from claude_assistant.claub_core import Notice
 from claude_assistant.reach import QuietHours, Step
 from tests.fakes import V2Harness, v2_valid
@@ -290,7 +290,7 @@ def test_three_errors_mark_that_sender_failing_with_one_notice_and_a_success_cle
     assert h.store.devices.get("tab").push_errors == 3 and h.store.devices.get("phone").push_errors == 0
     discord = h.core.home
     eventually(lambda: discord.notify.await_count == 1)
-    discord.notify.assert_awaited_once_with("main", app_module.WEBPUSH_FAILING_NOTICE)
+    discord.notify.assert_awaited_once_with("main", notifications_module.WEBPUSH_FAILING_NOTICE)
     assert h.app.outreach_ready(), "the phones can still be reached"
     say(h, cid, "four")
     assert discord.notify.await_count == 1  # once per streak

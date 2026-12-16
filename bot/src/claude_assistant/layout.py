@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from claude_assistant.config import PLAYWRIGHT_OUTPUT_DIR
+from claude_assistant import browser
 from claude_assistant.store.topics import Topics
 
 # meta key: how the instance caps instruction files.
@@ -111,9 +111,11 @@ class Layout:
         """The folder of the top-level topic *label* names; KeyError for none."""
         return self.top_path(self.topics.id_of(label))
 
-    def read_roots(self, label: str) -> list[Path]:
-        """What a process of *label* may read outside the workspace: its attachments and the browser's output."""
-        return [self.attachments_dir / label, PLAYWRIGHT_OUTPUT_DIR]
+    def read_roots(self, label: str, *, remote: bool = False) -> list[Path]:
+        """What a process of *label* may read outside the workspace: its attachments and (locally) the browser's output."""
+        if remote:
+            return [self.attachments_dir / label]
+        return [self.attachments_dir / label, browser.OUTPUT_DIR]
 
     def agent_file_roots(self, label: str) -> list[Path]:
         """Where a ``[FILE:]`` marker may attach from: the workspace (a machine's label: its own folder too) and the

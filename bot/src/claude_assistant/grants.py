@@ -19,6 +19,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from claude_assistant import browser
 from claude_assistant.embedded_mcp import HARNESS_SERVERS
 
 log = logging.getLogger(__name__)
@@ -33,7 +34,7 @@ PASSED_ENV = frozenset({
 })
 PASSED_PREFIXES = ("LC_",)
 # The process's identity, set by Claub for each process.
-IDENTITY_ENV = ("CLAUB_AGENT_NAME", "CLAUB_CONVERSATION_ID", "CLAUB_TOPIC_ID", "CLAUB_BROWSER_PROFILE",
+IDENTITY_ENV = ("CLAUB_AGENT_NAME", "CLAUB_CONVERSATION_ID", "CLAUB_TOPIC_ID", browser.PROFILE_ENV,
                 # The topics layout only (``Layout.env``): the workspace, the topic's folder, its top-level topic's.
                 "CLAUB_WORKSPACE", "CLAUB_TOPIC_DIR", "CLAUB_TOP_DIR")
 
