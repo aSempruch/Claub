@@ -651,10 +651,12 @@ class ClaubCore:
         except TimeoutError:
             log.warning("%s is not connected after %ss; sending the notice anyway",
                         connector.name, ALERT_CONNECT_WAIT_S)
+        except Exception:
+            log.exception("Waiting for %s to connect failed; sending the notice anyway", connector.name)
         try:
             await connector.alert(agent, text)
         except Exception:
-            log.exception("Could not show a notice in %s", connector.name)
+            log.exception("Could not show the notice %r in %s", text, connector.name)
 
     # --- Status ---
 

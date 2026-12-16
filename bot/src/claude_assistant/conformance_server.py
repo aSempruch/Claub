@@ -460,7 +460,7 @@ class ConformanceServer:
             async def place() -> None:
                 try:
                     await core.voice.join_voice(agent, "[You are calling the user]", via=app, on_prepared=ring,
-                                          conversation_id=conversation_id)
+                                                conversation_id=conversation_id)
                 except Exception as exc:  # not answered, declined
                     log.info("the scripted call ended before it connected: %s", type(exc).__name__)
 

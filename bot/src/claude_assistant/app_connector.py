@@ -446,8 +446,8 @@ class AppConnector:
     async def deliver_reach(self, agent: str, reminder: Reminder) -> None:
         """Push an open reminder at the step it is shown at, or withdraw one that was acted on.
 
-        The core calls this under its reach lock, so it never calls back
-        into ``reminder_action`` (that lock is not re-entrant).
+        ``ReachEngine`` calls this under its reach lock, so it never calls back
+        into ``ReachEngine.reminder_action`` (that lock is not re-entrant).
         """
         await self.notifications.reminder(reminder)
 
@@ -869,7 +869,7 @@ class AppConnector:
             return self.core.voice.voice_in_use()
         try:
             return await self.core.voice.join_voice(agent, USER_CALL_PROMPT, via=self, on_prepared=on_prepared,
-                                              conversation_id=conversation_id, outgoing=True)
+                                                    conversation_id=conversation_id, outgoing=True)
         except CallNotAnswered as exc:
             log.info("App call for %s ended before it connected: %s", agent, type(exc).__name__)
             return "The call ended before it connected."

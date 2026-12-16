@@ -262,7 +262,7 @@ class AgentRuntime:
         self._own_turns: set[asyncio.Task] = set()
         # Told (browser profile, conversation) when a turn ends and when a
         # process stops, so the browser bridge frees the conversation's lease
-        # on that profile (``ClaubCore``).
+        # on that profile (``BrowserLeases.release``).
         self.on_released: Callable[[str, str], None] | None = None
         # Told (agent, conversation, the reply's text, its message id) for each turn a conversation's process ran on
         # its own (``AgentProcess.on_unprompted``: a message from another Claude Code session), so its conversation

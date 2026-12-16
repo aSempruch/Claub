@@ -1,7 +1,7 @@
 """Voice calls: the one call slot that Discord voice-channel calls and app calls share.
 
 ``VoiceCalls`` starts a call through a connector (``join_voice``), hands the
-voice copy's requests to its text self (``voice_request``, ``check_text_self``)
+voice copy's requests to its text self (``voice_request``, ``text_self_status``)
 and, once the call ends, frees the slot and delivers the copy's debrief to the
 text agent (``finish_voice``, ``deliver_voice_handoff``). The core owns one, as
 ``ClaubCore.voice``.

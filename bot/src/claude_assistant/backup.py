@@ -25,7 +25,7 @@ broken run never thins out the good copies; so is one without a checked
 Restoring: stop the instance, copy a dated directory's files over
 ``data/`` (keeping their relative paths), start it.
 
-Everything here blocks; ``ClaubCore`` runs it in a thread. ``VACUUM INTO``
+Everything here blocks; ``DailyBackup`` runs it in a thread. ``VACUUM INTO``
 reads through a read-only connection in one read transaction, so writers
 of a WAL database are never blocked and the copy is a consistent snapshot.
 """

@@ -92,7 +92,9 @@ def test_the_one_shot_model_is_haiku_unless_chosen(tmp_path, config, monkeypatch
 def test_core_has_no_discord_dependency() -> None:
     for module in (claub_core, connector, voice_calls, reach_engine, scheduled_turns, daily_backup, bridge_links,
                    browser):
-        assert "import discord" not in Path(module.__file__).read_text()
+        source = Path(module.__file__).read_text()
+        assert "import discord" not in source
+        assert "claude_assistant.discord" not in source
 
 
 def test_only_discord_uses_its_activity_formatting() -> None:
@@ -110,7 +112,7 @@ def test_only_discord_uses_its_activity_formatting() -> None:
                    model_choice, claude_process, turn_events, voice, app_activity, app_v2, conversations, devices,
                    messages, reminders, request, schedules, search, settings, sync, topics, v2_voice, app_wire,
                    app_connector, app_voice):
-        assert "claude_assistant.discord.activity" not in Path(module.__file__).read_text(), module.__name__
+        assert "claude_assistant.discord" not in Path(module.__file__).read_text(), module.__name__
 
 
 @pytest.mark.asyncio
@@ -580,6 +582,31 @@ async def test_alert_without_the_app_goes_to_the_default_agent_in_discord(core, 
     await core.alert("Claub test: scheduler is failing: boom")
     fake.alert.assert_awaited_once_with("main", "Claub test: scheduler is failing: boom")
     fake.wait_until_connected.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_alert_failure_in_one_connector_keeps_the_text_and_reaches_the_other(core, fake, caplog) -> None:
+    other = FakeConnector(AGENTS)
+    other.name = "other"
+    core.attach(other)
+    core.alerts = "all"
+    fake.alert.side_effect = RuntimeError("send failed")
+    with caplog.at_level(logging.ERROR):
+        await core.alert("scheduler is failing: boom")
+    other.alert.assert_awaited_once_with("main", "scheduler is failing: boom")
+    assert "scheduler is failing: boom" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_alert_still_sends_when_waiting_for_a_connector_raises(core, fake) -> None:
+    other = FakeConnector(AGENTS)
+    other.name = "other"
+    core.attach(other)
+    core.alerts = "all"
+    fake.wait_until_connected.side_effect = RuntimeError("probe broke")
+    await core.alert("notice")
+    fake.alert.assert_awaited_once_with("main", "notice")
+    other.alert.assert_awaited_once_with("main", "notice")
 
 
 def test_default_agent_is_main_else_the_first(tmp_path) -> None:

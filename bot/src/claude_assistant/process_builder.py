@@ -392,8 +392,8 @@ class ProcessBuilder:
             # wherever it starts.
             cwd=cwd,
             add_dirs=[topic.dir(workspace) for topic in topic_chain or ()],
-            # Every process reports, remote ones too: Alan's remote machine (the playground) runs on the same
-            # subscription (2026-11-28; its windows matched the instance's), and most of his turns run there.
+            # Every process reports, remote ones too: a remote machine's processes run on the same
+            # subscription as the instance's, so their rate-limit reports count toward the same windows.
             on_rate_limit=self.usage.observe,
             **identity,
         )

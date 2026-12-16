@@ -41,7 +41,6 @@ def next_backup_delay(now: datetime, rng: random.Random = random, *, done_today:
     return (at - now).total_seconds()
 
 
-
 class DailyBackup:
     """Backs up the instance's data daily and commits its notes after each run; never raises."""
 

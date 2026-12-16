@@ -173,7 +173,7 @@ class Connector(Protocol):
     async def deliver_reach(self, agent: str, reminder: Reminder) -> None:
         """Show *reminder* to the user, or withdraw it.
 
-        The core calls this under its reach lock, for reminders in
+        ``ReachEngine`` calls this under its reach lock, for reminders in
         conversations this connector owns. An ``open`` reminder is shown at
         ``reminder.last_delivered_step`` (quiet, bubble or nag; a call that
         cannot ring yet is shown as a nag), which can be below its ``step``.
