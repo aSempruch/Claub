@@ -14,8 +14,8 @@ import aiohttp
 import discord
 from discord import app_commands
 
-from claude_assistant.claub_core import ClaubCore
 from claude_assistant.backends import authentication_message
+from claude_assistant.claub_core import ClaubCore
 from claude_assistant.claude_process import AuthenticationError
 from claude_assistant.config import validate_model
 from claude_assistant.connector import Notice, Request, VoiceCall
