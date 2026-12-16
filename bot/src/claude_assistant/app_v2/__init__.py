@@ -122,7 +122,7 @@ class AppV2:
         webpush = {"webpush"} if self.connector.webpush is not None else set()
         voice = {"calls", "ask", "speech"} if (os.environ.get("CLAUB_VOICE_SERVER_URL") or "").strip() else set()
         dictate = {"dictate", "dictate_resume", "dictate_marks"} if stt_url() else set()
-        return sorted({"instructions", "prepare", "route", "top_level", *webpush, *voice, *dictate})
+        return sorted({"instructions", "prepare", "route", "subagents", "top_level", *webpush, *voice, *dictate})
 
     def _push(self) -> dict[str, str]:
         return self.connector.notifications.health()
@@ -213,6 +213,8 @@ class AppV2:
             route("/conversations/{id}/compact", self.conversations.compact, ["POST"]),
             route("/conversations/{id}/read", self.conversations.read, ["POST"]),
             route("/conversations/{id}/unread", self.conversations.unread, ["POST"]),
+            route("/conversations/{id}/subagents", self.conversations.subagents, ["GET"]),
+            route("/conversations/{id}/subagents/{subagent}", self.conversations.subagent, ["GET"]),
             route("/devices", self.devices.list, ["GET"]),
             route("/devices/{id}", self.devices.put, ["PUT"]),
             route("/devices/{id}", self.devices.delete, ["DELETE"]),

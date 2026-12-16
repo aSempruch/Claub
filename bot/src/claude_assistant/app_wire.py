@@ -29,9 +29,10 @@ from claude_assistant.store.feed import FeedRow
 from claude_assistant.store.messages import Message
 from claude_assistant.store.schedules import Firing, Schedule
 from claude_assistant.store.topics import PALETTE, Sourced, Topic, resolve_sourced
+from claude_assistant.subagents import card_json
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 34}
+PROTOCOL = {"major": 2, "minor": 35}
 # Upload limits (the app connector enforces them).
 LIMITS = {"upload_bytes": 20 * 1024 * 1024, "message_files": 8, "message_bytes": 32 * 1024 * 1024}
 # Origins on the wire; the store's ``agent`` and ``api`` (old archives) show as chat.
@@ -55,6 +56,17 @@ def error(status: int, code: str, message: str, details: dict | None = None) -> 
     if details is not None:
         body["details"] = details
     return JSONResponse(body, status_code=status)
+
+
+def _subagent_json(m: Message) -> dict | None:
+    """A ``subagent`` notice's card (2.35); None on every other message."""
+    if m.notice != "subagent" or not m.subagent:
+        return None
+    try:
+        card = json.loads(m.subagent)
+    except ValueError:
+        return None
+    return card_json(card) if isinstance(card, dict) and isinstance(card.get("id"), str) else None
 
 
 def _secret_json(m: Message) -> dict | None:
@@ -210,6 +222,7 @@ class Wire:
             "source": m.source if m.role == "user" else None, "at": m.at, "seq": int(m.seq),
             "summary": m.summary if m.role == "agent" else None,
             "secret": _secret_json(m),
+            "subagent": _subagent_json(m),
         }
 
     # --- Conversations ---

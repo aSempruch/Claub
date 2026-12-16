@@ -73,7 +73,10 @@ def restart_wake(tasks: tuple[dict, ...] | list[dict]) -> str:
 def restart_wake_prompt(tasks: tuple[dict, ...] | list[dict], *, started_at: float) -> str:
     """What a conversation gets when a restart ended its background tasks (``ClaubCore.start``): one line of
     context, each task, and what to do about it."""
-    listed = "\n".join(f"- {t.get('description') or t.get('kind') or 'a task'}" for t in tasks)
+    listed = "\n".join(
+        f"- subagent {t.get('id')} “{t.get('description') or 'subagent'}”: interrupted (message_subagent resumes "
+        "it in its session)" if t.get("kind") == "subagent"
+        else f"- {t.get('description') or t.get('kind') or 'a task'}" for t in tasks)
     return (f"[Claub restarted at {_stamp(started_at)} and stopped this conversation's background tasks]\n{listed}\n"
             "They ended with your process; programs you started detached may still be running. Check where that "
             "work stands and carry on with it. If something was lost, say so.")

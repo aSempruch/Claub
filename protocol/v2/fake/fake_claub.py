@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 34}
+PROTOCOL = {"major": 2, "minor": 35}
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
@@ -47,13 +47,14 @@ FEATURES = [
     "context_switch",
     "dictate_drop",
     "secrets",
+    "subagents",
     "continuation_switch",
     "speech",
     "prepare",
 ]
 TOPIC_CAP = 4096  # TOPIC.md bytes: a write may not take a file over it, or grow one already over it
 CAPABILITIES = ["calls", "ask", "speech", "dictate", "dictate_resume", "dictate_marks", "webpush", "instructions", "prepare", "route",
-                "top_level"]
+                "subagents", "top_level"]
 PALETTE = ["red", "orange", "amber", "green", "teal", "cyan", "blue", "indigo", "pink", "slate"]
 STEPS = ["quiet", "bubble", "nag", "call"]
 SETTING_KEYS = ["model", "effort", "voice", "grants", "browser_profile", "skills", "avatar", "heartbeat",
@@ -217,6 +218,8 @@ class State:
         self.messages: dict[str, dict] = {}
         # Secret requests (2.18): id -> {"message_id", "value"}; the value is the fake's only, for tests.
         self.secrets: dict[str, dict] = {}
+        # Subagents (2.35): id -> {parent, message_id, transcript (Message dicts, hidden from every list)}.
+        self.subagents: dict[str, dict] = {}
         self.order = 40000  # message order numbers
         self.reminders: dict[str, dict] = {}
         self.schedules: dict[str, dict] = {}
@@ -451,7 +454,7 @@ class State:
         msg = {"id": f"m_{self.order}", "order": self.order, "conversation_id": conv["id"], "turn_id": turn_id,
                "role": role, "kind": kind, "text": text, "activity": activity, "attachments": attachments or [],
                "reminder_id": reminder_id, "client_id": client_id, "steered": False, "source": source,
-               "at": self.now(), "seq": 0, "summary": summary, "secret": None}
+               "at": self.now(), "seq": 0, "summary": summary, "secret": None, "subagent": None}
         self.messages[msg["id"]] = msg
         self.stamp(msg)
         conv["last_activity_at"] = msg["at"]
@@ -3070,6 +3073,100 @@ async def t_secret(request: web.Request) -> web.Response:
     return ok({"secret": msg["secret"], "message_id": msg["id"], "value": None})
 
 
+SUBAGENT_STATUSES = ("running", "completed", "failed", "stopped", "interrupted")
+SUBAGENT_WORDS = {"running": "running", "completed": "finished", "failed": "failed", "stopped": "stopped",
+                  "interrupted": "was interrupted by a restart"}
+
+
+def _subagent_text(card: dict) -> str:
+    model = f" ({card['model']})" if card.get("model") else ""
+    return f"Subagent “{card['description']}”{model} {SUBAGENT_WORDS[card['status']]}"
+
+
+def _subagent_said(s, sid: str, role: str, text: str) -> dict:
+    s.order += 1
+    return {"id": f"m_{s.order}", "order": s.order, "conversation_id": sid, "turn_id": None, "role": role,
+            "kind": "text", "text": text, "activity": None, "attachments": [], "reminder_id": None, "client_id": None,
+            "steered": False, "source": None, "at": s.now(), "seq": s.seq, "summary": None, "secret": None,
+            "subagent": None}
+
+
+def _subagent_update(s, rec: dict, body: dict) -> dict:
+    msg = s.messages[rec["message_id"]]
+    card = dict(msg["subagent"])
+    status = body.get("status", card["status"])
+    if status not in SUBAGENT_STATUSES:
+        raise Refusal(400, "bad_request", f"status is one of {', '.join(SUBAGENT_STATUSES)}")
+    reply = body.get("reply")
+    if reply is not None and (not isinstance(reply, str) or not reply):
+        raise Refusal(400, "bad_request", "reply is a nonempty string")
+    if reply is not None:
+        rec["transcript"].append(_subagent_said(s, card["id"], "agent", reply))
+        card["summary"] = next((ln.strip() for ln in reply.splitlines() if ln.strip()), None)
+    card["status"] = status
+    card["ended_at"] = None if status == "running" else s.now()
+    msg["subagent"], msg["text"] = card, _subagent_text(card)
+    s.stamp(msg)
+    c = s.conversations[rec["parent"]]
+    tasks = [t for t in (c.get("background_tasks") or []) if t["id"] != card["id"]]
+    if status == "running":
+        tasks.append({"id": card["id"], "description": card["description"], "kind": "subagent",
+                      "started_at": card["started_at"], "detail": rec["prompt"]})
+    c["background_tasks"] = tasks
+    s.stamp(c)
+    return card
+
+
+async def t_subagent(request: web.Request) -> web.Response:
+    """The conversation's agent starts a subagent (fake only, 2.35): a `subagent` notice whose card runs, its
+    prompt as the transcript's first message. `status` and `reply` set where it is at once (see
+    `/_test/subagent/{id}`)."""
+    s = S(request)
+    body = await body_of(request)
+    c = s.conversation(body.get("conversation_id"))
+    description, prompt, model = body.get("description"), body.get("prompt"), body.get("model")
+    if not isinstance(description, str) or not description or not isinstance(prompt, str) or not prompt \
+            or (model is not None and not isinstance(model, str)):
+        raise Refusal(400, "bad_request", "description and prompt are nonempty strings; model a string or null")
+    sid = new_id("c")
+    card = {"id": sid, "description": description, "model": model, "status": "running",
+            "started_at": s.now(), "ended_at": None, "summary": None}
+    msg = s.add_message(c, "notice", _subagent_text(card), kind="subagent")
+    msg["subagent"] = card
+    rec = s.subagents[sid] = {"parent": c["id"], "message_id": msg["id"], "prompt": prompt,
+                              "transcript": [_subagent_said(s, sid, "user", prompt)]}
+    card = _subagent_update(s, rec, body)
+    return ok({"subagent": card, "message_id": msg["id"]})
+
+
+async def t_subagent_update(request: web.Request) -> web.Response:
+    """A subagent's card moves on (fake only, 2.35): `status`, and `reply` adds its reply to the transcript."""
+    s = S(request)
+    rec = s.subagents.get(request.match_info["id"])
+    if rec is None:
+        raise Refusal(404, "not_found", "no such subagent")
+    return ok({"subagent": _subagent_update(s, rec, await body_of(request))})
+
+
+async def list_subagents(request: web.Request) -> web.Response:
+    """`GET /conversations/{id}/subagents` (2.35)."""
+    s = S(request)
+    c = s.conversation(request.match_info["id"])
+    cards = [s.messages[r["message_id"]]["subagent"] for r in s.subagents.values()
+             if r["parent"] == c["id"] and r["message_id"] in s.messages]
+    return ok({"subagents": sorted(cards, key=lambda card: card["started_at"])})
+
+
+async def get_subagent(request: web.Request) -> web.Response:
+    """`GET /conversations/{id}/subagents/{subagent}` (2.35): its card and transcript."""
+    s = S(request)
+    c = s.conversation(request.match_info["id"])
+    rec = s.subagents.get(request.match_info["subagent"])
+    if rec is None or rec["parent"] != c["id"] or rec["message_id"] not in s.messages:
+        raise Refusal(404, "not_found", "That subagent is not there (any more).")
+    return ok({"subagent": s.messages[rec["message_id"]]["subagent"], "messages": rec["transcript"]})
+
+
 async def t_secret_get(request: web.Request) -> web.Response:
     """A secret request as it is now, with the value the user gave (fake only)."""
     s = S(request)
@@ -3191,6 +3288,8 @@ def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Appli
         web.post(f"{a}/conversations/{{id}}/compact", compact_conversation),
         web.post(f"{a}/conversations/{{id}}/read", read_conversation),
         web.post(f"{a}/conversations/{{id}}/unread", unread_conversation),
+        web.get(f"{a}/conversations/{{id}}/subagents", list_subagents),
+        web.get(f"{a}/conversations/{{id}}/subagents/{{subagent}}", get_subagent),
         web.get(f"{a}/conversations/{{id}}/messages", get_messages),
         web.post(f"{a}/conversations/{{id}}/messages", post_message),
         web.post(f"{a}/uploads", upload), web.get(f"{a}/attachments/{{id}}", get_attachment),
@@ -3225,6 +3324,7 @@ def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Appli
         web.post("/_test/context", t_context),
         web.post(f"{a}/secrets/{{id}}", answer_secret),
         web.post("/_test/secret", t_secret), web.get("/_test/secret/{id}", t_secret_get),
+        web.post("/_test/subagent", t_subagent), web.post("/_test/subagent/{id}", t_subagent_update),
         web.post("/_test/voice", t_voice),
         web.get("/_test/log", t_log), web.post("/_test/dictate/drop", t_dictate_drop),
     ])

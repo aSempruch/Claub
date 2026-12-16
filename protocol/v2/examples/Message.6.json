@@ -21,5 +21,6 @@
     "reason": "To sign in to github.com in the browser and open the repository settings.",
     "state": "pending",
     "expires_at": 1794078630.0
-  }
+  },
+  "subagent": null
 }

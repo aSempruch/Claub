@@ -24,7 +24,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 POLICY_ENV_VAR = "CLAUB_AGY_POLICY_FILE"
-HARNESS_SERVERS = frozenset({"schedules", "memory", "voice", "reach", "topics", "pages"})
+HARNESS_SERVERS = frozenset({"schedules", "memory", "voice", "reach", "topics", "pages", "subagents"})
 SHELL_TOOLS = frozenset({"run_command", "manage_task", "send_command_input", "command_status"})
 READ_TOOLS = frozenset({"read_file", "view_file", "view_file_outline", "view_code_item", "list_dir", "find_by_name", "grep_search"})
 WRITE_TOOLS = frozenset({"write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content"})

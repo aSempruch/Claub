@@ -2,7 +2,7 @@
 
 ``combine_mcp_apps`` assembles one Starlette app: schedules at ``/mcp``, each
 agent's voice server at ``/voice/{name}/mcp``, memory at ``/memory/mcp``,
-topics at ``/topics/mcp``, reach at ``/reach/mcp`` and pages at ``/pages/mcp``. Each agent gets its *own* voice server, so the
+topics at ``/topics/mcp``, reach at ``/reach/mcp``, pages at ``/pages/mcp`` and subagents at ``/subagents/mcp``. Each agent gets its *own* voice server, so the
 caller's identity comes from the mount path rather than a header.
 
 It also answers ``GET /healthz`` (the container healthcheck, open: it returns
@@ -76,7 +76,7 @@ TEXT_SELF_DESCRIPTION = (
 
 # The harness's own MCP servers. Claub builds their entries for each process
 # (``harness_mcp_config``); claub.yaml may not define a server of these names.
-HARNESS_SERVERS = ("schedules", "memory", "voice", "reach", "topics", "pages")
+HARNESS_SERVERS = ("schedules", "memory", "voice", "reach", "topics", "pages", "subagents")
 
 
 class HarnessAuth:
@@ -161,7 +161,7 @@ def _bearer(request: Request) -> str:
 
 def harness_mcp_config(
     port: int, auth: HarnessAuth, agent: str, conversation: str, *, reach: bool, pages: bool = False,
-    schedules: bool = True,
+    schedules: bool = True, subagents: bool = True,
 ) -> dict:
     """The ``--mcp-config`` of a process's harness servers, naming its agent and conversation.
 
@@ -169,7 +169,8 @@ def harness_mcp_config(
     process's bearer token (``HarnessAuth.headers``); the file goes to a 0600
     private file, never argv. ``reach`` is left out on instances without the
     app, ``pages`` on those whose app hosts no pages (``app.url``) and
-    ``schedules`` with ``schedules.enabled: false``, where they are not mounted.
+    ``schedules`` with ``schedules.enabled: false``, where they are not mounted. A subagent's process gets
+    neither ``schedules``, ``reach`` nor ``subagents`` (*subagents* false: ``subagents``).
     """
     base = f"http://127.0.0.1:{port}"
     headers = auth.headers(agent, conversation)
@@ -179,6 +180,8 @@ def harness_mcp_config(
         paths["reach"] = "/reach/mcp"
     if pages:
         paths["pages"] = "/pages/mcp"
+    if subagents:
+        paths["subagents"] = "/subagents/mcp"
     return {"mcpServers": {
         name: {"type": "http", "url": base + path, "headers": dict(headers)} for name, path in paths.items()
     }}
@@ -311,7 +314,7 @@ def secret_endpoint(auth: HarnessAuth, agent_of: Callable[[str], str | None],
 def combine_mcp_apps(
     schedules_app, voice_app=None, memory_app=None, reach_app=None,
     status: Callable[[], dict] | None = None, topics_app=None, pages_app=None, *, auth: HarnessAuth,
-    secret: Callable[[Request], Awaitable[Response]] | None = None,
+    secret: Callable[[Request], Awaitable[Response]] | None = None, subagents_app=None,
 ) -> Starlette:
     """Serve schedules at /mcp, the voice app at /voice/mcp, the memory app
     at /memory/mcp, topics at /topics/mcp, the reach app at /reach/mcp and
@@ -323,7 +326,7 @@ def combine_mcp_apps(
     connector and ``pages_app`` on those without pages. A path no mount claims, such as the removed
     ``/agents/{name}/mcp``, gets a 404.
     """
-    apps = [a for a in (voice_app, memory_app, reach_app, topics_app, pages_app, schedules_app) if a]
+    apps = [a for a in (voice_app, memory_app, reach_app, topics_app, pages_app, subagents_app, schedules_app) if a]
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
@@ -354,6 +357,8 @@ def combine_mcp_apps(
         routes.append(Mount("/topics", app=topics_app))
     if pages_app:
         routes.append(Mount("/pages", app=pages_app))
+    if subagents_app:
+        routes.append(Mount("/subagents", app=subagents_app))
     if schedules_app:
         routes.append(Mount("/", app=schedules_app))
     return Starlette(routes=routes, lifespan=lifespan)

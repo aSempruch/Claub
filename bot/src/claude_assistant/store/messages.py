@@ -29,8 +29,9 @@ from claude_assistant.store.db import Database
 
 ROLES = ("user", "agent", "notice")
 # A notice's kind (``messages.notice``): a failed turn, Claub's own remark, a turn's activity, a call,
-# a compaction of the conversation's context, a secret its agent asks the user for (``secret_requests``).
-NOTICES = ("failure", "note", "activity", "call", "compaction", "secret", "wake")
+# a compaction of the conversation's context, a secret its agent asks the user for (``secret_requests``), a
+# subagent its agent started (``subagents``: the notice carries its card).
+NOTICES = ("failure", "note", "activity", "call", "compaction", "secret", "wake", "subagent")
 # What a client's send did (``messages.disposition``).
 DISPOSITIONS = ("started", "queued", "steered")
 # Turn states, in the order a turn goes through them.
@@ -72,6 +73,8 @@ class Message:
     summary: str | None = field(default=None, compare=False)
     # Schema 17: a ``secret`` notice's request (``secret_requests.SecretRequest`` as JSON), never its value.
     secret: str | None = field(default=None, compare=False)
+    # Schema 22: a ``subagent`` notice's card (``subagents``, JSON ``{id, description, model, status, ...}``).
+    subagent: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -95,6 +98,7 @@ class Messages:
         turn_id: int | None = None, reminder_id: str | None = None, attachments: Iterable[str] = (),
         at: float | None = None, client_id: str | None = None, source: str | None = None, notice: str | None = None,
         activity: str | None = None, summary: str | None = None, secret: str | None = None,
+        subagent: str | None = None,
     ) -> Message:
         """Write one message, claiming *attachments* (upload ids) and drawing its ``seq``, in one transaction.
 
@@ -119,10 +123,10 @@ class Messages:
             seq = self._db.next_seq("message", conversation_id, at=at)
             cursor = self._db.execute(
                 "INSERT INTO messages(seq, conversation_id, turn_id, role, kind, shown, said, reminder_id, at,"
-                " client_id, source, notice, activity, summary, secret)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " client_id, source, notice, activity, summary, secret, subagent)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (seq, conversation_id, turn_id, role, kind, shown, said, reminder_id, at, client_id, source, notice,
-                 activity, summary, secret),
+                 activity, summary, secret, subagent),
             )
             message_id = int(cursor.lastrowid)
             self._claim(message_id, attachments)
@@ -167,6 +171,37 @@ class Messages:
                 return None
             seq = self._db.next_seq("message", row["conversation_id"])
             self._db.execute("UPDATE messages SET secret=?, seq=? WHERE id=?", (secret, seq, message_id))
+            return self._get(message_id)
+
+    def subagent_card(self, conversation_id: str, subagent_id: str) -> Message | None:
+        """The ``subagent`` notice of *conversation_id* carrying subagent *subagent_id*'s card."""
+        rows = self._db.all(
+            "SELECT * FROM messages WHERE conversation_id=? AND notice='subagent' AND json_extract(subagent, '$.id')=?"
+            " ORDER BY id DESC LIMIT 1", (conversation_id, subagent_id))
+        return self._with_attachments(rows)[0] if rows else None
+
+    def subagent_cards(self, conversation_id: str | None = None, *, status: str | None = None) -> list[Message]:
+        """The ``subagent`` notices of *conversation_id* (every conversation's when None), oldest first; only those
+        whose card's status is *status* when given."""
+        where, args = ["notice='subagent'", "subagent IS NOT NULL"], []
+        if conversation_id is not None:
+            where.append("conversation_id=?")
+            args.append(conversation_id)
+        if status is not None:
+            where.append("json_extract(subagent, '$.status')=?")
+            args.append(status)
+        return self._with_attachments(self._db.all(f"SELECT * FROM messages WHERE {' AND '.join(where)} ORDER BY id",
+                                                   args))
+
+    def set_subagent(self, message_id: int, card: str, shown: str) -> Message:
+        """Replace a ``subagent`` notice's card (JSON) and text; it gets a new ``seq``, in one transaction."""
+        with self._db.transaction():
+            row = self._db.one("SELECT conversation_id FROM messages WHERE id=? AND notice='subagent'", (message_id,))
+            if row is None:
+                raise KeyError(f"unknown subagent notice {message_id!r}")
+            seq = self._db.next_seq("message", row["conversation_id"])
+            self._db.execute("UPDATE messages SET subagent=?, shown=?, seq=? WHERE id=?",
+                             (card, shown, seq, message_id))
             return self._get(message_id)
 
     def pending_secrets(self) -> list[Message]:
@@ -244,7 +279,7 @@ class Messages:
                 attachments=tuple(by_message.get(r["id"], ())),
                 client_id=r["client_id"], disposition=r["disposition"], steered=bool(r["steered"]),
                 source=r["source"], notice=r["notice"], activity=r["activity"], summary=r["summary"],
-                secret=r["secret"],
+                secret=r["secret"], subagent=r["subagent"],
             )
             for r in rows
         ]

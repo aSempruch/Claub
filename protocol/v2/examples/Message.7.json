@@ -1,0 +1,28 @@
+{
+  "id": "m_40400",
+  "order": 40400,
+  "conversation_id": "c_01JD0000ROTH",
+  "turn_id": null,
+  "role": "notice",
+  "kind": "subagent",
+  "text": "Subagent “Audit the dependencies” (gemini-4-neon) running",
+  "activity": null,
+  "attachments": [],
+  "reminder_id": null,
+  "client_id": null,
+  "steered": false,
+  "source": null,
+  "at": 1794078030.0,
+  "seq": 5200,
+  "summary": null,
+  "secret": null,
+  "subagent": {
+    "id": "c_01JFSUB0AUDIT",
+    "description": "Audit the dependencies",
+    "model": "gemini-4-neon",
+    "status": "running",
+    "started_at": 1794078000.0,
+    "ended_at": null,
+    "summary": null
+  }
+}

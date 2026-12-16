@@ -22,11 +22,12 @@ from claude_assistant.store.db import Database
 from claude_assistant.store.derive import LIVE_S, Derived, Facts, derive
 from claude_assistant.store.ids import new_id
 
-ORIGINS = ("chat", "quick", "voice", "schedule", "heartbeat", "reminder", "memory", "agent", "api")
+ORIGINS = ("chat", "quick", "voice", "schedule", "heartbeat", "reminder", "memory", "agent", "api", "subagent")
 # What the runtime is doing with a conversation (whether it is closed is ``closed_by``).
 STATES = ("running", "queued", "waiting", "scheduled", "idle")
-# Origins whose conversations clients and memory search do not list.
-HIDDEN_ORIGINS = ("memory",)
+# Origins whose conversations clients and memory search do not list. A subagent's (``subagents``) is seen only
+# through its parent's card.
+HIDDEN_ORIGINS = ("memory", "subagent")
 # Protocol v2 shows the conversations the app connector has (plan step 4, decision 6).
 SHOWN_CONNECTOR = "app"
 _SHOWN = ("c.hidden = 0 AND EXISTS (SELECT 1 FROM connector_links l"
@@ -140,6 +141,8 @@ class Conversation:
     # Schema 21: ephemeral (protocol 2.32): its topic's ``ephemeral`` setting was on when it was made; the apps
     # leave it out of Recent and ``expired`` finds it a day after it went quiet, unless ``set_ephemeral`` kept it.
     ephemeral: bool = False
+    # Schema 22: a subagent's parent, the conversation whose agent started it (``subagents``); None for the rest.
+    parent_id: str | None = None
 
     @property
     def trashed(self) -> bool:
@@ -163,6 +166,7 @@ def _conversation(row: sqlite3.Row) -> Conversation:
         start_dir=row["start_dir"], voice_model_override=row["voice_model_override"],
         background=_json_list(row["background"]), pinned_links=_json_list(row["pinned_links"]),
         model=row["model"], effort_override=row["effort_override"], ephemeral=bool(row["ephemeral"]),
+        parent_id=row["parent_id"],
     )
 
 
@@ -206,11 +210,13 @@ class Conversations:
     def create(
         self, topic_id: str, origin: str, *, link: tuple[str, str | None] | None = None,
         title: str | None = None, title_provisional: bool = False, start_dir: str | None = None,
-        conversation_id: str | None = None,
+        conversation_id: str | None = None, parent_id: str | None = None,
     ) -> Conversation:
         """A new conversation in *topic_id*, with its connector *link* in the same transaction (an external id
         of None: the connector calls it by its core id, as the app does), starting in *start_dir* if given.
-        It is *conversation_id* when given: the id reserved for a prepared agent (``AgentRuntime.prepare``)."""
+        It is *conversation_id* when given: the id reserved for a prepared agent (``AgentRuntime.prepare``).
+        A subagent's (origin ``subagent``) names its *parent_id* and is always ephemeral: it goes a day after it
+        went quiet (``expired``)."""
         if origin not in ORIGINS:
             raise ValueError(f"unknown origin {origin!r}")
         now = time.time()
@@ -218,10 +224,11 @@ class Conversations:
         with self._db.transaction():
             self._db.execute(
                 "INSERT INTO conversations(id, topic_id, origin, title, title_provisional, hidden,"
-                " created_at, updated_at, last_activity_at, live, start_dir, ephemeral)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+                " created_at, updated_at, last_activity_at, live, start_dir, ephemeral, parent_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
                 (conversation_id, topic_id, origin, title, int(title_provisional and title is not None),
-                 int(origin in HIDDEN_ORIGINS), now, now, now, start_dir, int(self._ephemeral_topic(topic_id))),
+                 int(origin in HIDDEN_ORIGINS), now, now, now, start_dir,
+                 int(origin == "subagent" or self._ephemeral_topic(topic_id)), parent_id),
             )
             if link is not None:
                 self.link(conversation_id, link[0], link[1] or conversation_id)
@@ -253,6 +260,9 @@ class Conversations:
             " AND NOT EXISTS (SELECT 1 FROM reminders r WHERE r.conversation_id = c.id AND r.state IN ('open', 'snoozed'))"
             " AND NOT EXISTS (SELECT 1 FROM schedules s WHERE s.conversation_id = c.id AND s.state = 'active')"
             " AND NOT EXISTS (SELECT 1 FROM continuations k WHERE k.conversation_id = c.id AND k.state = 'pending')"
+            # A subagent waits while its parent is doing something.
+            " AND NOT EXISTS (SELECT 1 FROM conversations p WHERE p.id = c.parent_id"
+            " AND (p.state != 'idle' OR p.background IS NOT NULL))"
             + (f" AND c.id NOT IN ({_marks(pinned)})" if pinned else ""),
             [now - idle_s, *pinned])
         return [_conversation(r) for r in rows]
@@ -266,9 +276,13 @@ class Conversations:
             row = self._db.one("SELECT topic_id FROM conversations WHERE id=?", (conversation_id,))
             if row is None:
                 raise KeyError(conversation_id)
+            # Its subagents go with it (their rows by the foreign key), their transcripts too.
+            family = [conversation_id, *(r["id"] for r in self._db.all(
+                "SELECT id FROM conversations WHERE parent_id=?", (conversation_id,)))]
             sessions = [(r["session_id"], r["cwd"], r["backend"] or "claude") for r in self._db.all(
-                "SELECT session_id, cwd, backend FROM sessions WHERE conversation_id=?", (conversation_id,))]
-            self._db.execute("DELETE FROM reminders WHERE conversation_id=?", (conversation_id,))
+                f"SELECT session_id, cwd, backend FROM sessions WHERE conversation_id IN ({_marks(family)})", family)]
+            self._db.execute(f"DELETE FROM reminders WHERE conversation_id IN ({_marks(family)})", family)
+            self._db.execute("DELETE FROM conversations WHERE parent_id=?", (conversation_id,))
             self._db.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
             restamp_topics(self._db, [row["topic_id"]])
             return sessions
@@ -276,6 +290,11 @@ class Conversations:
     def get(self, conversation_id: str) -> Conversation | None:
         row = self._db.one("SELECT * FROM conversations WHERE id=?", (conversation_id,))
         return _conversation(row) if row else None
+
+    def children(self, conversation_id: str) -> list[Conversation]:
+        """The subagents of *conversation_id*, oldest first."""
+        return [_conversation(r) for r in self._db.all(
+            "SELECT * FROM conversations WHERE parent_id=? ORDER BY created_at, id", (conversation_id,))]
 
     def get_many(self, ids: Iterable[str]) -> dict[str, Conversation]:
         """The conversations among *ids* that exist, by id (``get`` for many, a query per 400)."""

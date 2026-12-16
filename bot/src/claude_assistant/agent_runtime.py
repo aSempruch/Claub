@@ -275,6 +275,9 @@ class AgentRuntime:
             [str, str, int | None], contextlib.AbstractAsyncContextManager[OnEvent | None]] | None = None
         # Each conversation's state when its last turn ended (Claude only).
         self._idle_convs: dict[str, IdleConversation] = {}
+        # A conversation's background entries besides its process's own (``Subagents.entries``: its running
+        # subagents), stored with them (``refresh_background``).
+        self.extra_background: Callable[[str], list[dict]] = lambda conv: []
         # The prepared agents, by topic (``prepare``), and their starts in progress.
         self._prepared: dict[str, _Prepared] = {}
         self._preparing: set[asyncio.Task] = set()
@@ -472,13 +475,31 @@ class AgentRuntime:
         if current is not slot and (tasks or (current is not None and current.process is not None
                                               and current.process.background)):
             return
-        try:
-            self.store.conversations.set_background(slot.conv, [asdict(task) for task in tasks])
-        except Exception:
-            log.exception("Could not store the background tasks of %s", slot.conv)
+        self._store_background(slot.conv, [asdict(task) for task in tasks])
         if current is slot and not tasks and slot.running is None and slot.process is not None:
             slot.last_activity = time.monotonic()
             slot.idle_deadline = slot.last_activity + slot.process.reap_threshold
+
+    def _store_background(self, conv: str, tasks: list[dict]) -> None:
+        """Store *conv*'s background entries: its process's *tasks*, then the others (``extra_background``)."""
+        try:
+            self.store.conversations.set_background(conv, tasks + self.extra_background(conv))
+        except Exception:
+            log.exception("Could not store the background tasks of %s", conv)
+
+    def refresh_background(self, conv: str) -> None:
+        """Store *conv*'s background entries again after its others changed (a subagent started or ended). Not
+        while Claub stops: what is stored then tells the next start what the stop cut off."""
+        if self._stopping_all:
+            return
+        process = self.process_of(conv)
+        tasks = list(process.background) if process is not None and process.is_alive else []
+        self._store_background(conv, [asdict(task) if not isinstance(task, dict) else task for task in tasks])
+
+    @property
+    def stopping(self) -> bool:
+        """Whether Claub is stopping (``stop_all``): turns that end now were cut off, not finished."""
+        return self._stopping_all
 
     async def _unprompted(self, agent: str, conv: str, result: TurnResult, turn: int | None = None) -> None:
         """A turn *conv*'s process ran on its own ended: record its reply and have the conversation show it."""
@@ -747,10 +768,10 @@ class AgentRuntime:
         ]
         if not idle:
             return False, None
-        # A prepared agent goes first (nothing is lost but the head start), one running background tasks last:
-        # stopping it ends them.
-        victim = min(idle, key=lambda slot: (self._prepared_of(slot.conv) is None, bool(slot.process.background),
-                                             slot.last_activity))
+        # A prepared agent goes first (nothing is lost but the head start), then an idle subagent (its session is
+        # kept), one running background tasks last: stopping it ends them.
+        victim = min(idle, key=lambda slot: (self._prepared_of(slot.conv) is None, not self._is_subagent(slot.conv),
+                                             bool(slot.process.background), slot.last_activity))
         if (prepared := self._prepared_of(victim.conv)) is not None:
             log.info("Stopping the agent prepared for topic %s (%s) to make room", prepared.topic_id, victim.agent)
         elif victim.process.background:
@@ -759,6 +780,10 @@ class AgentRuntime:
         else:
             log.info("Stopping the idle process of %s (%s) to make room", victim.conv, victim.agent)
         return True, self._drop(victim)
+
+    def _is_subagent(self, conv: str) -> bool:
+        conversation = self.store.conversations.get(conv)
+        return conversation is not None and conversation.parent_id is not None
 
     def _dispatch(self) -> None:
         """Hand slots to waiting turns, by priority then arrival.

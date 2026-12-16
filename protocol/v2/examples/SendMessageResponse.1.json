@@ -23,7 +23,8 @@
     "at": 1794078001.0,
     "seq": 5125,
     "summary": null,
-    "secret": null
+    "secret": null,
+    "subagent": null
   },
   "disposition": "steered",
   "turn_id": "u_8812"

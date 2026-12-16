@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 34
+    "minor": 35
   },
   "$defs": {
     "Step": {
@@ -131,7 +131,7 @@
       "x-unknown": "notice"
     },
     "MessageKind": {
-      "description": "`text` for user and agent messages; a notice is `activity`, `failure`, `note`, `call`, `compaction` (Claub compacted the conversation's context, since 2.16; also one the user asked for with `POST /conversations/{id}/compact`, since 2.26) `secret` (its agent asks the user for a password or token, since 2.18; the message's `secret` says which) or `wake` (Claub started a turn of its own after a restart: a continuation the agent set before a deploy, or a restart that ended its background tasks; the text says why, since 2.19).",
+      "description": "`text` for user and agent messages; a notice is `activity`, `failure`, `note`, `call`, `compaction` (Claub compacted the conversation's context, since 2.16; also one the user asked for with `POST /conversations/{id}/compact`, since 2.26) `secret` (its agent asks the user for a password or token, since 2.18; the message's `secret` says which) or `wake` (Claub started a turn of its own after a restart: a continuation the agent set before a deploy, or a restart that ended its background tasks; the text says why, since 2.19, since 2.19) or `subagent` (its agent started a subagent; the message's `subagent` is its card, since 2.35).",
       "type": "string",
       "enum": [
         "text",
@@ -141,7 +141,8 @@
         "call",
         "compaction",
         "secret",
-        "wake"
+        "wake",
+        "subagent"
       ],
       "x-unknown": "note"
     },
@@ -603,7 +604,7 @@
           "type": "string"
         },
         "kind": {
-          "description": "Claude Code's task type: `local_bash` (a command), `local_agent` (a subagent), `monitor_mcp` (a monitor), or another; show it as a word, unknown ones as a task.",
+          "description": "Claude Code's task type: `local_bash` (a command), `local_agent` (a subagent), `monitor_mcp` (a monitor), or another; show it as a word, unknown ones as a task; `subagent` (since 2.35) is a Claub subagent of the conversation: its `id` is the subagent's, as in `Subagent.id`.",
           "type": "string"
         },
         "started_at": {
@@ -1124,6 +1125,17 @@
               "type": "null"
             }
           ]
+        },
+        "subagent": {
+          "description": "Since 2.35: on a `subagent` notice, the card of the subagent it shows; it changes (and the message gets a new `seq`) as the subagent runs, finishes or is messaged again. Null or absent on every other message.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Subagent"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -1174,6 +1186,106 @@
         "reason",
         "state",
         "expires_at"
+      ],
+      "additionalProperties": false
+    },
+    "SubagentStatus": {
+      "description": "Where a subagent is (2.35): `running` (a turn of it runs or waits), `completed` (its last turn finished and handed back), `failed` (its last turn failed; the handback says why), `stopped` (its agent or the user stopped it) or `interrupted` (a restart ended its turn; its agent can resume it).",
+      "type": "string",
+      "enum": [
+        "running",
+        "completed",
+        "failed",
+        "stopped",
+        "interrupted"
+      ],
+      "x-unknown": "completed"
+    },
+    "Subagent": {
+      "description": "A subagent: a background agent a conversation's agent started (2.35, capability `subagents`). It runs in a hidden conversation of the same topic, which no list shows; its card is a `subagent` notice in the conversation that started it, and `GET /conversations/{id}/subagents/{subagent}` reads its transcript.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Its id (a hidden conversation's id).",
+          "type": "string"
+        },
+        "description": {
+          "description": "Its 3-5 word label, in its agent's words.",
+          "type": "string"
+        },
+        "model": {
+          "description": "The model it runs on, as `/models` names it; null when unknown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/SubagentStatus"
+        },
+        "started_at": {
+          "description": "When it was started (Unix seconds).",
+          "type": "number"
+        },
+        "ended_at": {
+          "description": "When its last turn ended (Unix seconds); null while it runs.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "summary": {
+          "description": "The first line of its last reply; null before one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "description",
+        "model",
+        "status",
+        "started_at",
+        "ended_at",
+        "summary"
+      ],
+      "additionalProperties": false
+    },
+    "SubagentList": {
+      "description": "`GET /conversations/{id}/subagents` (2.35): the conversation's subagents, oldest first.",
+      "type": "object",
+      "properties": {
+        "subagents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Subagent"
+          }
+        }
+      },
+      "required": [
+        "subagents"
+      ],
+      "additionalProperties": false
+    },
+    "SubagentTranscript": {
+      "description": "`GET /conversations/{id}/subagents/{subagent}` (2.35): one subagent's card and what was said in it, oldest first: the prompt and messages its agent gave it (`role` `user`) and its replies (`role` `agent`), read-only. `404` `not_found` once it expired (a day after it went quiet) or when it is not this conversation's.",
+      "type": "object",
+      "properties": {
+        "subagent": {
+          "$ref": "#/$defs/Subagent"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Message"
+          }
+        }
+      },
+      "required": [
+        "subagent",
+        "messages"
       ],
       "additionalProperties": false
     },
@@ -1714,7 +1826,7 @@
           "type": "string"
         },
         "capabilities": {
-          "description": "Any of `calls`, `ask`, `dictate`, `dictate_resume` (2.11: `/dictate?dictation=<id>` resumes a dictation whose socket dropped; see `DictateFrame`), `dictate_marks` (2.25: `DictateMark` and `DictateUnmark` place attached files in the transcript), `speech` (2.31: `GET /messages/{id}/speech` streams an agent's reply, its summary when it has one, spoken in its topic's voice as 16 kHz mono s16le PCM (`audio/L16`); `204` when it says nothing aloud, `400` for a message that is not an agent's, `503` `voice_unavailable`), `prepare` (2.33: `POST /topics/{id}/prepare`, see `PrepareResponse`), `webpush`, `instructions`, `route`, `top_level`; a client hides what is missing and ignores what it does not know.",
+          "description": "Any of `calls`, `ask`, `dictate`, `dictate_resume` (2.11: `/dictate?dictation=<id>` resumes a dictation whose socket dropped; see `DictateFrame`), `dictate_marks` (2.25: `DictateMark` and `DictateUnmark` place attached files in the transcript), `speech` (2.31: `GET /messages/{id}/speech` streams an agent's reply, its summary when it has one, spoken in its topic's voice as 16 kHz mono s16le PCM (`audio/L16`); `204` when it says nothing aloud, `400` for a message that is not an agent's, `503` `voice_unavailable`), `prepare` (2.33: `POST /topics/{id}/prepare`, see `PrepareResponse`), `subagents` (2.35: `GET /conversations/{id}/subagents` and `GET /conversations/{id}/subagents/{subagent}`, see `Subagent`), `webpush`, `instructions`, `route`, `top_level`; a client hides what is missing and ignores what it does not know.",
           "type": "array",
           "items": {
             "type": "string"
@@ -4408,6 +4520,70 @@
         "secret",
         "message_id",
         "value"
+      ],
+      "additionalProperties": false
+    },
+    "TestSubagentRequest": {
+      "description": "`POST /_test/subagent` (the fake only, feature `subagents`; 2.35): the conversation's agent starts a subagent, as its `start_subagent` tool does. The fake stores a `subagent` notice whose card is `running`, with the prompt as the transcript's first message and the subagent among the conversation's background tasks; `status` and `reply` move it on at once, as `POST /_test/subagent/{id}` does.",
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/SubagentStatus"
+        },
+        "reply": {
+          "description": "Its reply, added to its transcript; its first line becomes the card's `summary`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "description",
+        "prompt"
+      ],
+      "additionalProperties": false
+    },
+    "TestSubagentUpdateRequest": {
+      "description": "`POST /_test/subagent/{id}` (the fake only, 2.35): the subagent's card moves to `status` (a status other than `running` ends it and takes it off the background tasks), and `reply` adds its reply to its transcript.",
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/SubagentStatus"
+        },
+        "reply": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "TestSubagentResponse": {
+      "description": "`POST /_test/subagent` and `POST /_test/subagent/{id}` (the fake only): the card, and (when it was made) its notice's id.",
+      "type": "object",
+      "properties": {
+        "subagent": {
+          "$ref": "#/$defs/Subagent"
+        },
+        "message_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "subagent"
       ],
       "additionalProperties": false
     },

@@ -638,6 +638,15 @@ _V21 = ("ALTER TABLE conversations ADD COLUMN ephemeral INTEGER NOT NULL DEFAULT
         "DROP TRIGGER v3_conversations_update;\n"
         + _update_trigger("conversations", _V21_CONVERSATION_COLUMNS))
 
+# 22 (2026-12-16): subagents (protocol 2.35; docs/superpowers/specs/2026-12-16-subagents-design.md). A subagent is a
+# hidden conversation of its parent's topic: ``parent_id`` names the conversation whose agent started it (deleting
+# the parent deletes it), and the parent's ``subagent`` notice carries its card, JSON ``{id, description, model,
+# status, started_at, ended_at, summary}``, NULL on every other message. Neither is a wire column of conversations.
+_V22 = ("ALTER TABLE conversations ADD COLUMN parent_id TEXT REFERENCES conversations(id) ON DELETE CASCADE;\n"
+        "CREATE INDEX conversations_by_parent ON conversations(parent_id) WHERE parent_id IS NOT NULL;\n"
+        "ALTER TABLE messages ADD COLUMN subagent TEXT;\n"
+        "CREATE INDEX messages_subagent_cards ON messages(conversation_id) WHERE subagent IS NOT NULL;")
+
 MIGRATIONS: tuple[str, ...] = (
-    _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19, _V20, _V21,
+    _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19, _V20, _V21, _V22,
 )

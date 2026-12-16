@@ -60,6 +60,8 @@ from claude_assistant.memory_server import create_memory_server
 from claude_assistant.reach import ReachStore
 from claude_assistant.reach_engine import ReachEngine
 from claude_assistant.reach_server import create_reach_server
+from claude_assistant.subagents import Subagents
+from claude_assistant.subagents_server import create_subagents_server
 from claude_assistant.topics_server import create_topics_server
 from claude_assistant.pages_server import create_pages_server
 from claude_assistant.turn_events import OnEvent
@@ -162,6 +164,8 @@ class ClaubCore:
         self.voice = VoiceCalls(self)
         # Schedule firings, heartbeat wakes, memory tidy-ups, continuations and restart wakes.
         self.scheduled_turns = ScheduledTurns(self)
+        # Background subagents the agents start, and their handbacks (``subagents``).
+        self.subagents = Subagents(self)
         self._reach_task: asyncio.Task | None = None
         self._link_task: asyncio.Task | None = None
         self._warm_models = warm_models
@@ -260,8 +264,14 @@ class ClaubCore:
             log.warning("Ended %d turn(s) left open by the last stop as interrupted", interrupted)
         # Background tasks ended with the last stop: their conversations are woken below, once the connectors can post.
         # One with a continuation from before this start gets that instead: it expected the restart.
+        # A subagent's own tasks are left for its parent's wake, which lists the subagent itself.
         cut_off = [(conv, tasks) for conv, tasks in self.runtime.store.conversations.with_background()
-                   if (c := self.runtime.store.continuations.pending(conv)) is None or c.created_at >= self._started_at]
+                   if not self._is_subagent(conv, clear=True)
+                   and ((c := self.runtime.store.continuations.pending(conv)) is None
+                        or c.created_at >= self._started_at)]
+        if interrupted_subagents := self.subagents.interrupted_by_restart():
+            log.warning("The last stop interrupted %d subagent(s): %s", len(interrupted_subagents),
+                        ", ".join(interrupted_subagents))
         # Queued and running turns lived in memory; none survived the stop.
         self.runtime.store.conversations.reset_states()
         if self.config.schedules_enabled:
@@ -483,6 +493,7 @@ class ClaubCore:
             self._continuations.stop()
         if self._restart_wakes is not None:
             self._restart_wakes.cancel()
+        await self.subagents.close()
         await self.runtime.stop_all()
         self.runtime.archives.close()
         self.health.close()
@@ -495,6 +506,9 @@ class ClaubCore:
         A conversation no connector shows (a schedule firing that never
         posted) is only logged.
         """
+        if self._is_subagent(conv):
+            log.warning("The process of %s's subagent %s died; its next turn starts it again", agent, conv)
+            return
         try:
             connector = self.owner(conv)
         except KeyError:
@@ -502,6 +516,15 @@ class ClaubCore:
             return
         if not await connector.note(agent, conv, Notice("note", AGENT_DIED.format(name=agent))):
             log.warning("Could not report the death of %s's process in %s", agent, conv)
+
+    def _is_subagent(self, conv: str, *, clear: bool = False) -> bool:
+        """Whether *conv* is a subagent (``subagents``); with *clear*, its stored background entries go."""
+        conversation = self.runtime.store.conversations.get(conv)
+        if conversation is None or conversation.parent_id is None:
+            return False
+        if clear:
+            self.runtime.store.conversations.set_background(conv, [])
+        return True
 
     async def _compact_idle_conversations(self) -> None:
         """Compact large conversations shortly before their prompt cache expires. A pass that fails is logged and
@@ -767,6 +790,7 @@ class ClaubCore:
         # Only where the app connector hosts pages (app.url): elsewhere agents never get the tools.
         pages = self.runtime.builder.pages
         pages_mcp = create_pages_server(pages, self.runtime.known, auth=auth) if pages is not None else None
+        subagents_mcp = create_subagents_server(self.subagents, self.runtime.known, auth=auth)
         return combine_mcp_apps(
             schedules_mcp.http_app(path="/mcp") if schedules_mcp else None,
             voice_app=voice_mcp.http_app(path="/mcp"),
@@ -775,6 +799,7 @@ class ClaubCore:
             status=self.status,
             topics_app=topics_mcp.http_app(path="/mcp"),
             pages_app=pages_mcp.http_app(path="/mcp") if pages_mcp else None,
+            subagents_app=subagents_mcp.http_app(path="/mcp"),
             auth=auth,
             secret=secret_endpoint(auth, self._agent_of_conversation,
                                    lambda: self.secrets.ask if self.secrets is not None else None),
@@ -787,7 +812,7 @@ class ClaubCore:
     async def _start_mcp_server(self) -> None:
         app = self._build_mcp_app()
         log.info(
-            "Starting MCP server on 127.0.0.1:%d (%svoice, memory, topics%s%s)",
+            "Starting MCP server on 127.0.0.1:%d (%svoice, memory, topics, subagents%s%s)",
             self.mcp_port, "schedules, " if self.config.schedules_enabled else "",
             ", reach" if self.config.app_enabled and self.config.schedules_enabled else "",
             ", pages" if self.runtime.builder.pages is not None else "",
@@ -885,6 +910,8 @@ class ClaubCore:
     async def post_unprompted(self, agent: str, conv_id: str, text: str, message_id: int | None) -> None:
         """Post the reply of a turn conversation *conv_id*'s process ran on its own (a message from another Claude
         Code session) there, unless [NO_POST]; a conversation no connector shows gets a place through ``outreach``."""
+        if self.subagents.turn_ran_on_its_own(agent, conv_id, text):
+            return  # handed back to its parent
         if "[NO_POST]" in text:
             log.info("Agent %s opted out of posting (a turn it ran on its own)", agent)
             return

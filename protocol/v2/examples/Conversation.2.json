@@ -60,7 +60,8 @@
     "at": 1794078030.0,
     "seq": 5131,
     "summary": null,
-    "secret": null
+    "secret": null,
+    "subagent": null
   },
   "last_activity_at": 1794078100.5,
   "model_override": null,

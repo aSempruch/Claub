@@ -1,9 +1,11 @@
-"""Protocol v2's conversation routes: list, get, patch, move, promote, trash/restore, clear, compact, read/unread and interrupt."""
+"""Protocol v2's conversation routes: list, get, patch, move, promote, trash/restore, clear, compact, read/unread,
+interrupt and a conversation's subagents."""
 from __future__ import annotations
 
 import base64
 import binascii
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from starlette.requests import Request
@@ -12,6 +14,7 @@ from starlette.responses import JSONResponse, Response
 from claude_assistant.app_v2.request import Refusal, flag, int_param, read_body, want
 from claude_assistant.app_wire import parse_message_id
 from claude_assistant.store.topics import BadSetting, Topic, check_setting
+from claude_assistant.subagents import card_json
 
 if TYPE_CHECKING:
     from claude_assistant.app_v2 import AppV2
@@ -161,6 +164,7 @@ class ConversationRoutes:
         """``POST /conversations/{id}/trash``: its running turn is interrupted first; it leaves the lists for the trash."""
         conversation = self.v2.conversation_or_404(request.path_params["id"])
         await self.connector.interrupt(conversation.id)
+        await self.core.subagents.stop_all_of(conversation.id)
         self.store.conversations.trash(conversation.id)
         return JSONResponse(self.v2.conversation_json(conversation.id))
 
@@ -192,6 +196,26 @@ class ConversationRoutes:
         """``POST /conversations/{id}/interrupt``: stop its running turn and drop its queued ones; no notice."""
         conversation = self.v2.conversation_or_404(request.path_params["id"])
         return JSONResponse({"interrupted": await self.connector.interrupt(conversation.id)})
+
+    # --- Subagents (2.35) ---
+
+    async def subagents(self, request: Request) -> Response:
+        """``GET /conversations/{id}/subagents``: its subagents' cards, oldest first."""
+        conversation = self.v2.conversation_or_404(request.path_params["id"])
+        return JSONResponse({"subagents": [card_json(c) for c in self.core.subagents.list(conversation.id)]})
+
+    async def subagent(self, request: Request) -> Response:
+        """``GET /conversations/{id}/subagents/{subagent}``: one subagent's card and its transcript, read-only: what
+        it was told and what it wrote (``said``), oldest first. ``404`` ``not_found`` once it expired."""
+        conversation = self.v2.conversation_or_404(request.path_params["id"])
+        sid = request.path_params["subagent"]
+        card = self.core.subagents.card(conversation.id, sid)
+        sub = self.store.conversations.get(sid)
+        if card is None or sub is None or sub.parent_id != conversation.id:
+            raise Refusal(404, "not_found", "That subagent is not there (any more).")
+        messages = [self.wire.message_json(replace(m, shown=m.said)) for m in self.store.messages.said_in(sid)
+                    if m.role in ("user", "agent")]
+        return JSONResponse({"subagent": card_json(card), "messages": messages})
 
     # --- Reading (spec section 6) ---
 

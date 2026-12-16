@@ -104,6 +104,8 @@ ROUTES: list[tuple[str, str, str | None, dict[int, str | None]]] = [
     ("GET", "/calls/current", None, {200: "CurrentCallResponse"}),
     ("POST", f"/calls/{ID}/decline", None, {204: None}),
     ("POST", f"/secrets/{ID}", "AnswerSecretRequest", {200: "AnswerSecretResponse"}),
+    ("GET", f"/conversations/{ID}/subagents", None, {200: "SubagentList"}),
+    ("GET", f"/conversations/{ID}/subagents/{ID}", None, {200: "SubagentTranscript"}),
 ]
 TEST_ROUTES: list[tuple[str, str, str | None, dict[int, str | None]]] = [
     ("POST", "/reset", "TestResetRequest", {200: "TestOk"}),
@@ -125,6 +127,8 @@ TEST_ROUTES: list[tuple[str, str, str | None, dict[int, str | None]]] = [
     ("POST", "/voice", "TestVoiceRequest", {200: "TestVoiceState"}),
     ("POST", "/secret", "TestSecretRequest", {200: "TestSecretResponse"}),
     ("GET", f"/secret/{ID}", None, {200: "TestSecretResponse"}),
+    ("POST", "/subagent", "TestSubagentRequest", {200: "TestSubagentResponse"}),
+    ("POST", f"/subagent/{ID}", "TestSubagentUpdateRequest", {200: "TestSubagentResponse"}),
 ]
 
 

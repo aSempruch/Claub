@@ -441,6 +441,9 @@ class ProcessBuilder:
         """What tells a process of *agent* which conversation it runs, for ``build_agent_process``. A remote
         process reaches the harness servers at its remote *port*, forwarded to the embedded server here."""
         layout_env = self.layout.env(settings.topic.id if settings is not None else None)
+        conversation = self.store.conversations.get(conv)
+        # A subagent neither schedules, reaches the user nor starts subagents of its own (``subagents``).
+        subagent = conversation is not None and conversation.parent_id is not None
         if self.config.app_enabled:
             # Its tools ask the user for secrets through the app (``secret_requests``).
             layout_env.update(secret_env(port or self.mcp_port, conv, self.harness_auth.token(agent, conv)))
@@ -450,9 +453,11 @@ class ProcessBuilder:
             "layout_env": layout_env,
             # The reminders (reach) climb on their own like schedules fire, so schedules.enabled covers both.
             "harness_mcp": harness_mcp_config(port or self.mcp_port, self.harness_auth, agent, conv,
-                                              reach=self.config.app_enabled and self.config.schedules_enabled,
+                                              reach=(self.config.app_enabled and self.config.schedules_enabled
+                                                     and not subagent),
                                               pages=self.pages is not None,
-                                              schedules=self.config.schedules_enabled),
+                                              schedules=self.config.schedules_enabled and not subagent,
+                                              subagents=not subagent),
         }
 
     def build_voice_process(self, agent: str, conv: str) -> AgentProcess:

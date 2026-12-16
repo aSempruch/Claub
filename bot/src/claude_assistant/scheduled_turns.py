@@ -113,7 +113,7 @@ class ScheduledTurns:
 
     async def turn_in_conversation(
         self, conv_id: str, prompt: str, *, what: str, title_source: str, firing_id: int | None = None,
-        wake: str | None = None,
+        wake: str | None = None, kind: str = "schedule",
     ) -> str:
         """Run a turn Claub started (a continuation, a resume after the limit) in *conv_id*, its own session, and post
         the reply there, unless [NO_POST].
@@ -126,7 +126,7 @@ class ScheduledTurns:
         posted first as a passing ``wake`` notice (a divider in the apps), so
         the user sees why the agent is back without being asked. A failed turn is noted
         in the conversation and raised. *what* names it in the log and the
-        failure note.
+        failure note. *kind* is the turn's (``subagent`` for a subagent's handback; default ``schedule``).
         """
         store = self._core.runtime.store
         conv = store.conversations.get(conv_id)
@@ -153,7 +153,7 @@ class ScheduledTurns:
         replies: list[int] = []
         try:
             turn = await self._core.runtime.run_turn(
-                agent, prompt, conv=conv.id, kind="schedule", on_reply=replies.append, priority="scheduled",
+                agent, prompt, conv=conv.id, kind=kind, on_reply=replies.append, priority="scheduled",
                 **({"firing_id": firing_id} if firing_id is not None else {}),
             )
         except Cleared:
