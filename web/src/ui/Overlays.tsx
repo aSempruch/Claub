@@ -7,6 +7,7 @@ import { ModelEffort } from "./ModelEffort.tsx";
 import { NotSent } from "./NotSent.tsx";
 import { Prompt } from "./Prompt.tsx";
 import { Settings } from "./Settings.tsx";
+import { SubagentTranscriptView } from "./Subagent.tsx";
 import { TopicLog } from "./TopicLog.tsx";
 import { TopicSettings } from "./TopicSettings.tsx";
 
@@ -23,6 +24,7 @@ export function Overlays(props: { app: App }) {
     case "settings": return <Settings />;
     case "not-sent": return <NotSent />;
     case "image": return <ImageViewer name={o.name} url={o.url} />;
+    case "subagent": return <SubagentTranscriptView key={o.subagentId} convId={o.convId} subagentId={o.subagentId} />;
     default: return null;
   }
 }

@@ -309,6 +309,30 @@ button.modelinfo:hover { background: var(--surface-2); }
 .shell.narrow .secretdock .secretcard { padding: 8px 10px; }
 .shell.narrow .secretline.waiting .below { display: none; } /* room for the label; the card is right below */
 .shell.narrow .secretdock .reason { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* Subagents (2.35): a card in the thread, its transcript in a dialog. */
+.subagentcard { display: flex; flex-direction: column; gap: 3px; flex: 1 1 auto; min-width: 0; max-width: min(560px, 100%); margin: 0 auto; padding: 7px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--hairline); color: inherit; text-align: left; font: inherit; }
+button.subagentcard { cursor: pointer; }
+button.subagentcard:hover { border-color: var(--accent); }
+.subagentcard.running { border-color: color-mix(in srgb, var(--accent) 45%, var(--hairline)); }
+.sahead { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-3); }
+.sahead > svg { flex: none; }
+.sahead .desc { font: 600 13px/18px var(--sans); color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip.modelchip { display: inline-flex; align-items: center; gap: 4px; text-transform: none; letter-spacing: 0; }
+.sastatus { display: inline-flex; align-items: center; gap: 5px; flex: none; font: 400 11.5px/16px var(--mono); color: var(--text-3); white-space: nowrap; }
+.sastatus .word { color: var(--text-2); }
+.sastatus.running .word { color: var(--accent); }
+.sastatus.completed .word { color: var(--success); }
+.sastatus.failed .word { color: var(--danger); }
+.sastatus.interrupted .word { color: var(--warning); }
+.sastatus .meta { font-size: inherit; }
+.sasummary { font: 400 12.5px/18px var(--sans); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.msg.kind-subagent .when { align-self: flex-start; }
+.dialoghead.sahead { padding: 6px 14px 0; }
+.satranscript { display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px; }
+.samsg { display: flex; flex-direction: column; gap: 4px; }
+.samsg.user { align-items: flex-end; }
+.samsg.user .bubble { max-width: 90%; }
+.shell.narrow .subagentcard { max-width: 100%; }
 .activity { font: 400 12px/18px var(--sans); color: var(--text-3); margin-top: 6px; }
 .row.msg.kind-activity .activity { margin-top: 0; }
 .activity .fold { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px 4px 8px; border-radius: 9px; background: var(--surface); border: 1px solid var(--hairline); color: var(--text-2); font: 500 12px/16px var(--sans); transition: border-color 140ms ease, color 140ms ease; max-width: 100%; }

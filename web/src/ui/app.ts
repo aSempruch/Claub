@@ -65,6 +65,8 @@ export type Overlay =
   | { kind: "not-sent" }
   /** An attachment's picture, large over the page. */
   | { kind: "image"; name: string; url: string }
+  /** A subagent's transcript (2.35), read-only: its card in [convId] or its background task there. */
+  | { kind: "subagent"; convId: string; subagentId: string }
   | { kind: "menu"; x: number; y: number; items: { label: string; action: string; danger?: boolean }[]; context: Partial<Context> };
 
 /** What an action acts on, when it is not what the cursor says (a menu opened on a row). */

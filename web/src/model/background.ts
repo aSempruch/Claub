@@ -12,9 +12,11 @@ export function taskFullText(t: BackgroundTask): string {
   return t.detail?.trim() || t.description;
 }
 
-/** Claude Code's task type as a word: command, agent, monitor, workflow; any other is a task. */
+/** Claude Code's task type as a word: command, agent, monitor, workflow; a Claub subagent (2.35) is a subagent;
+ * any other is a task. */
 export function taskKind(kind: string): string {
   switch (kind) {
+    case "subagent": return "subagent";
     case "local_bash": return "command";
     case "local_agent": case "remote_agent": case "in_process_teammate": return "agent";
     case "monitor_mcp": return "monitor";

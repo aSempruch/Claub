@@ -63,11 +63,12 @@ src/keys/     engine.ts   sequences, counts, the which-key pause; no DOM
 src/model/    tree.ts     children, colours, the strongest mark below a topic, the rows of Home and Topic
               fmt.ts      times, schedules in words, the fuzzy matcher
 src/ui/       app.ts      which pane has the keys, the cursors, every action by id
-              Shell, Home, TopicPane, Picker, CallBar, Dictation, Secret, parts
+              Shell, Home, TopicPane, Picker, CallBar, Dictation, Secret, Subagent, parts
               Conversation  composes ConversationHeader, PinnedLinks, MessageList, TurnActivity,
                             DraftOwn, BackgroundStrip, MessageBox
               Overlays      dispatcher for Prompt, Menu, ModelEffort, TopicSettings, TopicLog,
-                            Instructions, Settings, NotSent, ImageViewer (plus WhichKey, ModelChoices)
+                            Instructions, Settings, NotSent, ImageViewer, SubagentTranscriptView
+                            (plus WhichKey, ModelChoices)
 src/call/     pcm.ts      the call's frames: 16 kHz s16le, 20 ms; resampling, framing, the playback queue
               worklet.ts  the AudioWorklet: microphone to frames, frames to the loudspeaker
               audio.ts    getUserMedia (echo cancellation, noise suppression) and the worklet
@@ -183,7 +184,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   the needs-you mark and no reminder card until it stops (`isWorking` in `src/model/tree.ts`); its row says the one task and how long it has run (`npm run dev · 12m`) or how many
   and the oldest's time (`2 in background · 2h 05m`), with every task in the tooltip; above the message box each task is a line that a click expands in place to its whole command or prompt (2.34 `detail`), in a box of at most a third of the window that scrolls; with a turn running
   too it adds `+N in background`. The tree marks it running. In the conversation, a strip above the
-  message box lists each task's kind (command, agent, monitor, workflow, task), words and time. Rules:
+  message box lists each task's kind (command, agent, monitor, workflow, subagent, task), words and time. Rules:
   `src/model/background.ts`; tests `tests/background.test.ts`, `e2e/background.spec.ts` (fake:
   `POST /_test/background`).
 - **Pinned links** (2.13, Alan's request 2026-11-28): the links a conversation's agent pinned
@@ -225,6 +226,17 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   `src/model/secret.ts`, UI `src/ui/Secret.tsx` (`SecretDock`, `SecretLine`); tests
   `tests/secret.test.ts`, `e2e/secret.spec.ts`, `e2e/phone.spec.ts` (the fake's `POST /_test/secret`,
   `GET /_test/secret/{id}`).
+- **Subagents** (2.35): an agent can start a background subagent (a hidden conversation on any model). Its
+  `subagent` notice is a card at its place in the thread: what it does, its model as a chip (named and marked as the
+  model pills are: `modelName`, `ModelMark`), where it is (the spinning running mark while it runs; done, failed,
+  stopped or interrupted as a coloured word) with how long it ran, and the first line of its last reply under it. The
+  same message comes again through the feed as it moves on, so the card updates by itself. A click opens its
+  transcript read-only (overlay `subagent`, `GET /conversations/{id}/subagents/{subagent}`): what it was told and
+  what it said, read again every 3 s while it runs; a 404 says it has expired. While it runs it is a `subagent` task
+  in the background strip, and a click there opens the same transcript. Without the `subagents` capability the card
+  is still drawn but opens nothing; a notice with no card is a plain line. Rules: `src/model/subagent.ts`, UI
+  `src/ui/Subagent.tsx`; tests `tests/subagent.test.ts`, `e2e/subagent.spec.ts` (the fake's `POST /_test/subagent`,
+  `POST /_test/subagent/{id}`).
 - **Subscription usage** (2.10, Alan's request 2026-11-28): the tab strip's left end (or, with no strip, Home's
   header beside the title) shows the `usage` frame: providers side by side, each one's five-hour window over its week
   (Alan, 2026-12-13: stacked as in the Android app), each labelled with the time left until it resets (`3h05m`, `2d4h`; Alan, 2026-11-28), then a bar and a percent (amber from 80 %, red from 95 %;

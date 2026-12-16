@@ -47,6 +47,10 @@ export class Control {
   secret(conversationId, label, reason, timeoutS) { return this.post("/_test/secret", { conversation_id: conversationId, label, reason, ...(timeoutS ? { timeout_s: timeoutS } : {}) }); }
   /** A secret request as it is now, with the value the user gave (the fake only). */
   secretOf(id) { return this.get(`/_test/secret/${id}`); }
+  /** The conversation's agent starts a subagent (2.35): a `subagent` notice whose card runs; `status` and `reply` move it on. */
+  subagent(conversationId, description, prompt, extra = {}) { return this.post("/_test/subagent", { conversation_id: conversationId, description, prompt, ...extra }); }
+  /** A subagent's card moves on (2.35): `{status?, reply?}`. */
+  subagentUpdate(id, update) { return this.post(`/_test/subagent/${id}`, update); }
   advance(seconds) { return this.post("/_test/clock", { advance_s: seconds }); }
   script(conversationId, turns) { return this.post("/_test/script", { conversation_id: conversationId, turns }); }
 

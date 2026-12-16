@@ -8,6 +8,7 @@ import { DictatingRow } from "./Dictation.tsx";
 import { Chevron, ChevronUp, Fold, Restart } from "./icons.tsx";
 import { Markdown, RowShell, numbering, type Numbering } from "./parts.tsx";
 import { SecretLine } from "./Secret.tsx";
+import { SubagentCard } from "./Subagent.tsx";
 import { ActivityFold, LiveTurn } from "./TurnActivity.tsx";
 
 /** An agent's reply with a summary: the summary, and the full report folded under it. */
@@ -103,6 +104,8 @@ function MessageRow(props: { app: App; row: ConvRow; n: Numbering }) {
     );
   } else if (m.kind === "secret") {
     body = <SecretLine app={app} message={m} />;
+  } else if (m.kind === "subagent") {
+    body = <SubagentCard app={app} message={m} />;
   } else if (m.role === "notice") {
     body = <div class="notice">{m.text}</div>;
   } else {
