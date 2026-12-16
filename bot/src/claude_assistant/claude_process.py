@@ -67,7 +67,7 @@ from .usage_limit import LimitWatch
 log = logging.getLogger(__name__)
 
 
-# What the CLI (2.1.283, 2.1.326) says for ``--resume <missing id>``: an ``is_error`` result whose ``errors``
+# What the CLI (2.1.283, 2.1.326, 2.1.347) says for ``--resume <missing id>``: an ``is_error`` result whose ``errors``
 # hold this, and the same on stderr, about 340 ms after spawn and without reading stdin; then it exits 1.
 NO_SESSION = "No conversation found"
 
