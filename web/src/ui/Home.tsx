@@ -102,7 +102,7 @@ export function conversationMenu(app: App, e: MouseEvent, convId: string): void 
       { label: c.pinned ? "Unpin" : "Pin", action: "pin-toggle" },
       { label: c.unread > 0 ? "Mark read" : "Mark unread", action: "toggle-read" },
       { label: "Model and effort", action: "conversation-model-effort" },
-      { label: "Voice model", action: "conversation-voice-model" },
+      ...(app.offers("conversation-voice-model") ? [{ label: "Voice model", action: "conversation-voice-model" }] : []),
       ...(c.closed || c.trashed_at !== null ? [] : [{ label: "Compact context", action: "conversation-compact" }]),
       { label: "Start over", action: "conversation-clear" },
       { label: c.trashed_at !== null ? "Restore" : "Move to trash", action: "conversation-trash" },

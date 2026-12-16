@@ -359,6 +359,8 @@ web calls; Alan asked for them). The wire is the Android app's: `POST /calls` wi
 with binary 20 ms frames of 16 kHz mono s16le (640 bytes) both ways, `{"type":"hangup"}` up,
 `connected` and `ended` down. Frames go up only after `connected`; a muted call sends nothing.
 
+- **Only on a server with calls.** Without the `calls` capability the Call buttons, the menus' Call and Voice model
+  items and the call keys are left out (`App.can`, `App.offers`, `App.canCall`).
 - **No device for calls.** `POST /calls` is sent without `device_id`: the tab carries the audio
   itself and needs no push, and this browser's Web Push registration has no `calls` capability
   (Claub would refuse it with `no_calls`). Incoming calls ring here from `call` frames on
