@@ -24,7 +24,7 @@ export function Instructions(props: { topicId: string }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const load = () => {
     setState({ step: "loading" });
-    app.sync.getInstructions(props.topicId).then((r) => {
+    app.requests.getInstructions(props.topicId).then((r) => {
       setText(r.text);
       setState({ step: "edit", base: r.text, etag: r.etag, cap: r.overCap ?? CAP, saving: false, error: null });
     }).catch((e) => setState({ step: "failed", message: e instanceof Error ? e.message : String(e) }));
@@ -39,7 +39,7 @@ export function Instructions(props: { topicId: string }) {
 
   const save = (mine: string, etag: string | null, base: string, cap: number) => {
     setState({ step: "edit", base, etag, cap, saving: true, error: null });
-    app.sync.putInstructions(props.topicId, mine, etag).then((r) => {
+    app.requests.putInstructions(props.topicId, mine, etag).then((r) => {
       setText(r.text);
       setState({ step: "edit", base: r.text, etag: r.etag, cap: r.overCap ?? CAP, saving: false, error: null });
       app.say("Instructions saved.");
@@ -47,7 +47,7 @@ export function Instructions(props: { topicId: string }) {
       if (e instanceof ApiError && e.status === 412) {
         // Changed underneath: show both, and let him choose.
         try {
-          const now = await app.sync.getInstructions(props.topicId);
+          const now = await app.requests.getInstructions(props.topicId);
           setState({ step: "conflict", theirs: now.text, etag: now.etag, cap: now.overCap ?? CAP });
         } catch (again) {
           setState({ step: "edit", base, etag, cap, saving: false, error: again instanceof Error ? again.message : String(again) });

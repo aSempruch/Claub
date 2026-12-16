@@ -54,7 +54,9 @@ Runtime dependencies: `preact`, `marked`, `dompurify` and the two font packages.
 src/data/     api.ts      REST: every answer goes through the generated decode()
               db.ts       the local copy in IndexedDB
               store.ts    resources as they are now, the outbox, drafts, read marks, live turns
-              sync.ts     /sync, /changes, the /events socket, the outbox, the requests
+              sync.ts     /sync, /changes, the /events socket, presence
+              outbox.ts   queued sends with client ids, retry backoff and read marks
+              requests.ts on-demand message paging, search and resource operations
 src/keys/     engine.ts   sequences, counts, the which-key pause; no DOM
               keymap.ts   every key: one table for the engine, the menu and the help picker
               flash.ts    the `s` jump's rules (flash.nvim): matching, labels, its keys; no DOM
@@ -213,7 +215,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   spellcheck, hints for password managers to ignore it) with an eye to show it, Save (or Enter) and Skip.
   Its `secret` notice, at its place in the list, is one line: the label and "waiting · answer below"
   (a click takes the keys to the card's field). The field is uncontrolled: its value is read
-  when it is sent (`POST /secrets/{id}`, `Sync.answerSecret`) and the field is emptied at once; it never
+  when it is sent (`POST /secrets/{id}`, `Requests.answerSecret`) and the field is emptied at once; it never
   goes to state, the drafts, the outbox, the local copy or a log, and there is no `<form>`, so the
   browser offers no password save. Keys typed there are text, not commands (`isTyping`); Esc leaves the
   field. A docked card for a new request takes the keys when the message box is empty and nothing else

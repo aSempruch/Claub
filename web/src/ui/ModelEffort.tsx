@@ -26,7 +26,7 @@ export function ModelEffort(props: { convId: string }) {
   const shownModel = (conv.model_override && (modelChoiceFor(app.models, conv.model_override) ?? conv.model_override)) || topicChoice;
   const defaultEffort = resolveDefaultEffort({ draftModel: conv.model_override, topicModel, resolvedEffort: resolved?.effort, modelEfforts: efforts });
   const shownEffort = conv.effort_override || defaultEffort;
-  const patch = (p: { model_override?: string | null; effort_override?: string | null }) => app.run(() => app.sync.patchConversation(conv.id, p));
+  const patch = (p: { model_override?: string | null; effort_override?: string | null }) => app.run(() => app.requests.patchConversation(conv.id, p));
   return (
     <div class="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) app.closeOverlay(); }}>
       <div class="dialog prompt-dialog model-effort" role="dialog" aria-label="Model and effort">

@@ -15,7 +15,7 @@ export function TopicLog(props: { topicId: string }) {
   const [entries, setEntries] = useState<LogEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    app.sync.topicLog(props.topicId).then(setEntries).catch((e) => setError(e instanceof Error ? e.message : String(e)));
+    app.requests.topicLog(props.topicId).then(setEntries).catch((e) => setError(e instanceof Error ? e.message : String(e)));
   }, [props.topicId, t?.seq]);
   const now = app.store.serverNow();
   return (

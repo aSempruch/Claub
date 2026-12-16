@@ -39,16 +39,16 @@ function started(convId: string) {
   let n = 0;
   app.store.server!.capabilities = ["dictate"];
   app.store.server!.limits = { upload_bytes: 1e6, message_files: 10, message_bytes: 1e7 };
-  app.sync.send = (id: string, text: string, files: Attachment[] = []) => {
+  app.outbox.send = (id: string, text: string, files: Attachment[] = []) => {
     calls.push(`send ${id} ${text}` + (files.length ? ` [${files.map((f) => f.name).join(", ")}]` : ""));
     return `s${++n}`;
   };
   /** Uploads finish when the test says: `uploads[name](ok)`. */
   const uploads: Record<string, (ok: boolean) => void> = {};
-  app.sync.api.upload = (_file: Blob, name: string) => new Promise<Attachment>((resolve, reject) => {
+  app.api.upload = (_file: Blob, name: string) => new Promise<Attachment>((resolve, reject) => {
     uploads[name] = (ok) => (ok ? resolve({ id: `u-${name}`, name } as Attachment) : reject(new Error("refused")));
   });
-  app.sync.startConversation = (topic: string, text: string) => { calls.push(`start ${topic} ${text}`); return `cl${++n}`; };
+  app.outbox.startConversation = (topic: string, text: string) => { calls.push(`start ${topic} ${text}`); return `cl${++n}`; };
   const hooks = app as unknown as Hooks;
   const sockets: FakeSocket[] = [];
   app.dictations = new Dictations({

@@ -26,7 +26,7 @@ function PinnedModels() {
   const ordered = [...pins.map((v) => byValue.get(v) ?? { value: v, label: v, backend: "" }), ...list.filter((m) => !pins.includes(m.value))];
   const save = (next: string[] | null) => {
     setError("");
-    app.sync.patchSettings({ pinned_models: next })
+    app.requests.patchSettings({ pinned_models: next })
       .then(() => app.loadModels({ force: true }))
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   };
@@ -70,7 +70,7 @@ function ModelEfforts() {
   const shown = expanded || !primary.length ? all : primary;
   const setEffort = (model: string, level: string | null) => {
     setError("");
-    app.sync.patchSettings({ model_efforts: { [model]: level } })
+    app.requests.patchSettings({ model_efforts: { [model]: level } })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   };
   return (
@@ -100,7 +100,7 @@ export function Settings() {
   const s = app.store.settings, server = app.store.server;
   const [push, setPush] = useState(pushState(server?.capabilities));
   const [pushError, setPushError] = useState("");
-  const load = () => app.sync.api.get("/devices", "DevicesResponse").then((r) => setDevices(r.devices)).catch(() => setDevices([]));
+  const load = () => app.api.get("/devices", "DevicesResponse").then((r) => setDevices(r.devices)).catch(() => setDevices([]));
   useEffect(() => void load(), []);
   // Turning notifications on or off here, or removing a device: then the row and the list say what is so now.
   const change = (work: () => Promise<unknown>) => {
@@ -128,8 +128,8 @@ export function Settings() {
           </span></div>
           <div class="section">Notifications</div>
           <div class="kv" data-push={push.on ? "on" : "off"}><span>This browser</span><span>{push.text}{" "}
-            {push.canEnable && <button class="pill small" onClick={() => change(() => enablePush(app.sync.api))}>Turn on</button>}
-            {push.on && <button class="pill small" onClick={() => change(() => disablePush(app.sync.api))}>Turn off</button>}
+            {push.canEnable && <button class="pill small" onClick={() => change(() => enablePush(app.api))}>Turn on</button>}
+            {push.on && <button class="pill small" onClick={() => change(() => disablePush(app.api))}>Turn off</button>}
           </span></div>
           {pushError && <div class="kv"><span class="meta">{pushError}</span></div>}
           <div class="kv"><span>Quiet hours</span><span>{s?.quiet_hours ? `${s.quiet_hours.start} to ${s.quiet_hours.end}, at most ${s.quiet_hours.ceiling}` : "none"}</span></div>
@@ -143,7 +143,7 @@ export function Settings() {
           {devices === null ? <div class="kv"><span class="meta">Loading…</span></div>
             : devices.length === 0 ? <div class="kv"><span class="meta">No device is registered for notifications.</span></div>
             : devices.map((d) => <div class="kv device" key={d.id}><span>{d.name || "Unnamed"}{d.id === mine ? " (this browser)" : ""}</span><span class="meta">{d.kind === "webpush" ? "browser" : "phone"} · {d.client ?? "unknown client"} · push {d.push}{" "}
-              <button class="pill small" aria-label={`Remove ${d.name}`} onClick={() => { if (window.confirm(d.kind === "webpush" ? `Stop notifications in ${d.name || "this browser"}?` : `Remove ${d.name || "this phone"}? It gets no notifications, reminders or calls until its app registers again.`)) change(() => d.id === mine ? disablePush(app.sync.api) : app.sync.api.request("DELETE", `/devices/${d.id}`, null)); }}>Remove</button></span></div>)}
+              <button class="pill small" aria-label={`Remove ${d.name}`} onClick={() => { if (window.confirm(d.kind === "webpush" ? `Stop notifications in ${d.name || "this browser"}?` : `Remove ${d.name || "this phone"}? It gets no notifications, reminders or calls until its app registers again.`)) change(() => d.id === mine ? disablePush(app.api) : app.api.request("DELETE", `/devices/${d.id}`, null)); }}>Remove</button></span></div>)}
         </div>
         <div class="dialogfoot"><span class="meta">Space f h lists every key</span><span class="grow" /><button class="pill" onClick={() => app.closeOverlay()}>Close</button></div>
       </div>

@@ -8,6 +8,8 @@ import { BrowserCallAudio } from "../call/audio.ts";
 import { CallManager, refusal } from "../call/manager.ts";
 import { Api, ApiError, NetworkError } from "../data/api.ts";
 import { Db, NoPersistence, type Outgoing, type Persistence } from "../data/db.ts";
+import { Outbox } from "../data/outbox.ts";
+import { Requests } from "../data/requests.ts";
 import { Store } from "../data/store.ts";
 import { Sync } from "../data/sync.ts";
 import { Attaching } from "../model/attaching.ts";
@@ -111,8 +113,11 @@ export const MODELS_TTL_MS = 6 * 60 * 60 * 1000;
 const MODELS_EMPTY_BACKOFF_MS = 60_000;
 
 export class App {
+  api: Api;
   store: Store;
   sync: Sync;
+  outbox: Outbox;
+  requests: Requests;
   private modelsRequest: Promise<ModelOption[]> | null = null;
   private modelsCheckedAt = 0;
   private wasOnline = false;
@@ -194,14 +199,17 @@ export class App {
         p = new NoPersistence();
       }
     }
+    this.api = new Api();
     this.store = new Store(p);
-    this.sync = new Sync(this.store, new Api());
+    this.outbox = new Outbox(this.store, this.api);
+    this.requests = new Requests(this.store, this.api);
+    this.sync = new Sync(this.store, this.api, { onOnline: () => void this.outbox.flush() });
     // An upload that ends may let a dictation waiting for it go.
-    this.attaching = new Attaching((file, name) => this.sync.api.upload(file, name), () => this.store.server?.limits ?? null, () => {
+    this.attaching = new Attaching((file, name) => this.api.upload(file, name), () => this.store.server?.limits ?? null, () => {
       if (this.dictations) this.dictations.flush();
       else this.redraw();
     });
-    const api = this.sync.api;
+    const api = this.api;
     this.calls = new CallManager({
       api: {
         start: async (body) => (await api.request("POST", "/calls", "CallResponse", { body })).body.call,
@@ -326,7 +334,7 @@ export class App {
     this.paging.add(topicId);
     this.run(async () => {
       try {
-        const next = await this.sync.olderConversations(topicId, this.older[topicId]?.next ?? null);
+        const next = await this.requests.olderConversations(topicId, this.older[topicId]?.next ?? null);
         this.older = { ...this.older, [topicId]: { next, more: next !== null } };
       } finally {
         this.paging.delete(topicId);
@@ -516,7 +524,7 @@ export class App {
         this.convId = made;
         this.convHeld = false;
         this.remember(made);
-        void this.sync.openConversation(made).catch(() => undefined);
+        void this.requests.openConversation(made).catch(() => undefined);
         this.pushJump();
         this.redraw();
       }
@@ -588,9 +596,9 @@ export class App {
     this.remember(id);
     if (opts.messageId) {
       this.seek = { convId: id, messageId: opts.messageId };
-      this.run(() => this.sync.openAround(id, opts.messageId!));
+      this.run(() => this.requests.openAround(id, opts.messageId!));
     } else {
-      this.run(() => this.sync.openConversation(id));
+      this.run(() => this.requests.openConversation(id));
     }
     if (opts.jump !== false) this.pushJump();
     this.followInHome(id);
@@ -666,7 +674,7 @@ export class App {
     this.pane = place.pane === "conv" && !place.convId ? "home" : place.pane;
     this.right = this.pane === "topic" ? "topic" : "conv";
     if (place.convId && !place.convId.includes(":")) {
-      this.run(() => this.sync.openConversation(place.convId!));
+      this.run(() => this.requests.openConversation(place.convId!));
       this.followInHome(place.convId);
     }
     this.save();
@@ -861,7 +869,7 @@ export class App {
     const box = this.scroller("conv");
     const before = box ? box.scrollHeight - box.scrollTop : 0;
     this.run(async () => {
-      await this.sync.loadEarlier(id);
+      await this.requests.loadEarlier(id);
       requestAnimationFrame(() => {
         if (box) box.scrollTop = box.scrollHeight - before;
       });
@@ -929,7 +937,7 @@ export class App {
 
   act(id: string, count: number | null = null, ctx?: Partial<Context>): void {
     const n = count ?? 1;
-    const store = this.store, tree = this.tree, sync = this.sync;
+    const store = this.store, tree = this.tree, outbox = this.outbox, requests = this.requests;
     switch (id) {
       case "down": return this.move(n);
       case "up": return this.move(-n);
@@ -1029,7 +1037,7 @@ export class App {
         const kind: PinKind = conv ? "conversation" : "topic";
         const target = conv?.id ?? topic?.id;
         if (!target) return;
-        return this.run(async () => this.say((await sync.togglePin(kind, target)) ? "Pinned." : "Unpinned."));
+        return this.run(async () => this.say((await requests.togglePin(kind, target)) ? "Pinned." : "Unpinned."));
       }
       case "pin-1": case "pin-2": case "pin-3": case "pin-4": return this.goPin(Number(id.slice(4)) - 1);
       case "pin-prev": case "pin-next": {
@@ -1046,18 +1054,18 @@ export class App {
         const conv = this.conversation();
         if (!conv || conv.run === "idle") return;
         return this.run(async () => {
-          if (await sync.interrupt(conv.id)) this.say("Stopped.");
+          if (await requests.interrupt(conv.id)) this.say("Stopped.");
         });
       }
       case "toggle-read": {
         const conv = this.targetConv(ctx);
         if (!conv) return;
         if (conv.unread > 0) {
-          if (conv.last_message) sync.markRead(conv.id, conv.last_message.id);
+          if (conv.last_message) outbox.markRead(conv.id, conv.last_message.id);
           if (this.pane !== "conv") this.nextUnreadRow();
         } else {
           this.noAutoRead.add(conv.id);
-          this.run(() => sync.markUnread(conv.id));
+          this.run(() => outbox.markUnread(conv.id));
         }
         return;
       }
@@ -1088,7 +1096,7 @@ export class App {
         const conv = this.targetConv(ctx);
         const reminder = conv ? openReminder(store, conv.id) : null;
         if (!reminder) return this.say("No open reminder here.");
-        return this.run(() => sync.reminderAction(reminder.id, id === "reminder-done" ? "done" : "snooze"));
+        return this.run(() => requests.reminderAction(reminder.id, id === "reminder-done" ? "done" : "snooze"));
       }
 
       case "topic-details": {
@@ -1122,7 +1130,7 @@ export class App {
         if (!conv) return;
         const inherited = this.tree.topic(conv.topic_id)?.resolved.model?.value;
         return this.prompt("Model for this conversation", conv.model_override ?? "", "Set", (model) => this.run(async () => {
-          await sync.patchConversation(conv.id, { model_override: model === "-" ? null : model });
+          await requests.patchConversation(conv.id, { model_override: model === "-" ? null : model });
           this.say(model === "-" ? "It uses its topic's model again." : `Model: ${model}.`);
         }), {
           placeholder: `The topic's: ${typeof inherited === "string" ? inherited : "the default"}. A dash clears it.`,
@@ -1155,7 +1163,7 @@ export class App {
         if (!conv) return;
         const inherited = this.tree.topic(conv.topic_id)?.resolved.effort?.value;
         return this.prompt("Effort for this conversation", conv.effort_override ?? "", "Set", (effort) => this.run(async () => {
-          await sync.patchConversation(conv.id, { effort_override: effort === "-" ? null : effort });
+          await requests.patchConversation(conv.id, { effort_override: effort === "-" ? null : effort });
           this.say(effort === "-" ? "It uses its topic's effort again." : `Effort: ${effort}.`);
         }), {
           placeholder: `The topic's: ${typeof inherited === "string" ? inherited : "the default"}. A dash clears it.`,
@@ -1169,7 +1177,7 @@ export class App {
         const voice = this.tree.topic(conv.topic_id)?.resolved.voice?.value;
         const inherited = voice && typeof voice === "object" && !Array.isArray(voice) ? voice.model : undefined;
         return this.prompt("Model for this conversation's calls", conv.voice_model_override ?? "", "Set", (model) => this.run(async () => {
-          await sync.patchConversation(conv.id, { voice_model_override: model === "-" ? null : model });
+          await requests.patchConversation(conv.id, { voice_model_override: model === "-" ? null : model });
           this.say(model === "-" ? "Its calls use its topic's voice model again." : `Voice model: ${model}.`);
         }), {
           placeholder: `The topic's: ${typeof inherited === "string" ? inherited : "the instance's voice model"}. A dash clears it.`,
@@ -1180,7 +1188,7 @@ export class App {
       case "conversation-rename": {
         const conv = this.targetConv(ctx);
         if (!conv) return;
-        return this.prompt("Rename the conversation", conv.title, "Rename", (title) => this.run(() => sync.patchConversation(conv.id, { title })));
+        return this.prompt("Rename the conversation", conv.title, "Rename", (title) => this.run(() => requests.patchConversation(conv.id, { title })));
       }
       case "conversation-move": {
         const conv = this.targetConv(ctx);
@@ -1191,7 +1199,7 @@ export class App {
         const conv = this.targetConv(ctx);
         if (!conv) return;
         return this.prompt("Make a topic of this conversation", conv.title, "Make topic", (title) => this.run(async () => {
-          const topic = await sync.promote(conv.id, title);
+          const topic = await requests.promote(conv.id, title);
           this.reveal(topic.id);
         }));
       }
@@ -1199,7 +1207,7 @@ export class App {
         const conv = this.targetConv(ctx);
         if (conv) this.run(async () => {
           const trashed = conv.trashed_at !== null;
-          await sync.setConversationTrashed(conv.id, !trashed);
+          await requests.setConversationTrashed(conv.id, !trashed);
           this.say(trashed ? "Restored." : "Moved to trash.");
         });
         return;
@@ -1207,7 +1215,7 @@ export class App {
       case "conversation-compact": {
         const conv = this.targetConv(ctx);
         if (conv) this.run(async () => {
-          await sync.compactConversation(conv.id);
+          await requests.compactConversation(conv.id);
           this.say("Compacting: a divider marks it in the conversation once done.");
         });
         return;
@@ -1215,7 +1223,7 @@ export class App {
       case "conversation-clear": {
         const conv = this.targetConv(ctx);
         if (conv) this.run(async () => {
-          await sync.clearConversation(conv.id);
+          await requests.clearConversation(conv.id);
           this.say("Started over: the next message begins a fresh session. The messages stay.");
         });
         return;
@@ -1227,7 +1235,7 @@ export class App {
         if (parent.root && !this.can("top_level")) return this.say("This server does not let a client create top-level topics. Open a topic to make one inside it.");
         const under = tree.isRoot(parent) ? "New topic" : `New topic in ${parent.title}`;
         return this.prompt(under, "", "Create", (title) => this.run(async () => {
-          const made = await sync.createTopic(parent.id, title);
+          const made = await requests.createTopic(parent.id, title);
           if (!tree.isRoot(parent)) this.saved.folds = { ...this.saved.folds, [parent.id]: false };
           this.pane = "home";
           this.reveal(made.id);
@@ -1236,7 +1244,7 @@ export class App {
       case "topic-rename": {
         const t = this.targetTopic(ctx);
         if (!t) return;
-        return this.prompt("Rename the topic", t.title, "Rename", (title) => this.run(() => sync.patchTopic(t.id, { title })));
+        return this.prompt("Rename the topic", t.title, "Rename", (title) => this.run(() => requests.patchTopic(t.id, { title })));
       }
       case "topic-move": {
         const t = this.targetTopic(ctx);
@@ -1251,7 +1259,7 @@ export class App {
         const before = id === "topic-up" ? sibs[at - 1] : sibs[at + 2];
         if (id === "topic-up" ? at <= 0 : at >= sibs.length - 1) return;
         return this.run(async () => {
-          await sync.moveTopic(t.id, t.parent_id!, before?.id ?? null);
+          await requests.moveTopic(t.id, t.parent_id!, before?.id ?? null);
           if (this.pane === "home") this.setCursor("home", `t:${t.id}`);
         });
       }
@@ -1278,7 +1286,7 @@ export class App {
       case "topic-lock": {
         const t = this.targetTopic(ctx);
         if (t) this.run(async () => {
-          await sync.patchTopic(t.id, { locked: !t.locked });
+          await requests.patchTopic(t.id, { locked: !t.locked });
           this.say(t.locked ? "Unlocked." : "Locked.");
         });
         return;
@@ -1286,7 +1294,7 @@ export class App {
       case "topic-close": {
         const t = this.targetTopic(ctx);
         if (t) this.run(async () => {
-          const n = await sync.setTopicClosed(t.id, t.state !== "closed");
+          const n = await requests.setTopicClosed(t.id, t.state !== "closed");
           const more = n > 1 ? ` with ${n - 1} topic${n > 2 ? "s" : ""} below it` : "";
           this.say(t.state === "closed" ? `Reopened${more}.` : `Closed${more}. Space t c shows closed topics.`);
         });
@@ -1395,7 +1403,7 @@ export class App {
       }
     }
     if (this.modelsRequest) return this.modelsRequest;
-    const req = this.sync.models()
+    const req = this.requests.models()
       .then((list) => {
         const at = this.store.now() * 1000;
         this.modelsCheckedAt = at;
@@ -1480,7 +1488,7 @@ export class App {
       case "schedule": {
         const s = row.schedule;
         return this.run(async () => {
-          await this.sync.setSchedulePaused(s.id, s.state === "active");
+          await this.requests.setSchedulePaused(s.id, s.state === "active");
           this.say(s.state === "active" ? "Paused." : "Resumed.");
         });
       }
@@ -1507,7 +1515,7 @@ export class App {
     const pages = scope === "all" ? this.older : this.trash;
     const have = pages[id];
     this.run(async () => {
-      const next = await this.sync.olderConversations(id, have?.next ?? null, scope);
+      const next = await this.requests.olderConversations(id, have?.next ?? null, scope);
       const page = { [id]: { next, more: next !== null } };
       if (scope === "all") this.older = { ...this.older, ...page };
       else this.trash = { ...this.trash, ...page };
@@ -1727,7 +1735,7 @@ export class App {
   // ------------------------------------------------------------ sending and reading
 
   startConversation(topicId: string, text: string, startDir?: string): void {
-    this.showPending(this.sync.startConversation(topicId, text, { startDir }));
+    this.showPending(this.outbox.startConversation(topicId, text, { startDir }));
   }
 
   /** What a draft (`draft:<topic id>`) names of its own, taken from it as its first message goes. */
@@ -1810,7 +1818,7 @@ export class App {
     const files = this.attaching.ready(box, d.id);
     this.attaching.took(box, d.id);
     if (target.kind === "ask") {
-      const clientId = this.sync.route(text);
+      const clientId = this.outbox.route(text);
       if (this.convId === this.dictationFrom && !this.overlay) this.showPending(clientId);
       return;
     }
@@ -1839,7 +1847,7 @@ export class App {
   /** Sends `text` from the box: into its conversation, the one its first message is making, or as that first message. */
   private sendInto(box: string, text: string, files: Attachment[]): void {
     if (!box.startsWith("draft:")) {
-      this.sync.send(box, text, files);
+      this.outbox.send(box, text, files);
       return;
     }
     const started = this.startedFrom.get(box);
@@ -1850,7 +1858,7 @@ export class App {
       this.sendHeldForStart();
       return;
     }
-    const clientId = this.sync.startConversation(box.slice(6), text, this.takeDraftOwn(box), files);
+    const clientId = this.outbox.startConversation(box.slice(6), text, this.takeDraftOwn(box), files);
     this.startedFrom.set(box, clientId);
     if (this.convId === box) this.showPending(clientId);
   }
@@ -1894,13 +1902,13 @@ export class App {
       const made = this.store.created.get(clientId);
       if (!made) continue;
       this.heldForStart.delete(clientId);
-      for (const m of held) this.sync.send(made, m.text, m.files);
+      for (const m of held) this.outbox.send(made, m.text, m.files);
     }
   }
 
   /** Ask: a message with no topic. The server routes it; the pane follows it to where it went. */
   ask(text: string): void {
-    this.showPending(this.sync.route(text));
+    this.showPending(this.outbox.route(text));
   }
 
   private showPending(clientId: string): void {
@@ -1941,9 +1949,9 @@ export class App {
       const topicId = id.slice(6);
       const own = this.takeDraftOwn(id);
       this.store.setDraft(id, "");
-      this.showPending(this.sync.startConversation(topicId, text.trim(), own, files));
+      this.showPending(this.outbox.startConversation(topicId, text.trim(), own, files));
     } else {
-      this.sync.send(id, text.trim(), files);
+      this.outbox.send(id, text.trim(), files);
       this.store.setDraft(id, "");
       this.convHeld = false;
       this.scroll = { pane: "conv", block: "end" };
@@ -1959,7 +1967,7 @@ export class App {
     const list = this.store.messages.get(id);
     const newest = list?.[list.length - 1];
     const conv = this.conversation();
-    if (newest && conv && conv.last_message?.id === newest.id && conv.read_through !== newest.id) this.sync.markRead(id, newest.id);
+    if (newest && conv && conv.last_message?.id === newest.id && conv.read_through !== newest.id) this.outbox.markRead(id, newest.id);
   }
 
   pathOf(topicId: string | null): PathSegment[] {

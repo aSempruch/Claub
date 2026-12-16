@@ -50,7 +50,7 @@ export function ConversationHeader(props: { app: App; id: string; conv: Conversa
           {conv?.closed && <span class="chip">closed</span>}
           {conv && conv.trashed_at !== null && <span class="chip">trash</span>}
           {conv?.ephemeral && <span class="chip" title="Not in Recent; deleted a day after it goes quiet unless kept">ephemeral</span>}
-          {conv?.ephemeral && <button class="pill small" data-keep onClick={() => app.run(() => app.sync.patchConversation(conv.id, { ephemeral: false }))}>Keep</button>}
+          {conv?.ephemeral && <button class="pill small" data-keep onClick={() => app.run(() => app.requests.patchConversation(conv.id, { ephemeral: false }))}>Keep</button>}
         </div>
       </div>
       <span class="grow" />

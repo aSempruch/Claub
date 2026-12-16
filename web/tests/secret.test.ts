@@ -3,7 +3,7 @@ import type { SecretRequest } from "@protocol";
 import { Api, ApiError, NetworkError } from "../src/data/api.ts";
 import { NoPersistence, type Persistence } from "../src/data/db.ts";
 import { Store } from "../src/data/store.ts";
-import { Sync } from "../src/data/sync.ts";
+import { Requests } from "../src/data/requests.ts";
 import { answerFailure, expiresIn, pendingSecrets, secretOf, valueProblem } from "../src/model/secret.ts";
 import { message } from "./fixtures.ts";
 
@@ -87,13 +87,13 @@ describe("answering a secret request", () => {
       return new Response(JSON.stringify(r.body), { status: r.status, headers: { "Content-Type": "application/json" } });
     });
     const store = new Store(recording);
-    const sync = new Sync(store, api, { socket: () => { throw new Error("no socket"); }, setTimer: () => undefined, clearTimer: () => undefined });
-    return { store, sync, calls, written };
+    const requests = new Requests(store, api);
+    return { store, requests, calls, written };
   }
 
   it("posts the value once and keeps it nowhere", async () => {
     const r = rig((body) => ({ status: 200, body: { secret: request({ state: body.value === null ? "skipped" : "provided" }) } }));
-    const got = await r.sync.answerSecret("sec_1", "hunter2-very-secret");
+    const got = await r.requests.answerSecret("sec_1", "hunter2-very-secret");
     expect(got.state).toBe("provided");
     expect(r.calls).toEqual([{ method: "POST", path: "/app/v2/secrets/sec_1", body: { value: "hunter2-very-secret" } }]);
     expect(r.store.outbox).toEqual([]);
@@ -103,13 +103,13 @@ describe("answering a secret request", () => {
 
   it("skips with null", async () => {
     const r = rig(() => ({ status: 200, body: { secret: request({ state: "skipped" }) } }));
-    expect((await r.sync.answerSecret("sec_1", null)).state).toBe("skipped");
+    expect((await r.requests.answerSecret("sec_1", null)).state).toBe("skipped");
     expect(r.calls[0].body).toEqual({ value: null });
   });
 
   it("fails with the server's reason when the request is closed", async () => {
     const r = rig(() => ({ status: 409, body: { error: "secret_closed", message: "no longer waiting", details: { state: "expired" } } }));
-    const e = await r.sync.answerSecret("sec_1", "x").catch((e) => e);
+    const e = await r.requests.answerSecret("sec_1", "x").catch((e) => e);
     expect(e).toBeInstanceOf(ApiError);
     expect(answerFailure(e).closed).toBe("expired");
   });

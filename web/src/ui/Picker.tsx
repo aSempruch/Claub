@@ -82,14 +82,14 @@ function spec(app: App, mode: PickerMode, subject: string | undefined): Spec {
         items: (q) => rank(q, [...store.conversations.values()].filter((c) => c.live).sort((a, b) => b.last_activity_at - a.last_activity_at).map(convItem)) };
     case "conversations":
       return { title: "All conversations", placeholder: "Find any conversation by title, closed and old ones too", empty: "No conversation has that in its title.",
-        items: async (q) => (await app.sync.findConversations(q.trim())).map(convItem) };
+        items: async (q) => (await app.requests.findConversations(q.trim())).map(convItem) };
     case "said": case "here":
       return {
         title: mode === "here" ? "In this conversation" : "What was said", placeholder: mode === "here" ? "Search inside this conversation" : "Search what was said, across all topics",
         empty: "Nothing said matches.",
         items: async (q) => {
           if (q.trim().length < 2) return [];
-          const hits = await app.sync.search(q.trim(), mode === "here" ? app.convId ?? undefined : undefined);
+          const hits = await app.requests.search(q.trim(), mode === "here" ? app.convId ?? undefined : undefined);
           return hits.filter((h) => h.conversation_id && h.message_id).map((h) => ({
             key: h.message_id!, title: h.title ?? "", path: tree.path(h.topic_id), snippet: h.snippet,
             meta: `${h.role === "user" ? "you" : h.role ?? ""}${h.at ? " · " + ago(h.at, now) : ""}`,
@@ -130,7 +130,7 @@ function spec(app: App, mode: PickerMode, subject: string | undefined): Spec {
       const conv = store.conversations.get(subject ?? "");
       return { title: `Move “${conv?.title ?? ""}” to`, placeholder: "Pick a topic", empty: "No topic matches.",
         items: (q) => rank(q, topicItems((id) => app.run(async () => {
-          const restart = await app.sync.moveConversation(subject!, id);
+          const restart = await app.requests.moveConversation(subject!, id);
           app.say(`Moved to ${store.topics.get(id)?.title ?? "the topic"}.${restart ? " Its process restarts at the next turn." : ""}`);
         }), (id) => store.topics.get(id)?.state === "closed")).map((item) => (item.key === conv?.topic_id ? { ...item, on: true, meta: "here now", run: () => undefined } : item)) };
     }
@@ -138,7 +138,7 @@ function spec(app: App, mode: PickerMode, subject: string | undefined): Spec {
       const t = store.topics.get(subject ?? "");
       const below = (id: string): boolean => tree.chain(id).some((x) => x.id === subject);
       const move = (parent: string) => app.run(async () => {
-        const r = await app.sync.moveTopic(subject!, parent, null);
+        const r = await app.requests.moveTopic(subject!, parent, null);
         const words = [r.restarts ? `${r.restarts} live conversation${r.restarts > 1 ? "s" : ""} restart${r.restarts > 1 ? "" : "s"} at the next turn` : "",
           r.fresh ? `${r.fresh} start${r.fresh > 1 ? "" : "s"} a fresh session` : ""].filter(Boolean);
         app.say(`Moved.${words.length ? " " + words.join("; ") + "." : ""}`);
@@ -155,7 +155,7 @@ function spec(app: App, mode: PickerMode, subject: string | undefined): Spec {
       const t = store.topics.get(subject ?? "");
       const own = typeof t?.settings.color === "string" ? t.settings.color : null;
       const now = t ? tree.color(t) : null;
-      const set = (value: TopicColor | null) => app.run(() => app.sync.patchTopic(subject!, { settings: { color: value } }));
+      const set = (value: TopicColor | null) => app.run(() => app.requests.patchTopic(subject!, { settings: { color: value } }));
       const inherit: Item[] = own && t && !tree.isTopLevel(t) ? [{ key: "-", title: "Inherit from the parent", meta: "clears its own", run: () => set(null) }] : [];
       return { title: `Colour of “${t?.title ?? ""}”`, placeholder: "Pick a colour", empty: "No colour by that name.",
         items: (q) => rank(q, [...inherit, ...PALETTE.map((c): Item => ({ key: c, title: c, swatch: c, on: c === now, meta: c === own ? "its own" : c === now ? "inherited" : undefined, run: () => set(c) }))]) };
@@ -164,7 +164,7 @@ function spec(app: App, mode: PickerMode, subject: string | undefined): Spec {
       const t = store.topics.get(subject ?? "");
       const own = t?.settings.notify ?? null;
       const now = t?.resolved.notify?.value ?? "all";
-      const set = (value: string | null) => app.run(() => app.sync.patchTopic(subject!, { settings: { notify: value } }));
+      const set = (value: string | null) => app.run(() => app.requests.patchTopic(subject!, { settings: { notify: value } }));
       const inherit: Item[] = own !== null ? [{ key: "-", title: "Inherit", meta: "clears its own", run: () => set(null) }] : [];
       return { title: `Notify for “${t?.title ?? ""}”`, placeholder: "Pick what pushes a notification", empty: "",
         items: (q) => rank(q, [...inherit, ...(["all", "needs_you", "none"] as const).map((v): Item => ({
@@ -238,10 +238,10 @@ export function Picker(props: { mode: PickerMode; subject?: string }) {
     if (from < 0 || to < 0 || to >= pins.length) return;
     [pins[from], pins[to]] = [pins[to], pins[from]];
     setIndex((n) => n + delta);
-    app.run(() => app.sync.putPins(pins));
+    app.run(() => app.requests.putPins(pins));
   };
   const removePin = (item: Item | undefined) => {
-    if (item?.pin) app.run(() => app.sync.putPins(app.store.pins.filter((p) => p.id !== item.pin!.id)));
+    if (item?.pin) app.run(() => app.requests.putPins(app.store.pins.filter((p) => p.id !== item.pin!.id)));
   };
   const tab = (step: number) => {
     const i = TABS.findIndex((t) => t.mode === mode);

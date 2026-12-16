@@ -38,7 +38,7 @@ function Attachments(props: { app: App; attachments: Attachment[] }) {
   return (
     <div class="attachments">
       {props.attachments.map((a) => {
-        const url = app.sync.api.url(`/attachments/${a.id}`);
+        const url = app.api.url(`/attachments/${a.id}`);
         if (isPicture(a.mime) && !broken.has(a.id)) {
           return (
             <button key={a.id} class="thumb" aria-label={a.name} title={a.name}
@@ -72,8 +72,8 @@ function MessageRow(props: { app: App; row: ConvRow; n: Numbering }) {
           {o.state === "failed" ? (
             <div class="sendstate danger">
               Not sent: {o.error}
-              <button class="link" onClick={() => app.sync.retrySend(o.client_id)}>Retry</button>
-              <button class="link" onClick={() => app.sync.discardSend(o.client_id)}>Discard</button>
+              <button class="link" onClick={() => app.outbox.retrySend(o.client_id)}>Retry</button>
+              <button class="link" onClick={() => app.outbox.discardSend(o.client_id)}>Discard</button>
             </div>
           ) : <div class="sendstate">{app.store.conn === "online" ? "sending…" : "waiting for a connection"}</div>}
         </div>

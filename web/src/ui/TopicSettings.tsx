@@ -95,7 +95,7 @@ export function TopicSettings(props: { topicId: string }) {
   const app = useApp();
   const t = app.store.topics.get(props.topicId);
   if (!t) return null;
-  const set = (key: string, value: Json) => app.run(() => app.sync.patchTopic(t.id, { settings: { [key]: value } }));
+  const set = (key: string, value: Json) => app.run(() => app.requests.patchTopic(t.id, { settings: { [key]: value } }));
   const keys = [...new Set([...KNOWN, ...Object.keys(t.resolved), ...Object.keys(t.settings)])];
   const color = app.tree.color(t);
   const act = (id: string) => () => { app.overlay = null; app.act(id, null, { topicId: t.id }); app.redraw(); };

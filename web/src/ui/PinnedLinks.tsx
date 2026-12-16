@@ -9,7 +9,7 @@ export function PinnedLinks(props: { app: App; conv: Conversation }) {
   const { app, conv } = props;
   const links = pinnedLinks(conv);
   if (links.length === 0) return null;
-  const unpin = (url: string) => app.run(() => app.sync.patchConversation(conv.id, { pinned_links: withoutLink(links, url) }));
+  const unpin = (url: string) => app.run(() => app.requests.patchConversation(conv.id, { pinned_links: withoutLink(links, url) }));
   return (
     <nav class="pinnedlinks" aria-label="Pinned links">
       {links.map((l) => (

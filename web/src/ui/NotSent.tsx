@@ -28,8 +28,8 @@ export function NotSent() {
               {o.text && <div class="bubble">{o.text}</div>}
               <div class="sendstate danger">
                 {o.error}
-                <button class="link" onClick={() => app.sync.retrySend(o.client_id)}>Retry</button>
-                <button class="link" onClick={() => app.sync.discardSend(o.client_id)}>Discard</button>
+                <button class="link" onClick={() => app.outbox.retrySend(o.client_id)}>Retry</button>
+                <button class="link" onClick={() => app.outbox.discardSend(o.client_id)}>Discard</button>
               </div>
             </div>
           ))}
