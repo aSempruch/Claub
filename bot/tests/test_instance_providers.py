@@ -121,8 +121,33 @@ def test_a_conversation_set_to_a_model_left_out_is_refused_when_its_process_is_b
         # A voice copy's model is held to it as well.
         runtime.models.set_conversation_model(conv, None)
         runtime.models.set_conversation_voice_model(conv, 'gpt-6.3-astra')
-        with pytest.raises(ConfigurationError, match='gpt-6.3-astra.*codex-acp'):
+        with pytest.raises(ConfigurationError, match='gpt-6.3-astra.*runs on codex, which'):
             runtime.builder.build_process('main', conv, voice=True)
+        runtime.archives.close()
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_a_refused_turn_keeps_the_conversations_session(tmp_path):
+    from claude_assistant.agent_runtime import AgentRuntime
+    from claude_assistant.store import Store
+    from tests.fakes import make_topics
+
+    store = Store.open(tmp_path / 'data' / 'claub.sqlite3')
+    try:
+        layout = make_topics(store, tmp_path, ('main',), channels={'main': '100'})
+        config = AssistantConfig(model='sonnet', providers=CLAUDE_ONLY)
+        runtime = AgentRuntime(config=config, layout=layout, store=store, config_dir=None, mcp_config=None,
+                               all_skills=[])
+        conv = runtime.new_conversation('main', 'chat')
+        store.sessions.set(conv, 'sess-1', '/tmp', backend=CLAUDE.name)
+        runtime.models.set_conversation_model(conv, 'gemini-4-neon')
+        with pytest.raises(ConfigurationError, match='does not use'):
+            await runtime._start_agent('main', conv)
+        runtime.models.set_conversation_model(conv, 'opus')
+        kept = store.sessions.current(conv)
+        assert kept is not None and kept.session_id == 'sess-1' and kept.backend == CLAUDE.name
         runtime.archives.close()
     finally:
         store.close()

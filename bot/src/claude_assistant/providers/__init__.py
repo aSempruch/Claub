@@ -169,7 +169,7 @@ def refusal(model: str | None, providers: Sequence[Provider]) -> str | None:
     provider = provider_for(model)
     if provider in providers:
         return None
-    return (f"The model {model!r} runs on {provider.cli}, which this instance does not use "
+    return (f"The model {model!r} runs on {provider.name}, which this instance does not use "
             f"(providers: {', '.join(p.name for p in listing_order(providers))}).")
 
 

@@ -36,7 +36,7 @@ from claude_assistant.idle_compaction import IDLE_S, LATEST_S, MIN_CONTEXT_PCT, 
 from claude_assistant.layout import Layout
 from claude_assistant.model_choice import ModelChoice
 from claude_assistant.process_builder import Fingerprint, ProcessBuilder
-from claude_assistant.providers import FALLBACK, backend_of
+from claude_assistant.providers import FALLBACK, backend_of, refusal
 from claude_assistant.reply_summary import flatten
 from claude_assistant.store import Store
 from claude_assistant.store.ids import new_id
@@ -356,7 +356,12 @@ class AgentRuntime:
         start the new backend with a transcript recap instead.
         """
         stored = self.store.sessions.current(conv)
-        wanted_backend = backend_of(self.models.effective_model(name, conv))
+        wanted_model = self.models.effective_model(name, conv)
+        # Before anything is cleared: a refused turn leaves the conversation's session as it was.
+        problem = refusal(wanted_model, self.config.providers)
+        if problem:
+            raise ConfigurationError(problem)
+        wanted_backend = backend_of(wanted_model)
         session_id = stored.session_id if stored else None
         if stored is not None and stored.backend != wanted_backend:
             log.info(

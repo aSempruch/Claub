@@ -101,7 +101,8 @@ class UsageTracker:
         self._clock = clock
         self._enabled = providers
         self.latest, self._providers = _load(path)
-        left_out = [key for key in self._providers if key not in {p.usage_key for p in providers}]
+        left_out = [] if providers == PROVIDERS else [
+            key for key in self._providers if key not in {p.usage_key for p in providers}]
         for key in left_out:
             del self._providers[key]
         if left_out:
