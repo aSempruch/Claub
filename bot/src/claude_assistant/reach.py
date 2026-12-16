@@ -7,7 +7,7 @@ until Alan acts on it. How loud it may get is capped by its topic's resolved
 up the chain sets one), and lowered further inside quiet hours. A reminder
 belongs to its conversation's topic. ``due`` and
 ``schedule_next`` are the rules; they are pure (they take ``now`` and do no
-I/O) so the engine that drives them (claub_core) can be tested by the clock.
+I/O) so the engine that drives them (reach_engine) can be tested by the clock.
 
 State lives in the instance store (``data/claub.sqlite3``), never in
 claub.yaml: Alan changes it from the phone.

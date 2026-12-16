@@ -162,7 +162,7 @@ claude_assistant INFO Push is off: CLAUB_FCM_CREDENTIALS is not set   # push.py 
 claude_assistant INFO App device registered: <id> (<name>)      # a phone registered its FCM token
 claude_assistant WARNING FCM send failed: HTTP 403 ...          # push.py — a failed send; the device stays registered
 claude_assistant INFO Removing unregistered device <id> (<name>) # FCM said UNREGISTERED
-claude_assistant INFO Reminder <id> for <agent>: done           # claub_core.py — an action on a reminder
+claude_assistant INFO Reminder <id> for <agent>: done           # reach_engine.py — an action on a reminder
 claude_assistant INFO App call <id> for <agent> ended: hangup   # a call's end, with its reason
 claude_assistant INFO Quick question for <agent> in <conv> (queued=False)  # an /ask socket
 claude_assistant INFO Voice STT finished for <agent>; has_words=True        # a call's utterance, never its words

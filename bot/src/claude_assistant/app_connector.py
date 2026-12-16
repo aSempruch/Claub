@@ -17,7 +17,7 @@ A turn's tool calls and narration are live ``activity`` frames on v2's
 one ``activity`` notice before the reply.
 
 App calls (``POST /calls`` and the agent's reminder calls) run through
-``ClaubCore.join_voice`` like Discord voice, so they share its one call slot;
+``VoiceCalls.join_voice`` like Discord voice, so they share its one call slot;
 their audio is the ``/calls/{call_id}/audio`` socket (see ``app_voice``).
 
 A quick question (the ``/ask`` socket, ``QuickQuestion``) is heard through
@@ -61,7 +61,7 @@ from claude_assistant.app_v2 import AppV2
 from claude_assistant.app_voice import AppCallEndpoint
 from claude_assistant.app_wire import BadRequest, error, message_wire_id
 from claude_assistant.attachments import SavedFile, footer_for, prune_attachments, sanitize_filename
-from claude_assistant.claub_core import ClaubCore, VoiceUnavailable
+from claude_assistant.claub_core import ClaubCore
 from claude_assistant.connector import Notice, Request, TurnOutcome, VoiceCall
 from claude_assistant.file_sender import extract_files
 from claude_assistant.idle_compaction import Compacted
@@ -77,6 +77,7 @@ from claude_assistant.thread_titles import generate_title, provisional_title
 from claude_assistant.turn_events import TextDelta, TurnEvent
 from claude_assistant.web_files import WebFiles
 from claude_assistant.voice import MAX_UTTERANCE_BYTES, STT_PATH, TTS_PATH, CallNotAnswered
+from claude_assistant.voice_calls import VoiceUnavailable
 
 log = logging.getLogger(__name__)
 
@@ -437,9 +438,9 @@ class AppConnector:
         if state == "ended":
             self._calls.pop(endpoint.call_id, None)
             log.info("App call %s for %s ended: %s", endpoint.call_id, endpoint.agent, endpoint.reason)
-            session = self.core.voice_session
+            session = self.core.voice.voice_session
             if session is not None and session.endpoint is endpoint:
-                self._spawn(self.core.finish_voice(session))
+                self._spawn(self.core.voice.finish_voice(session))
             if endpoint.connected_at is not None:
                 minutes = max(1, round((time.time() - endpoint.connected_at) / 60))
                 try:
@@ -876,10 +877,10 @@ class AppConnector:
                 prepared.set_result(call)
 
         # Checked again here, with no await before join_voice takes the slot.
-        if self.core.voice_busy:
-            return self.core.voice_in_use()
+        if self.core.voice.voice_busy:
+            return self.core.voice.voice_in_use()
         try:
-            return await self.core.join_voice(agent, USER_CALL_PROMPT, via=self, on_prepared=on_prepared,
+            return await self.core.voice.join_voice(agent, USER_CALL_PROMPT, via=self, on_prepared=on_prepared,
                                               conversation_id=conversation_id, outgoing=True)
         except CallNotAnswered as exc:
             log.info("App call for %s ended before it connected: %s", agent, type(exc).__name__)
@@ -892,10 +893,10 @@ class AppConnector:
         if call is None or call.device_id != device_id or call.has_socket():
             return
         log.info("App call %s replaced by a new call from %s", call.call_id, device_id)
-        session = self.core.voice_session
+        session = self.core.voice.voice_session
         await call.end("lost")
         if session is not None and session.endpoint is call:
-            await self.core.finish_voice(session, wait=False)
+            await self.core.voice.finish_voice(session, wait=False)
 
     async def serve_call_audio(self, websocket: WebSocket, call_id: str) -> None:
         """A call's audio socket, once its upgrade was authorised: opening it answers the call, or replaces
@@ -972,7 +973,7 @@ class AppConnector:
         """A reply in a reminder's conversation answers it."""
         for r in self.reach.open():
             if r.conversation_id == conversation_id:
-                await self.core.reminder_action(r.id, "replied")
+                await self.core.reach_engine.reminder_action(r.id, "replied")
 
     async def interrupt(self, conversation_id: str) -> bool:
         """Stop *conversation_id*'s turns (``AgentRuntime.stop_conversation``); whether there was one.
@@ -1136,7 +1137,7 @@ class QuickQuestion:
         self._receiver = asyncio.create_task(self._receive_frames())
         core = self._connector.core
         try:
-            url, _ = core.speech_server(self._agent or core.default_agent)
+            url, _ = core.voice.speech_server(self._agent or core.default_agent)
         except VoiceUnavailable as exc:
             log.error("Quick question to %s refused: %s", self._agent, exc)
             await self._end({"type": "ended", "reason": "error"})
@@ -1178,7 +1179,7 @@ class QuickQuestion:
         if queued:
             self._send({"type": "queued"})
         log.info("Quick question for %s in %s (queued=%s)", agent, conversation_id, queued)
-        _, voice = core.speech_server(agent, conversation_id)  # the conversation's topic's voice
+        _, voice = core.voice.speech_server(agent, conversation_id)  # the conversation's topic's voice
         self._tts = TtsStream(self._http, url + TTS_PATH, voice)
         self._speaker = asyncio.create_task(self._speak())
 

@@ -171,7 +171,7 @@ def core(tmp_path: Path, store: Store):
     runtime = AgentRuntime(config=config, layout=make_topics(store, tmp_path, ("main",), channels={"main": "100"}),
                            store=store, config_dir=None, mcp_config=None, all_skills=[])
     core = ClaubCore(config=config, runtime=runtime)
-    core._scheduler = Scheduler(ScheduleStore(store), core.handle_scheduled, valid_agents={"main"},
+    core._scheduler = Scheduler(ScheduleStore(store), core.scheduled_turns.handle_scheduled, valid_agents={"main"},
                                 rng=random.Random(7))
     runtime.on_limited = core.continue_after_limit
     with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_build):
@@ -246,7 +246,7 @@ async def test_its_firing_runs_in_the_stopped_conversation(core: ClaubCore, stor
     firing = store.firings.start(lane="schedule", topic_id=s.topic_id, schedule_id=s.id, started_at=SIX_PM + 60)
     before = store.conversations.count()
     core.runtime.run_turn = AsyncMock(return_value=TurnResult("Here are three projectors."))
-    assert await core.handle_scheduled("main", RESUME_PROMPT, firing_id=firing) == "replied"
+    assert await core.scheduled_turns.handle_scheduled("main", RESUME_PROMPT, firing_id=firing) == "replied"
     kwargs = core.runtime.run_turn.await_args.kwargs
     assert kwargs["conv"] == conv and kwargs["kind"] == "schedule" and kwargs["firing_id"] == firing
     assert store.conversations.count() == before

@@ -4,8 +4,8 @@ Served at ``/reach/mcp`` on the bot's local MCP port, and only on instances
 with ``app: {enabled: true}``: a Discord-only instance has no phone to reach,
 so its agents never see these tools. The agent and the calling
 conversation come from the headers Claub writes into each process's harness
-MCP config (``HarnessAuth.caller``), as for the memory server. The engine (steps, ceilings, escalation) is the core's; this
-module only turns tool calls into ``ClaubCore.reach_user`` and
+MCP config (``HarnessAuth.caller``), as for the memory server. The engine (steps, ceilings, escalation) is ``reach_engine``; this
+module only turns tool calls into ``ReachEngine.reach_user`` and
 ``reminder_outcomes`` and their results into words for the agent.
 """
 from __future__ import annotations
@@ -112,7 +112,7 @@ def create_reach_server(core: ClaubCore, *, auth: HarnessAuth) -> fastmcp.FastMC
         try:
             at = _step(step, "step")
             top = _step(top_step, "top_step")
-            sent = await core.reach_user(
+            sent = await core.reach_engine.reach_user(
                 agent, message, step=at, reminder=reminder, top_step=top, conversation=conversation,
             )
         except ValueError as exc:
@@ -141,6 +141,6 @@ def create_reach_server(core: ClaubCore, *, auth: HarnessAuth) -> fastmcp.FastMC
             days: How many days back to look (default 7).
         """
         agent, _ = auth.caller(request, known)
-        return json.dumps(core.reminder_outcomes(agent, days=max(int(days), 1)))
+        return json.dumps(core.reach_engine.reminder_outcomes(agent, days=max(int(days), 1)))
 
     return mcp

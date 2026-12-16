@@ -72,45 +72,38 @@ def test_nothing_to_commit_is_not_a_failure(home_and_layout, tmp_path):
 
 def test_a_repository_with_a_program_in_its_config_is_refused_and_reported(home_and_layout):
     import asyncio
-    from unittest.mock import MagicMock
 
-    from claude_assistant.claub_core import ClaubCore
+    from claude_assistant.config import AssistantConfig
+    from claude_assistant.daily_backup import DailyBackup
     from claude_assistant.health import Health
 
     home, layout = home_and_layout
     subprocess.run(["git", "-C", str(home), "config", "core.fsmonitor", "/bin/evil"], check=True)
     with pytest.raises(RepoRefused, match="core.fsmonitor"):
         commit_notes(home, layout, NOW)
-    core = MagicMock()
-    core.runtime.layout = layout
-    core.config.nightly_commit = True
-    core.health = Health()
-    asyncio.run(ClaubCore.commit_instance(core))
-    assert core.health.snapshot()["repo_commit"]["ok"] is False
+    backup = DailyBackup(layout=layout, config=AssistantConfig(nightly_commit=True), health=Health(), backup_dir=None)
+    asyncio.run(backup.commit_instance())
+    assert backup.health.snapshot()["repo_commit"]["ok"] is False
     assert _files(home) == []
 
 
 def test_an_instance_that_has_not_opted_in_sees_no_commit_no_refusal_and_no_notice(home_and_layout, tmp_path):
     """Review 1: the nightly commit is opt-in (claub.yaml nightly_commit: true), off by default."""
     import asyncio
-    from unittest.mock import MagicMock
 
     from claude_assistant.claub_config import compile_config
-    from claude_assistant.claub_core import ClaubCore
     from claude_assistant.config import AssistantConfig, load_config
+    from claude_assistant.daily_backup import DailyBackup
     from claude_assistant.health import Health
 
     home, layout = home_and_layout
     assert AssistantConfig().nightly_commit is False
     subprocess.run(["git", "-C", str(home), "config", "core.fsmonitor", "/bin/evil"], check=True)
-    core = MagicMock()
-    core.runtime.layout = layout
-    core.config = AssistantConfig()
-    core.health = Health()
-    asyncio.run(ClaubCore.commit_instance(core))
-    assert "repo_commit" not in core.health.snapshot()
+    backup = DailyBackup(layout=layout, config=AssistantConfig(), health=Health(), backup_dir=None)
+    asyncio.run(backup.commit_instance())
+    assert "repo_commit" not in backup.health.snapshot()
     subprocess.run(["git", "-C", str(home), "config", "--unset", "core.fsmonitor"], check=True)
-    asyncio.run(ClaubCore.commit_instance(core))
+    asyncio.run(backup.commit_instance())
     assert _files(home) == []
     source = tmp_path / "cfg"
     _w(source / "claub.yaml", "version: 1\nnightly_commit: true\n")

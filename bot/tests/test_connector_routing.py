@@ -90,7 +90,7 @@ async def test_foreign_conversation_routes_to_its_owner(core, discord_fake, app)
     discord_fake.note.assert_awaited_once_with("main", in_thread, Notice("compaction", compacted.text, passing=True))
 
     core.runtime.run_turn = AsyncMock(return_value=TurnResult("Noted."))
-    await core.deliver_voice_handoff("main", "[Voice session handoff]\nDecision", conversation_id=in_app)
+    await core.voice.deliver_voice_handoff("main", "[Voice session handoff]\nDecision", conversation_id=in_app)
     app.post.assert_awaited_with("main", in_app, "Noted.", message_id=None)
 
 
@@ -100,13 +100,13 @@ async def test_outreach_prefers_a_ready_app(core, discord_fake, app) -> None:
     assert core.outreach is discord_fake
     app.ready = True
     assert core.outreach is app
-    await core.handle_scheduled("main", "water the plants")
-    await core.handle_heartbeat_escalation("main", "chain is dead")
+    await core.scheduled_turns.handle_scheduled("main", "water the plants")
+    await core.scheduled_turns.handle_heartbeat_escalation("main", "chain is dead")
     assert app.post_new_conversation.await_count == 2
     discord_fake.post_new_conversation.assert_not_awaited()
 
     app.ready = False
-    await core.handle_scheduled("main", "water the plants")
+    await core.scheduled_turns.handle_scheduled("main", "water the plants")
     discord_fake.post_new_conversation.assert_awaited_once()
     assert app.post_new_conversation.await_count == 2
 
@@ -116,7 +116,7 @@ async def test_outreach_checks_reachability_on_its_own_connector(core, discord_f
     app.ready = True
     app.reachable_agents = set()
     core.runtime.run_turn = AsyncMock(return_value=TurnResult("done"))
-    await core.handle_scheduled("main", "check")
+    await core.scheduled_turns.handle_scheduled("main", "check")
     core.runtime.run_turn.assert_not_awaited()
     discord_fake.post_new_conversation.assert_not_awaited()
 
@@ -125,7 +125,7 @@ async def test_outreach_checks_reachability_on_its_own_connector(core, discord_f
 async def test_voice_join_and_notices_go_to_discord(core, discord_fake, app) -> None:
     app.ready = True
     discord_fake.prepare_voice_call.return_value = "Join the configured voice channel first."
-    assert await core.join_voice("main", "Say hi") == "Join the configured voice channel first."
+    assert await core.voice.join_voice("main", "Say hi") == "Join the configured voice channel first."
     app.prepare_voice_call.assert_not_awaited()
 
     await core.notify("main", "Agent `main` died.")
@@ -216,21 +216,21 @@ async def test_an_agents_call_joins_the_voice_channel_else_rings_the_user(config
     app = FakeConnector(AGENTS, like=AppConnector)
     both.attach(app)
     both.attach(FakeConnector(AGENTS, like=DiscordConnector))
-    with patch.object(both, "join_voice", new=AsyncMock(return_value="joined")) as join:
-        assert await both.start_voice("main", "Say hi", "c_1") == "joined"
+    with patch.object(both.voice, "join_voice", new=AsyncMock(return_value="joined")) as join:
+        assert await both.voice.start_voice("main", "Say hi", "c_1") == "joined"
     assert "via" not in join.await_args.kwargs  # the voice channel's connector, ``join_voice``'s default
 
     alone = _core(config, tmp_path / "alone")
     alone.attach(app)
-    with patch.object(alone, "join_voice", new=AsyncMock(return_value="rang")) as join:
-        assert await alone.start_voice("main", "Say hi", "c_1") == "rang"
+    with patch.object(alone.voice, "join_voice", new=AsyncMock(return_value="rang")) as join:
+        assert await alone.voice.start_voice("main", "Say hi", "c_1") == "rang"
     assert join.await_args.kwargs["via"] is app and join.await_args.kwargs["conversation_id"] == "c_1"
 
     neither = _core(config, tmp_path / "neither")
     neither.attach(FakeConnector(AGENTS))
-    refused = await neither.start_voice("main", "Say hi", "c_1")
+    refused = await neither.voice.start_voice("main", "Say hi", "c_1")
     assert refused == "This instance has no voice channel and no phone to call."
-    assert await neither.join_voice("main", "Say hi") == "This instance has no Discord voice channel."
+    assert await neither.voice.join_voice("main", "Say hi") == "This instance has no Discord voice channel."
 
 
 @pytest.mark.asyncio

@@ -861,7 +861,7 @@ class AppV2:
         topic's voice, streamed as 16 kHz mono s16le while it is synthesized; ``204`` when it says nothing aloud
         (``[SILENCE]``). The watch plays a quick command's reply with it."""
         from claude_assistant import speech  # noqa: PLC0415 (the speech stack, as for QuickQuestion)
-        from claude_assistant.claub_core import VoiceUnavailable  # noqa: PLC0415
+        from claude_assistant.voice_calls import VoiceUnavailable  # noqa: PLC0415
         from claude_assistant.voice import TTS_PATH, SpeechText  # noqa: PLC0415
 
         raw = request.path_params["id"]
@@ -873,7 +873,7 @@ class AppV2:
             raise Refusal(400, "bad_request", "Only an agent's reply is spoken.")
         conversation = self.store.conversations.shown(message.conversation_id)
         try:
-            url, voice = self.core.speech_server(self._workspace_of(conversation.topic_id), conversation.id)
+            url, voice = self.core.voice.speech_server(self._workspace_of(conversation.topic_id), conversation.id)
         except VoiceUnavailable as exc:
             raise Refusal(503, "voice_unavailable", str(exc)) from None
         text = message.summary or message.shown or message.said or ""
@@ -944,7 +944,7 @@ class AppV2:
         merged per model id, null clears a model's default)."""
         body = await self._body(request)
         try:
-            settings = await self.core.update_settings(
+            settings = await self.core.reach_engine.update_settings(
                 {k: body[k] for k in ("quiet_hours", "escalation", "default_ceiling", "pinned_models", "model_efforts") if k in body})
         except ValueError as exc:
             raise Refusal(400, "bad_request", f"{exc}.") from None
@@ -1039,7 +1039,7 @@ class AppV2:
         return JSONResponse({"reminders": [self.wire.reminder_json(r) for r in shown]})
 
     async def _reminder_action(self, request: Request) -> Response:
-        """``POST /reminders/{id}/actions``: done, snooze, skip, seen or decline (``ClaubCore.reminder_action``)."""
+        """``POST /reminders/{id}/actions``: done, snooze, skip, seen or decline (``ReachEngine.reminder_action``)."""
         body = await self._body(request)
         action, seconds = body.get("action"), body.get("seconds")
         if action not in REMINDER_ACTIONS:
@@ -1047,7 +1047,7 @@ class AppV2:
         if seconds is not None and (isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or seconds <= 0):
             raise Refusal(400, "bad_request", "seconds must be a positive number.")
         try:
-            await self.core.reminder_action(request.path_params["id"], action, seconds)
+            await self.core.reach_engine.reminder_action(request.path_params["id"], action, seconds)
         except KeyError:
             raise Refusal(404, "not_found", "There is no such reminder.") from None
         except ValueError as exc:
@@ -1616,7 +1616,7 @@ class AppV2:
         except Exception:
             log.warning("GET /models failed", exc_info=True)
             options = []
-        options = model_catalog.with_pins(options, self.core.pinned_models())
+        options = model_catalog.with_pins(options, self.core.reach_engine.pinned_models())
         return JSONResponse({"models": [{"value": m.value, "label": m.label, "backend": m.backend, "pinned": m.pinned}
                                        for m in options]})
 
@@ -1777,7 +1777,7 @@ class AppV2:
         return JSONResponse({"call": placed.to_json()}, status_code=201)
 
     def _refuse_busy(self) -> None:
-        if self.core.voice_busy:
+        if self.core.voice.voice_busy:
             call = self._call_json()
             raise Refusal(409, "call_in_progress", "A call is already running.",
                           {"call": call} if call is not None else None)

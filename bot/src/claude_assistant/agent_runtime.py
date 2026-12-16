@@ -466,7 +466,7 @@ class AgentRuntime:
             [str, str, int | None], contextlib.AbstractAsyncContextManager[OnEvent | None]] | None = None
         # Each conversation's state when its last turn ended (Claude only).
         self._idle_convs: dict[str, IdleConversation] = {}
-        # Per-model default effort levels (``ClaubCore.model_efforts``).
+        # Per-model default effort levels (``ReachEngine.model_efforts``).
         self.model_efforts: Callable[[], Mapping[str, str]] = lambda: {}
         # The remote ports (``REMOTE_PORTS``) of remote processes, by port: the process holding it (None while it
         # is being built). A port is free again once its process no longer holds it (``holds_remote_port``).

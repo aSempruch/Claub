@@ -34,7 +34,7 @@ from starlette.routing import Route
 
 from claude_assistant import app_connector as app_module
 from claude_assistant import app_voice, dictation
-from claude_assistant import claub_core as core_module
+from claude_assistant import voice_calls
 from claude_assistant.access import AppAuth, TokenAuth
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.app_connector import AppConnector
@@ -120,14 +120,12 @@ class Instance:
         self.store.conversations.reset_states()
 
     async def close(self) -> None:
-        for task in list(self.core._app_calls):  # a reminder's call still ringing
+        for task in list(self.core.reach_engine._app_calls):  # a reminder's call still ringing
             task.cancel()
         call = self.app.current_call()
         if call is not None:
             await call.end("error")
-        if self.core.voice_session is not None:
-            await self.core.finish_voice(self.core.voice_session)
-        await asyncio.gather(*self.core._voice_handoffs, return_exceptions=True)
+        await self.core.voice.shutdown()
         self.app.v2.events.close_all()
         await asyncio.sleep(0.05)
         await self.core.runtime.stop_all()
@@ -344,8 +342,8 @@ class ConformanceServer:
         core_id, agent = found
         rid = inst.reach.new_id()
         inst.app._store(core_id, "agent", text, reminder_id=rid)
-        # As ``ClaubCore.reach_user``: first shown no louder than the conversation's topic allows now.
-        first = min(step, inst.core._ceiling(inst.reach.settings(), core_id, agent, time.time()))
+        # As ``ReachEngine.reach_user``: first shown no louder than the conversation's topic allows now.
+        first = min(step, inst.core.reach_engine._ceiling(inst.reach.settings(), core_id, agent, time.time()))
         r = inst.reach.create(agent, core_id, text, first, top, bool(body.get("reminder", True)), reminder_id=rid)
         await inst.app.deliver_reach(agent, r)
         return JSONResponse(inst.app.v2.wire.reminder_json(inst.reach.get(rid)), status_code=201)
@@ -433,7 +431,7 @@ class ConformanceServer:
         inst = self.instance
         core, app = inst.core, inst.app
         body = await self._body(request)
-        if core.voice_busy:
+        if core.voice.voice_busy:
             current = app.current_call()
             return error(409, "call_in_progress", "a call is already running",
                          {"call": current.to_json()} if current is not None else None)
@@ -448,7 +446,7 @@ class ConformanceServer:
             reminder = inst.reach.get(str(rid))
             if reminder is None:
                 return error(404, "not_found", f"no reminder {rid}")
-            task = asyncio.create_task(core.start_app_call(reminder.agent, reminder, on_ringing=rang))
+            task = asyncio.create_task(core.reach_engine.start_app_call(reminder.agent, reminder, on_ringing=rang))
         else:
             found = self._conversation_for({**body, "text": "Call"}, "voice")
             if isinstance(found, Response):
@@ -461,14 +459,14 @@ class ConformanceServer:
 
             async def place() -> None:
                 try:
-                    await core.join_voice(agent, "[You are calling the user]", via=app, on_prepared=ring,
+                    await core.voice.join_voice(agent, "[You are calling the user]", via=app, on_prepared=ring,
                                           conversation_id=conversation_id)
                 except Exception as exc:  # not answered, declined
                     log.info("the scripted call ended before it connected: %s", type(exc).__name__)
 
             task = asyncio.create_task(place())
-        core._app_calls.add(task)
-        task.add_done_callback(core._app_calls.discard)
+        core.reach_engine._app_calls.add(task)
+        task.add_done_callback(core.reach_engine._app_calls.discard)
         await asyncio.wait({ringing, task}, timeout=5, return_when=asyncio.FIRST_COMPLETED)
         current = app.current_call()
         if not ringing.done() or current is None:
@@ -499,7 +497,7 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     app_module.generate_title = _no_title
-    core_module.VoiceSession = ScriptedVoiceSession
+    voice_calls.VoiceSession = ScriptedVoiceSession
     time.time = _test_time
     server = ConformanceServer(args.data, args.token)
     uvicorn.run(server, host=HOST, port=args.port, log_level="warning", lifespan="on")

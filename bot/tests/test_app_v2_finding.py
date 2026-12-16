@@ -190,7 +190,7 @@ def _reminder(h: V2Harness, cid: str, text: str = "Take the bins out", *, step: 
 def test_reminders_are_listed_open_or_all(h) -> None:
     cid = _conversation(h, h.topic(), "Chores", "hello")
     a, b = _reminder(h, cid), _reminder(h, cid, "Water the plants")
-    h.run(h.core.reminder_action, b.id, "done")
+    h.run(h.core.reach_engine.reminder_action, b.id, "done")
     body = h.get("/reminders").json()
     v2_valid("RemindersResponse", body)
     assert [r["id"] for r in body["reminders"]] == [a.id]
@@ -233,7 +233,7 @@ def test_a_reminder_belongs_to_its_conversations_topic_and_follows_it(h) -> None
     other = h.store.topics.create_child(h.topic(), "Chores", actor="test")
     h.store.conversations.move(cid, other.id)
     assert h.reach.get(r.id).topic_id == other.id
-    assert [x["id"] for x in h.core.reminder_outcomes("main")] == [r.id]
+    assert [x["id"] for x in h.core.reach_engine.reminder_outcomes("main")] == [r.id]
 
 
 def test_the_ceiling_is_the_topics_resolved_setting(h) -> None:
@@ -253,7 +253,7 @@ def test_a_message_reaches_the_user_no_louder_than_its_topic_allows(h, monkeypat
     h.store.topics.set_setting(child.id, "ceiling", "quiet", actor="test")
     cid = _conversation(h, child.id, "Rome", "hello")
     monkeypatch.setattr(h.app, "outreach_ready", lambda: True)
-    r = h.run(h.core.reach_user, "main", "Check in for the flight", step=Step.NAG, reminder=True, top_step=None,
+    r = h.run(h.core.reach_engine.reach_user, "main", "Check in for the flight", step=Step.NAG, reminder=True, top_step=None,
               conversation=cid)
     assert r.step is Step.QUIET and r.top_step is Step.NAG and r.conversation_id == cid
 

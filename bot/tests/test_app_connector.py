@@ -350,7 +350,7 @@ def test_a_reply_without_a_summary_has_none(h) -> None:
 
 def test_reply_to_reminder_marks_replied(h) -> None:
     h.register()
-    r = h.run(h.core.reach_user, "main", "Unload the dishwasher?", step=Step.BUBBLE, reminder=True, top_step=None)
+    r = h.run(h.core.reach_engine.reach_user, "main", "Unload the dishwasher?", step=Step.BUBBLE, reminder=True, top_step=None)
     assert h.core.owner(r.conversation_id) is h.app
     # The message that carries the reminder says so, and pushes as the reminder, not as a message.
     [message] = h.store.messages.list_for_client(r.conversation_id)
@@ -571,8 +571,8 @@ def test_deliver_reach_pushes_or_withdraws_and_never_acts(h, monkeypatch) -> Non
     async def no_actions(*args, **kwargs):
         raise AssertionError("deliver_reach must never call reminder_action (the reach lock is not re-entrant)")
 
-    r = h.run(h.core.reach_user, "main", "Unload?", step=Step.NAG, reminder=True, top_step=None)
-    monkeypatch.setattr(h.core, "reminder_action", no_actions)
+    r = h.run(h.core.reach_engine.reach_user, "main", "Unload?", step=Step.NAG, reminder=True, top_step=None)
+    monkeypatch.setattr(h.core.reach_engine, "reminder_action", no_actions)
     h.push.sent.clear()
     h.run(h.app.deliver_reach, "main", r)
     [(token, data, _)] = h.push.sent
@@ -1186,7 +1186,7 @@ def test_main_wires_the_app_connector(monkeypatch, tmp_path) -> None:
     # The instance's Web Push key is made at the first start, private to it.
     key = tmp_path / "data" / "webpush" / "vapid-private.pem"
     assert key.stat().st_mode & 0o777 == 0o600 and len(app.webpush.public_key) == 87
-    assert core.reach is app.reach and app.store is core.runtime.store
+    assert core.reach_engine.store is app.reach and app.store is core.runtime.store
     assert core.runtime.store.path == tmp_path / "data" / "claub.sqlite3"
 
 

@@ -10,7 +10,8 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from claude_assistant.turn_events import Narration, ToolUse, TurnResult
 from claude_assistant.agent_runtime import AgentRuntime
-from claude_assistant.claub_core import VOICE_DEBRIEF_EMPTY, VOICE_DEBRIEF_FAILED, ClaubCore
+from claude_assistant.claub_core import ClaubCore
+from claude_assistant.voice_calls import VOICE_DEBRIEF_EMPTY, VOICE_DEBRIEF_FAILED
 from claude_assistant.connector import Connector, Request, TurnOutcome
 from claude_assistant.discord.connector import DiscordConnector, _Progress
 from claude_assistant.config import AssistantConfig
@@ -1102,8 +1103,8 @@ def _call_in(bot: DiscordConnector, thread: MagicMock) -> str:
     """Make *thread* the ended voice call's thread; returns its conversation, for the handoff."""
     bot._find_thread = AsyncMock(return_value=thread)
     conv = thread_conv(bot, thread.id)
-    if bot.core._voice_session is not None:
-        bot.core._voice_session.conversation_id = conv
+    if bot.core.voice._voice_session is not None:
+        bot.core.voice._voice_session.conversation_id = conv
     return conv
 
 
@@ -1113,7 +1114,7 @@ async def test_voice_handoff_posts_in_the_calls_thread(bot: DiscordConnector) ->
     conv = _call_in(bot, thread)
     bot.core.runtime.run_turn = AsyncMock(return_value=TurnResult("Here's what I took away."))
     bot._deliver_result = AsyncMock()
-    result = await bot.core.deliver_voice_handoff("main", "[Voice session handoff]\nDecision", conversation_id=conv)
+    result = await bot.core.voice.deliver_voice_handoff("main", "[Voice session handoff]\nDecision", conversation_id=conv)
 
     assert result == "Here's what I took away."
     prompt = bot.core.runtime.run_turn.await_args.args[1]
@@ -1128,7 +1129,7 @@ async def test_voice_handoff_posts_in_the_calls_thread(bot: DiscordConnector) ->
 async def test_voice_handoff_without_a_call_thread_opens_one(bot: DiscordConnector) -> None:
     bot.core.runtime.run_turn = AsyncMock(return_value=TurnResult("Noted."))
     bot.post_new_conversation = AsyncMock()
-    await bot.core.deliver_voice_handoff("main", "[Voice session handoff]\nDecision")
+    await bot.core.voice.deliver_voice_handoff("main", "[Voice session handoff]\nDecision")
     conv = bot.core.runtime.run_turn.await_args.kwargs["conv"]
     assert store(bot).conversations.get(conv).origin == "voice"
     agent, posted_conv, text = bot.post_new_conversation.await_args.args
@@ -1143,7 +1144,7 @@ async def test_voice_handoff_always_posts_even_without_a_reply(bot: DiscordConne
     conv = _call_in(bot, thread)
     bot.core.runtime.run_turn = AsyncMock(return_value=TurnResult(reply))
     bot._deliver_result = AsyncMock()
-    await bot.core.deliver_voice_handoff("main", "[Voice session handoff]\nDecision", conversation_id=conv)
+    await bot.core.voice.deliver_voice_handoff("main", "[Voice session handoff]\nDecision", conversation_id=conv)
     bot._deliver_result.assert_awaited_once_with(thread, "main", VOICE_DEBRIEF_EMPTY)
 
 
@@ -1154,7 +1155,7 @@ async def test_voice_handoff_posts_a_notice_when_the_agent_fails(bot: DiscordCon
     bot.core.runtime.run_turn = AsyncMock(side_effect=RuntimeError("agent crashed"))
     bot._deliver_result = AsyncMock()
     with pytest.raises(RuntimeError):
-        await bot.core.deliver_voice_handoff("main", "[Voice session handoff]\nDecision", conversation_id=conv)
+        await bot.core.voice.deliver_voice_handoff("main", "[Voice session handoff]\nDecision", conversation_id=conv)
     bot._deliver_result.assert_awaited_once_with(thread, "main", VOICE_DEBRIEF_FAILED)
     saved = list((bot.core.runtime.layout.agent_dir("main") / "voice-debriefs").glob("*.md"))
     assert len(saved) == 1, "the debrief is kept even when delivery fails"
@@ -1166,7 +1167,7 @@ async def test_voice_handoff_saves_the_debrief_and_reply_to_the_workspace(bot: D
     conv = _call_in(bot, _thread())
     bot.core.runtime.run_turn = AsyncMock(return_value=TurnResult("Got it: practice two pointers."))
     bot._deliver_result = AsyncMock()
-    await bot.core.deliver_voice_handoff("main", "[Voice session handoff]\nDecision", conversation_id=conv)
+    await bot.core.voice.deliver_voice_handoff("main", "[Voice session handoff]\nDecision", conversation_id=conv)
 
     saved = list((bot.core.runtime.layout.agent_dir("main") / "voice-debriefs").glob("*.md"))
     assert len(saved) == 1
@@ -1227,7 +1228,7 @@ def _voice_join(bot: DiscordConnector, start) -> Iterator[MagicMock]:
         patch.object(bot.core, "config", replace(bot.core.config, voice_channel_id="900")),
         patch.object(bot._client, "get_channel", return_value=channel),
         patch("claude_assistant.agent_runtime.build_agent_process", return_value=MagicMock()),
-        patch("claude_assistant.claub_core.VoiceSession", FakeSession),
+        patch("claude_assistant.voice_calls.VoiceSession", FakeSession),
     ):
         yield thread
 
@@ -1238,14 +1239,14 @@ async def test_voice_copy_reaches_its_call_thread_before_the_bot_joins(bot: Disc
 
     async def start(session) -> None:
         # The opening turn runs here, before the bot joins the channel.
-        seen["session"], seen["thread"] = bot.core.voice_session, bot.core.voice_session.conversation_id
+        seen["session"], seen["thread"] = bot.core.voice.voice_session, bot.core.voice.voice_session.conversation_id
 
     with _voice_join(bot, start) as thread:
-        result = await bot.core.join_voice("main", "Say hi")
-        assert bot.core.voice_session.endpoint.channel is bot._client.get_channel.return_value
+        result = await bot.core.voice.join_voice("main", "Say hi")
+        assert bot.core.voice.voice_session.endpoint.channel is bot._client.get_channel.return_value
     assert result.startswith("Joined voice channel as main")
-    assert seen["session"] is not None and seen["session"] is bot.core.voice_session
-    assert bot.core.voice_session.endpoint.allowed_user_ids == {7}
+    assert seen["session"] is not None and seen["session"] is bot.core.voice.voice_session
+    assert bot.core.voice.voice_session.endpoint.allowed_user_ids == {7}
     assert seen["thread"] == thread_conv(bot, thread.id)
 
 
@@ -1255,9 +1256,9 @@ async def test_failed_voice_join_clears_the_call(bot: DiscordConnector) -> None:
         raise TimeoutError
 
     with _voice_join(bot, start):
-        result = await bot.core.join_voice("main", "Say hi")
+        result = await bot.core.voice.join_voice("main", "Say hi")
     assert result == "Could not join voice channel: TimeoutError"
-    assert bot.core.voice_session is None
+    assert bot.core.voice.voice_session is None
 
 
 @pytest.mark.asyncio
@@ -1265,10 +1266,10 @@ async def test_finished_voice_session_is_logged_for_deploy_checks(bot: DiscordCo
     from types import SimpleNamespace
 
     session = SimpleNamespace(agent_name="main", hang_up=AsyncMock(), hand_off=AsyncMock())
-    bot.core._voice_session = session
-    with caplog.at_level(logging.INFO, logger="claude_assistant.claub_core"):
-        await bot.core.finish_voice(session)
-    assert bot.core.voice_session is None
+    bot.core.voice._voice_session = session
+    with caplog.at_level(logging.INFO, logger="claude_assistant.voice_calls"):
+        await bot.core.voice.finish_voice(session)
+    assert bot.core.voice.voice_session is None
     assert "Voice session ended for main" in caplog.text
 
 
@@ -1284,15 +1285,15 @@ def _text_channel(channel_id: int = 100) -> MagicMock:
 async def test_voice_request_runs_in_the_text_session_and_posts_the_reply(bot: DiscordConnector) -> None:
     from types import SimpleNamespace
 
-    bot.core._voice_session = SimpleNamespace(agent_name="main", conversation_id=None)
+    bot.core.voice._voice_session = SimpleNamespace(agent_name="main", conversation_id=None)
     channel = _text_channel()
     thread = _thread(300, parent_id=100)
     bot._open_thread = AsyncMock(return_value=thread)
     bot.core.runtime.run_turn = AsyncMock(return_value=TurnResult("Here is your doc. [FILE:/w/notes.md]"))
     bot._deliver_result = AsyncMock()
     with patch.object(bot._client, "get_channel", return_value=channel) as get_channel:
-        result = await bot.core.voice_request("main", "  Write up the interview notes  ")
-        await asyncio.gather(*bot.core._voice_requests)
+        result = await bot.core.voice.voice_request("main", "  Write up the interview notes  ")
+        await asyncio.gather(*bot.core.voice._voice_requests)
 
     get_channel.assert_called_with(100)
     assert "text channel" in result
@@ -1316,7 +1317,7 @@ async def test_voice_request_during_a_turn_steers_into_it(bot: DiscordConnector)
     """A second request while the first (or a chat turn) runs joins that turn."""
     from types import SimpleNamespace
 
-    bot.core._voice_session = SimpleNamespace(agent_name="main", conversation_id=None)
+    bot.core.voice._voice_session = SimpleNamespace(agent_name="main", conversation_id=None)
     thread = _thread(300, parent_id=100)
     _call_in(bot, thread)
     shown = MagicMock()
@@ -1328,8 +1329,8 @@ async def test_voice_request_during_a_turn_steers_into_it(bot: DiscordConnector)
     bot.core.runtime.run_turn = AsyncMock()
     bot._deliver_result = AsyncMock()
     with patch.object(bot._client, "get_channel", return_value=_text_channel()):
-        await bot.core.voice_request("main", "Also add the action items")
-        await asyncio.gather(*bot.core._voice_requests)
+        await bot.core.voice.voice_request("main", "Also add the action items")
+        await asyncio.gather(*bot.core.voice._voice_requests)
 
     steered = process.steer.await_args.args[0]
     assert "voice-channel self" in steered and "Also add the action items" in steered
@@ -1343,7 +1344,7 @@ async def test_voice_request_during_a_turn_steers_into_it(bot: DiscordConnector)
 async def test_voice_request_does_not_steer_into_another_threads_turn(bot: DiscordConnector) -> None:
     from types import SimpleNamespace
 
-    bot.core._voice_session = SimpleNamespace(agent_name="main", conversation_id=None)
+    bot.core.voice._voice_session = SimpleNamespace(agent_name="main", conversation_id=None)
     thread = _thread(300, parent_id=100)
     _call_in(bot, thread)
     process = _live_process(busy=True)
@@ -1352,8 +1353,8 @@ async def test_voice_request_does_not_steer_into_another_threads_turn(bot: Disco
     bot.core.runtime.run_turn = AsyncMock(return_value=TurnResult("done"))
     bot._deliver_result = AsyncMock()
     with patch.object(bot._client, "get_channel", return_value=_text_channel()):
-        await bot.core.voice_request("main", "Write it up")
-        await asyncio.gather(*bot.core._voice_requests)
+        await bot.core.voice.voice_request("main", "Write it up")
+        await asyncio.gather(*bot.core.voice._voice_requests)
 
     process.steer.assert_not_awaited()
     bot._deliver_result.assert_awaited_once_with(thread, "main", "done")
@@ -1363,7 +1364,7 @@ async def test_voice_request_does_not_steer_into_another_threads_turn(bot: Disco
 async def test_voice_request_queues_when_turn_refuses_steer(bot: DiscordConnector) -> None:
     from types import SimpleNamespace
 
-    bot.core._voice_session = SimpleNamespace(agent_name="main", conversation_id=None)
+    bot.core.voice._voice_session = SimpleNamespace(agent_name="main", conversation_id=None)
     thread = _thread(300, parent_id=100)
     _call_in(bot, thread)
     process = _live_process(busy=True)
@@ -1372,8 +1373,8 @@ async def test_voice_request_queues_when_turn_refuses_steer(bot: DiscordConnecto
     bot.core.runtime.run_turn = AsyncMock(return_value=TurnResult("done"))
     bot._deliver_result = AsyncMock()
     with patch.object(bot._client, "get_channel", return_value=_text_channel()):
-        await bot.core.voice_request("main", "Write it up")
-        await asyncio.gather(*bot.core._voice_requests)
+        await bot.core.voice.voice_request("main", "Write it up")
+        await asyncio.gather(*bot.core.voice._voice_requests)
 
     process.steer.assert_awaited_once()
     bot.core.runtime.run_turn.assert_awaited_once()
@@ -1385,12 +1386,12 @@ async def test_voice_request_needs_that_agents_voice_session(bot: DiscordConnect
     from types import SimpleNamespace
 
     bot.core.runtime.run_turn = AsyncMock()
-    assert "No voice session" in await bot.core.voice_request("main", "Write it up")
-    bot.core._voice_session = SimpleNamespace(agent_name="journalist", conversation_id=None)
-    assert "No voice session" in await bot.core.voice_request("main", "Write it up")
-    bot.core._voice_session = SimpleNamespace(agent_name="main", conversation_id=None)
-    assert "characters" in await bot.core.voice_request("main", "   ")
-    assert not bot.core._voice_requests
+    assert "No voice session" in await bot.core.voice.voice_request("main", "Write it up")
+    bot.core.voice._voice_session = SimpleNamespace(agent_name="journalist", conversation_id=None)
+    assert "No voice session" in await bot.core.voice.voice_request("main", "Write it up")
+    bot.core.voice._voice_session = SimpleNamespace(agent_name="main", conversation_id=None)
+    assert "characters" in await bot.core.voice.voice_request("main", "   ")
+    assert not bot.core.voice._voice_requests
     bot.core.runtime.run_turn.assert_not_awaited()
 
 
@@ -1398,14 +1399,14 @@ async def test_voice_request_needs_that_agents_voice_session(bot: DiscordConnect
 async def test_voice_request_failure_is_reported_in_the_text_channel(bot: DiscordConnector) -> None:
     from types import SimpleNamespace
 
-    bot.core._voice_session = SimpleNamespace(agent_name="main", conversation_id=None)
+    bot.core.voice._voice_session = SimpleNamespace(agent_name="main", conversation_id=None)
     thread = _thread()
     _call_in(bot, thread)
     bot.core.runtime.run_turn = AsyncMock(side_effect=RuntimeError("stalled"))
     bot._deliver_result = AsyncMock()
     with patch.object(bot._client, "get_channel", return_value=_text_channel()):
-        await bot.core.voice_request("main", "Write it up")
-        await asyncio.gather(*bot.core._voice_requests)
+        await bot.core.voice.voice_request("main", "Write it up")
+        await asyncio.gather(*bot.core.voice._voice_requests)
 
     assert "stalled" in thread.send.await_args_list[-1].args[0]
     bot._deliver_result.assert_not_awaited()
@@ -1434,7 +1435,7 @@ async def test_voice_channel_chat_routes_text_and_files_only_to_voice_copy(bot: 
         agent_name="main", queue_chat_message=MagicMock(return_value=True),
         endpoint=DiscordVoiceEndpoint(SimpleNamespace(id=999), {7}),
     )
-    bot.core._voice_session = session
+    bot.core.voice._voice_session = session
     bot._handle_agent_message = AsyncMock()
     message = MagicMock()
     message.id = 555
@@ -1480,7 +1481,7 @@ async def test_handle_scheduled_runs_in_a_fresh_conversation_posted_as_a_thread(
     bot.core.runtime.run_turn = AsyncMock(return_value=TurnResult("Markets are up."))
     bot._client = MagicMock()
     bot._client.get_channel.return_value = MagicMock(spec=discord.TextChannel)
-    await bot.core.handle_scheduled("main", "[scheduled] check markets")
+    await bot.core.scheduled_turns.handle_scheduled("main", "[scheduled] check markets")
     conv = bot.core.runtime.run_turn.await_args.kwargs["conv"]
     assert store(bot).conversations.get(conv).origin == "schedule"
     agent, posted_conv, result = bot.post_new_conversation.await_args.args
@@ -1497,7 +1498,7 @@ async def test_handle_scheduled_no_post_opens_no_thread(bot: DiscordConnector, t
     bot.core.runtime.run_turn = AsyncMock(return_value=TurnResult("[NO_POST]"))
     bot._client = MagicMock()
     bot._client.get_channel.return_value = MagicMock(spec=discord.TextChannel)
-    await bot.core.handle_scheduled("main", "[scheduled] check")
+    await bot.core.scheduled_turns.handle_scheduled("main", "[scheduled] check")
     bot.post_new_conversation.assert_not_awaited()
     conv = bot.core.runtime.run_turn.await_args.kwargs["conv"]
     assert store(bot).conversations.links(conv) == {}  # kept, without a thread
@@ -1557,7 +1558,7 @@ async def test_heartbeat_escalation_prefixes_and_delivers(bot: DiscordConnector,
     bot.core.runtime.run_turn = AsyncMock(return_value=TurnResult("on it"))
     bot._client = MagicMock()
     bot._client.get_channel.return_value = MagicMock(spec=discord.TextChannel)
-    await bot.core.handle_heartbeat_escalation("main", "chain is dead")
+    await bot.core.scheduled_turns.handle_heartbeat_escalation("main", "chain is dead")
     sent = bot.core.runtime.run_turn.await_args.args[1]
     assert sent.startswith("[heartbeat — current time:")
     assert "chain is dead" in sent
@@ -1573,7 +1574,7 @@ async def test_heartbeat_escalation_respects_no_post(bot: DiscordConnector, tmp_
     bot.core.runtime.run_turn = AsyncMock(return_value=TurnResult("[NO_POST] nothing to say"))
     bot._client = MagicMock()
     bot._client.get_channel.return_value = MagicMock(spec=discord.TextChannel)
-    await bot.core.handle_heartbeat_escalation("main", "reason")
+    await bot.core.scheduled_turns.handle_heartbeat_escalation("main", "reason")
     bot.post_new_conversation.assert_not_awaited()
 
 
@@ -1860,7 +1861,7 @@ async def test_memory_tidy_runs_a_turn_nobody_sees(bot: DiscordConnector) -> Non
     said.set_title("777", "Moving")
     bot.core.runtime.run_turn = AsyncMock(return_value=TurnResult("Updated memory/profile.md"))
 
-    await bot.core.handle_memory_tidy("main")
+    await bot.core.scheduled_turns.handle_memory_tidy("main")
 
     prompt = bot.core.runtime.run_turn.await_args.args[1]
     kwargs = bot.core.runtime.run_turn.await_args.kwargs
@@ -1874,7 +1875,7 @@ async def test_memory_tidy_runs_a_turn_nobody_sees(bot: DiscordConnector) -> Non
 @pytest.mark.asyncio
 async def test_memory_tidy_with_nothing_new_does_nothing(bot: DiscordConnector) -> None:
     bot.core.runtime.run_turn = AsyncMock()
-    await bot.core.handle_memory_tidy("main")
+    await bot.core.scheduled_turns.handle_memory_tidy("main")
     bot.core.runtime.run_turn.assert_not_awaited()
 
 
@@ -1885,7 +1886,7 @@ async def test_handle_scheduled_failure_reports_in_the_channel(bot: DiscordConne
     bot._client = MagicMock()
     channel = MagicMock(spec=discord.TextChannel)
     bot._client.get_channel.return_value = channel
-    await bot.core.handle_scheduled("main", "[scheduled] prompt")
+    await bot.core.scheduled_turns.handle_scheduled("main", "[scheduled] prompt")
     channel.send.assert_awaited_once()
     assert bot.core.schedule_store.list("main") == []  # no fallback schedule any more
 
@@ -1897,10 +1898,10 @@ async def test_heartbeat_upkeep_wake_titles_its_thread_from_the_reply_only(bot: 
     bot.core.runtime.run_turn = AsyncMock(return_value=TurnResult("Markets are up."))
     bot._client = MagicMock()
     bot._client.get_channel.return_value = MagicMock(spec=discord.TextChannel)
-    await bot.core.handle_heartbeat_escalation("main", "Your schedule chain ended", upkeep=True)
+    await bot.core.scheduled_turns.handle_heartbeat_escalation("main", "Your schedule chain ended", upkeep=True)
     title_source = bot.post_new_conversation.await_args.kwargs["title_source"]
     assert title_source == "Markets are up."
-    await bot.core.handle_heartbeat_escalation("main", "Thursday: check the deals")
+    await bot.core.scheduled_turns.handle_heartbeat_escalation("main", "Thursday: check the deals")
     title_source = bot.post_new_conversation.await_args.kwargs["title_source"]
     assert "check the deals" in title_source
 
@@ -2103,9 +2104,9 @@ async def test_an_empty_allowed_list_starts_no_discord_voice_call(tmp_path: Path
         patch.object(bot.core, "config", replace(bot.core.config, voice_channel_id="900")),
         patch.object(bot._client, "get_channel", return_value=channel),
     ):
-        result = await bot.core.join_voice("main", "Say hi")
+        result = await bot.core.voice.join_voice("main", "Say hi")
     assert "allowed_user_ids" in result
-    assert bot.core.voice_session is None
+    assert bot.core.voice.voice_session is None
 
 
 def test_main_logs_an_error_for_discord_with_no_allowed_users(
@@ -2169,14 +2170,14 @@ async def test_finish_voice_tasks_are_kept_and_their_failures_logged(
 
     voice_channel = SimpleNamespace(id=999, members=[])
     session = SimpleNamespace(agent_name="main", endpoint=DiscordVoiceEndpoint(voice_channel, {7}))
-    bot.core._voice_session = session
+    bot.core.voice._voice_session = session
     gate = asyncio.Event()
 
     async def finish(s) -> None:
         await gate.wait()
         raise RuntimeError("hang-up failed")
 
-    bot.core.finish_voice = finish
+    bot.core.voice.finish_voice = finish
     member = SimpleNamespace(id=7)
     await bot._client.on_voice_state_update(member, SimpleNamespace(channel=voice_channel), SimpleNamespace(channel=None))
     assert len(bot._tasks) == 1

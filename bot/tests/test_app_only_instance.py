@@ -135,7 +135,7 @@ def test_a_failure_notice_reaches_the_app_and_is_pushed(h) -> None:
 
 def test_a_reminder_escalates_to_a_call_on_the_phone(h) -> None:
     assert h.app.outreach_ready()
-    r = h.run(h.core.reach_user, "main", "Flight in an hour", step=Step.CALL, reminder=True, top_step=None)
+    r = h.run(h.core.reach_engine.reach_user, "main", "Flight in an hour", step=Step.CALL, reminder=True, top_step=None)
     assert r is not None and h.core.owner(r.conversation_id) is h.app
     eventually(lambda: h.pushed("call"))
     assert FakeSession.made and FakeSession.made[0].prompt.startswith("[You are calling the user about this reminder")
@@ -145,7 +145,7 @@ def test_a_reminder_goes_to_the_app_with_no_phone_ready(h) -> None:
     """No device that can ring: the reminder is still the app's (shown there, pushed to browsers), not dropped."""
     h.store.devices.remove("dev-1")
     assert not h.app.outreach_ready()
-    r = h.run(h.core.reach_user, "main", "Bins out", step=Step.NAG, reminder=True, top_step=None)
+    r = h.run(h.core.reach_engine.reach_user, "main", "Bins out", step=Step.NAG, reminder=True, top_step=None)
     assert r is not None and h.core.owner(r.conversation_id) is h.app
     carrier = h.store.messages.carrying(r.id)
     assert carrier is not None and h.store.messages.get(carrier).conversation_id == r.conversation_id
@@ -159,14 +159,14 @@ def test_join_voice_channel_rings_the_phone_in_the_calling_conversation(h) -> No
     outcome: list[str] = []
 
     async def call() -> None:
-        outcome.append(await h.core.start_voice("main", "Ask about the trip", conversation))
+        outcome.append(await h.core.voice.start_voice("main", "Ask about the trip", conversation))
 
     h.client.portal.start_task_soon(call)
     eventually(lambda: h.pushed("call"))
     data, _ = h.pushed("call")[0]
     assert data["conversation_id"] == conversation
     assert FakeSession.made[0].prompt == "Ask about the trip"
-    assert h.core.voice_busy
+    assert h.core.voice.voice_busy
 
 
 def test_the_voice_tool_is_offered_as_a_phone_call(h) -> None:

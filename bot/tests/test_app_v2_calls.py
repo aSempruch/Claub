@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
-from claude_assistant import claub_core as core_module
+from claude_assistant import voice_calls
 from claude_assistant.reach import Step
 from tests.fakes import V2Harness, v2_valid
 from tests.test_app_voice import FakeSession, _tone_frame, eventually
@@ -23,7 +23,7 @@ def h(tmp_path, monkeypatch):
     FakeSession.made = []
     FakeSession.opening_s = 0.0
     harness = V2Harness(tmp_path, monkeypatch, webpush=True)
-    monkeypatch.setattr(core_module, "VoiceSession", FakeSession)
+    monkeypatch.setattr(voice_calls, "VoiceSession", FakeSession)
     monkeypatch.setattr(harness.core.runtime, "build_voice_process", lambda agent, conv: MagicMock())
     yield harness
     harness.close()
@@ -50,7 +50,7 @@ def _conversation(h: V2Harness, topic_id: str) -> str:
 def _ring(h: V2Harness, cid: str):
     """A reminder in *cid* whose first step rings; returns it and the v2 call push."""
     h.store.topics.set_setting(h.store.conversations.get(cid).topic_id, "ceiling", "call", actor="test")
-    r = h.run(h.core.reach_user, "main", "Flight in an hour", step=Step.CALL, reminder=True, top_step=None,
+    r = h.run(h.core.reach_engine.reach_user, "main", "Flight in an hour", step=Step.CALL, reminder=True, top_step=None,
               conversation=cid)
     eventually(lambda: _pushed(h, "call"))
     return r, _pushed(h, "call")
@@ -83,7 +83,7 @@ def test_a_call_to_a_topic_is_in_a_new_voice_conversation_there(h) -> None:
     with h.client.websocket_connect("/app/v2/events", headers=h.headers) as events, _audio(h, call["id"]) as ws:
         assert ws.receive_json() == {"type": "connected"}
         session = FakeSession.made[0]
-        assert h.core.voice_session is session
+        assert h.core.voice.voice_session is session
         ws.send_bytes(_tone_frame())
         eventually(lambda: len(session.heard) == 1)
         ws.send_text(json.dumps({"type": "hangup"}))
@@ -95,7 +95,7 @@ def test_a_call_to_a_topic_is_in_a_new_voice_conversation_there(h) -> None:
                 v2_valid("CallFrame", frame)
                 frames.append(frame)
         assert frames[-1]["call"]["id"] == call["id"] and frames[-1]["call"]["reason"] == "hangup"
-    eventually(lambda: h.core.voice_session is None)
+    eventually(lambda: h.core.voice.voice_session is None)
     assert h.get("/calls/current").json() == {"call": None}
     last = h.get(f"/conversations/{call['conversation_id']}/messages").json()["messages"][-1]
     assert last["role"] == "notice" and last["kind"] == "call" and last["text"].startswith("Call, ")
@@ -123,7 +123,7 @@ def test_a_call_continues_the_conversation_given_and_checks_what_it_is_asked(h) 
     assert busy.status_code == 409 and busy.json()["error"] == "call_in_progress"
     assert busy.json()["details"]["call"]["id"] == call["id"]
     assert h.post(f"/calls/{call['id']}/decline").status_code == 204
-    eventually(lambda: h.core.voice_session is None)
+    eventually(lambda: h.core.voice.voice_session is None)
     assert h.post(f"/calls/{call['id']}/decline").status_code == 404
     with pytest.raises(Exception):
         with _audio(h, call["id"]):
@@ -158,7 +158,7 @@ def test_a_reminders_call_rings_the_devices_that_can_carry_calls_in_its_conversa
                 ws.receive_json()
             again.send_text(json.dumps({"type": "hangup"}))
             assert again.receive_json() == {"type": "ended", "reason": "hangup"}
-    eventually(lambda: h.core.voice_session is None)
+    eventually(lambda: h.core.voice.voice_session is None)
     eventually(lambda: [o.event for o in h.reach.get(r.id).outcomes][-1] == "seen")
 
 
@@ -169,7 +169,7 @@ def test_declining_a_reminders_call_snoozes_the_reminder_and_stops_the_ringing(h
     assert h.post(f"/calls/{call_id}/decline").status_code == 204
     eventually(lambda: h.reach.get(r.id).state == "snoozed")
     eventually(lambda: ("tok-phone", {"type": "cancel", "call_id": call_id}) in _pushed(h, "cancel"))
-    eventually(lambda: h.core.voice_session is None)
+    eventually(lambda: h.core.voice.voice_session is None)
     assert h.get("/calls/current").json() == {"call": None}
 
 
@@ -177,8 +177,8 @@ def test_a_calls_voice_is_its_topics(h, monkeypatch) -> None:
     child = h.store.topics.create_child(h.topic(), "Trips", actor="test")
     h.store.topics.set_setting(child.id, "voice", {"name": "ember"}, actor="test")
     cid = _conversation(h, child.id)
-    assert h.core.speech_server("main", cid)[1] == "ember"
-    assert h.core.speech_server("main")[1] != "ember"
+    assert h.core.voice.speech_server("main", cid)[1] == "ember"
+    assert h.core.voice.speech_server("main")[1] != "ember"
 
 
 def test_a_call_that_fails_during_setup_is_ended_and_does_not_hide_the_next(h, monkeypatch) -> None:
@@ -196,9 +196,9 @@ def test_a_call_that_fails_during_setup_is_ended_and_does_not_hide_the_next(h, m
             if frame["type"] == "call":
                 frames.append(frame)
         assert frames[-1]["call"]["reason"] == "error"
-    assert h.get("/sync").json()["call"] is None and h.core.voice_session is None
+    assert h.get("/sync").json()["call"] is None and h.core.voice.voice_session is None
     monkeypatch.setattr(h.core.runtime, "build_voice_process", lambda agent, conv: MagicMock())
     call = h.post("/calls", {"topic_id": h.topic()}).json()["call"]
     assert h.get("/calls/current").json()["call"]["id"] == call["id"]
     assert h.post(f"/calls/{call['id']}/decline").status_code == 204
-    eventually(lambda: h.core.voice_session is None)
+    eventually(lambda: h.core.voice.voice_session is None)

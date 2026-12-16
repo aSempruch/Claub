@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from claude_assistant import app_voice
-from claude_assistant import claub_core as core_module
+from claude_assistant import voice_calls
 from claude_assistant.app_voice import AppCallAudio, AppCallEndpoint
 from claude_assistant.reach import Step
 from claude_assistant.voice import Declined, NoAnswer
@@ -126,7 +126,7 @@ class Harness(V2Harness):
         if not discord:
             self.core._connectors.remove(self.discord)
             self.discord = None
-        monkeypatch.setattr(core_module, "VoiceSession", FakeSession)
+        monkeypatch.setattr(voice_calls, "VoiceSession", FakeSession)
         monkeypatch.setattr(self.core.runtime, "build_voice_process", lambda agent, conv: MagicMock())
         self.frames: list[dict] = []
         sent = self.app._call_frame
@@ -156,7 +156,7 @@ class Harness(V2Harness):
         return r.json()["call"]["id"]
 
     def set_ring_s(self, seconds: int) -> None:
-        self.run(self.core.update_settings, {"escalation": {"ring_s": seconds}})
+        self.run(self.core.reach_engine.update_settings, {"escalation": {"ring_s": seconds}})
 
 
 @pytest.fixture(autouse=True)
@@ -442,8 +442,8 @@ def test_a_socket_closed_without_a_hangup_can_reopen_or_ends_the_call_lost(h, mo
         assert ws.receive_json() == {"type": "connected"}
         ws.send_bytes(_tone_frame())
         eventually(lambda: len(session.heard) == 1)
-        assert h.core.voice_session is session and not session.stopped
-    eventually(lambda: h.core.voice_session is None)
+        assert h.core.voice.voice_session is session and not session.stopped
+    eventually(lambda: h.core.voice.voice_session is None)
     eventually(lambda: session.handed_off)
     assert h.calls(call_id) == [("ringing", None), ("connected", None), ("ended", "lost")]
 
@@ -465,20 +465,20 @@ def test_a_new_call_from_the_same_device_replaces_its_call_without_a_socket(h, m
     assert first.stopped and not first.handed_off  # still handing off
     with h.audio(new) as ws:
         assert ws.receive_json() == {"type": "connected"}
-        assert h.core.voice_session is second
+        assert h.core.voice.voice_session is second
         for device in ("dev-1", "dev-2"):  # a call with its socket is never replaced
             r = h.post("/calls", {"topic_id": h.topic(), "device_id": device})
             assert r.status_code == 409 and r.json()["details"]["call"]["id"] == new
         ws.send_text(json.dumps({"type": "hangup"}))
         assert ws.receive_json() == {"type": "ended", "reason": "hangup"}
-    eventually(lambda: h.core.voice_session is None)
+    eventually(lambda: h.core.voice.voice_session is None)
     h.client.portal.call(gate.set)
     eventually(lambda: first.handed_off and second.handed_off)
 
 
 def _ring(h: Harness, text: str = "Flight in an hour"):
     """An open reminder whose escalation rings now; returns it and the call push."""
-    r = h.run(h.core.reach_user, "main", text, step=Step.CALL, reminder=True, top_step=None)
+    r = h.run(h.core.reach_engine.reach_user, "main", text, step=Step.CALL, reminder=True, top_step=None)
     eventually(lambda: h.pushed("call"))
     return r, h.pushed("call")[0]
 
@@ -492,7 +492,7 @@ def test_agent_call_rings_with_the_opening_prepared(h) -> None:
     assert session.prompt == (
         "[You are calling the user about this reminder: Flight in an hour] Open by telling them why you called."
     )
-    assert h.core.voice_session is session and session.audio is None
+    assert h.core.voice.voice_session is session and session.audio is None
     assert h.calls() == [("ringing", None)] and h.frames[0]["reminder_id"] == r.id
     assert h.pushed("reminder") == []  # the ring is the alert, not a nag
     assert h.reach.get(r.id).step is Step.CALL
@@ -503,7 +503,7 @@ def test_agent_call_rings_with_the_opening_prepared(h) -> None:
         eventually(lambda: [d for d, _ in h.pushed("cancel")] == [{"type": "cancel", "call_id": data["call_id"]}])
         ws.send_text(json.dumps({"type": "hangup"}))
         ws.receive_json()
-    eventually(lambda: h.core.voice_session is None)
+    eventually(lambda: h.core.voice.voice_session is None)
     # Answered, so it does not ring again; the reminder stays open for the user to close.
     after = h.reach.get(r.id)
     assert after.state == "open" and after.next_escalation_at is None
@@ -514,7 +514,7 @@ def test_unanswered_call_raises_noanswer_and_records_outcome(h) -> None:
     h.set_ring_s(1)
     r, (data, ttl) = _ring(h)
     assert ttl == 1
-    eventually(lambda: h.core.voice_session is None, timeout=5)
+    eventually(lambda: h.core.voice.voice_session is None, timeout=5)
     eventually(lambda: [o.event for o in h.reach.get(r.id).outcomes] == ["delivered", "unanswered"])
     after = h.reach.get(r.id)
     assert after.state == "open" and after.step is Step.CALL and after.call_attempts == 1
@@ -536,7 +536,7 @@ def test_calls_carry_their_direction(h) -> None:
         ws.receive_json()
         ws.send_text(json.dumps({"type": "hangup"}))
         ws.receive_json()
-    eventually(lambda: h.core.voice_session is None)
+    eventually(lambda: h.core.voice.voice_session is None)
     eventually(lambda: directions(call_id)[-1:] == [("ended", "outgoing")])
     assert directions(call_id) == [("ringing", "outgoing"), ("connected", "outgoing"), ("ended", "outgoing")]
 
@@ -558,7 +558,7 @@ def test_a_call_that_connected_leaves_a_call_notice(h) -> None:
         ws.receive_json()
         ws.send_text(json.dumps({"type": "hangup"}))
         ws.receive_json()
-    eventually(lambda: h.core.voice_session is None)
+    eventually(lambda: h.core.voice.voice_session is None)
     last = h.store.messages.last_shown(conversation)
     assert (last.role, last.notice, last.shown) == ("notice", "call", "Call, 1 min")
     assert h.store.conversations.get(conversation).origin == "voice"
@@ -571,7 +571,7 @@ def test_decline_during_the_opening_frees_the_slot_at_once(h) -> None:
     session = FakeSession.made[0]
     started = time.monotonic()
     assert h.post(f"/calls/{data['call_id']}/decline").status_code == 204
-    eventually(lambda: h.core.voice_session is None and not h.core.voice_busy, timeout=2)
+    eventually(lambda: h.core.voice.voice_session is None and not h.core.voice.voice_busy, timeout=2)
     eventually(lambda: h.reach.get(r.id).state == "snoozed", timeout=2)
     assert time.monotonic() - started < 2
     assert session.cancelled and session.audio is None
@@ -580,47 +580,47 @@ def test_decline_during_the_opening_frees_the_slot_at_once(h) -> None:
 
     # The next reminder's call rings straight away.
     FakeSession.opening_s = 0.0
-    other = h.run(h.core.reach_user, "main", "Bins out", step=Step.CALL, reminder=True, top_step=None)
+    other = h.run(h.core.reach_engine.reach_user, "main", "Bins out", step=Step.CALL, reminder=True, top_step=None)
     eventually(lambda: len(h.pushed("call")) == 2)
     next_call = h.pushed("call")[1][0]["call_id"]
     assert next_call != data["call_id"]
     assert FakeSession.made[1].prompt.startswith("[You are calling the user about this reminder: Bins out]")
     assert [o.event for o in h.reach.get(other.id).outcomes] == ["delivered"]
     assert h.post(f"/calls/{next_call}/decline").status_code == 204
-    eventually(lambda: h.core.voice_session is None)
+    eventually(lambda: h.core.voice.voice_session is None)
 
 
 def test_second_call_is_refused_either_way(h) -> None:
     # An app call while a Discord voice session runs: 409, and the Discord call carries on.
     discord_session = SimpleNamespace(agent_name="main", endpoint=object(), stop=AsyncMock())
-    h.core._voice_session = discord_session
+    h.core.voice._voice_session = discord_session
     resp = h.post("/calls", {"topic_id": h.topic()})
     assert resp.status_code == 409 and resp.json()["error"] == "call_in_progress"
-    assert h.core.voice_session is discord_session
+    assert h.core.voice.voice_session is discord_session
     discord_session.stop.assert_not_awaited()
     assert FakeSession.made == [] and h.calls() == []
     # A reminder that would ring is shown as a nag instead.
-    h.run(h.core.reach_user, "main", "Flight", step=Step.CALL, reminder=True, top_step=None)
+    h.run(h.core.reach_engine.reach_user, "main", "Flight", step=Step.CALL, reminder=True, top_step=None)
     eventually(lambda: h.pushed("reminder"))
     assert h.pushed("call") == [] and h.pushed("reminder")[0][0]["step"] == "nag"
-    assert h.core.voice_session is discord_session
-    h.core._voice_session = None
+    assert h.core.voice.voice_session is discord_session
+    h.core.voice._voice_session = None
 
     # A Discord join during an app call: "in use", and the app call carries on.
     call_id = h.place()
     with h.audio(call_id) as ws:
         assert ws.receive_json() == {"type": "connected"}
         session = FakeSession.made[0]
-        assert h.run(h.core.join_voice, "main", "Say hi") == "Voice channel is already in use by main."
+        assert h.run(h.core.voice.join_voice, "main", "Say hi") == "Voice channel is already in use by main."
         h.discord.prepare_voice_call.assert_not_awaited()
-        assert h.core.voice_session is session and not session.stopped
+        assert h.core.voice.voice_session is session and not session.stopped
         ws.send_bytes(_tone_frame())
         eventually(lambda: len(session.heard) == 1)
         # And a second app call is refused too.
         assert h.post("/calls", {"topic_id": h.topic()}).status_code == 409
         ws.send_text(json.dumps({"type": "hangup"}))
         ws.receive_json()
-    eventually(lambda: h.core.voice_session is None)
+    eventually(lambda: h.core.voice.voice_session is None)
 
 
 def test_app_voice_has_no_discord_dependency() -> None:
@@ -630,7 +630,7 @@ def test_app_voice_has_no_discord_dependency() -> None:
 
 @pytest.mark.asyncio
 async def test_the_conformance_servers_scripted_call_ends_through_finish_voice(tmp_path) -> None:
-    """``ClaubCore.finish_voice`` hangs up; the conformance server's scripted session (``ConformanceServer.close``,
+    """``VoiceCalls.finish_voice`` hangs up; the conformance server's scripted session (``ConformanceServer.close``,
     ``end_stale_call``) ends the call like the real one."""
     from claude_assistant.config import AssistantConfig
     from claude_assistant.scripted import ScriptedVoiceSession
@@ -642,6 +642,6 @@ async def test_the_conformance_servers_scripted_call_ends_through_finish_voice(t
     session = ScriptedVoiceSession(agent_name="main", endpoint=endpoint)
     await session.start("hi")
     core = _core(AssistantConfig(), tmp_path)
-    core._voice_session = session
-    await core.finish_voice(session)
-    assert states.seen[-1] == ("ended", "hangup") and core.voice_session is None
+    core.voice._voice_session = session
+    await core.voice.finish_voice(session)
+    assert states.seen[-1] == ("ended", "hangup") and core.voice.voice_session is None

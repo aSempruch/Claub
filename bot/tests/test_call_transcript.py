@@ -94,9 +94,9 @@ def v2(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUB_VOICE_SERVER_URL", "ws://voice.test:10301")
     FakeSession.made = []
     FakeSession.opening_s = 0.0
-    from claude_assistant import claub_core as core_module
+    from claude_assistant import voice_calls
     harness = V2Harness(tmp_path, monkeypatch, webpush=True)
-    monkeypatch.setattr(core_module, "VoiceSession", FakeSession)
+    monkeypatch.setattr(voice_calls, "VoiceSession", FakeSession)
     yield harness
     harness.close()
 
@@ -134,7 +134,7 @@ def test_a_reminders_incoming_call_gets_it(v2, monkeypatch) -> None:
         "kind": "fcm", "token": "tok-phone", "name": "Pixel 9", "capabilities": ["calls"]})
     cid = _chat(v2.store, v2.topic())
     v2.store.topics.set_setting(v2.topic(), "ceiling", "call", actor="test")
-    v2.run(v2.core.reach_user, "main", "Flight in an hour", step=Step.CALL, reminder=True, top_step=None,
+    v2.run(v2.core.reach_engine.reach_user, "main", "Flight in an hour", step=Step.CALL, reminder=True, top_step=None,
            conversation=cid)
     eventually(lambda: built)
     assert built[0][0] == cid and _has_chat(built[0][1])
@@ -151,7 +151,7 @@ def test_an_agent_started_call_gets_its_conversation(tmp_path, monkeypatch) -> N
         h.core.runtime.store.messages.record(cid, "agent", "chat", shown="Friday works.", said="Friday works.")
 
         async def call() -> None:
-            await h.core.start_voice("main", "Ask about the trip", cid)
+            await h.core.voice.start_voice("main", "Ask about the trip", cid)
 
         h.client.portal.start_task_soon(call)
         eventually(lambda: built)

@@ -173,13 +173,13 @@ class DiscordConnector:
             if not session or not endpoint or before.channel != endpoint.channel or after.channel == endpoint.channel:
                 return
             if self._client.user and member.id == self._client.user.id:
-                self._spawn(self.core.finish_voice(session), "Ending the voice call")
+                self._spawn(self.core.voice.finish_voice(session), "Ending the voice call")
                 return
             if member.id not in endpoint.allowed_user_ids:
                 return
             if endpoint.present():
                 return
-            self._spawn(self.core.finish_voice(session), "Ending the voice call")
+            self._spawn(self.core.voice.finish_voice(session), "Ending the voice call")
 
     def _allowed(self, user_id: int) -> bool:
         """Whether *user_id* may use the bot: only users in ``allowed_user_ids`` (empty: nobody)."""
@@ -200,7 +200,7 @@ class DiscordConnector:
 
     def _voice_call(self) -> tuple[VoiceSession | None, DiscordVoiceEndpoint | None]:
         """The live voice session and its voice channel, when the call is in Discord."""
-        session = self.core.voice_session
+        session = self.core.voice.voice_session
         endpoint = session.endpoint if session is not None else None
         if not isinstance(endpoint, DiscordVoiceEndpoint):
             return None, None
@@ -684,7 +684,7 @@ class DiscordConnector:
 
     def _model_choices(self, current: str) -> list[ModelOption]:
         """/model autocomplete entries matching what the user has typed so far."""
-        options = [*with_pins(self._model_options, self.core.pinned_models()),
+        options = [*with_pins(self._model_options, self.core.reach_engine.pinned_models()),
                    ModelOption("reset", "reset — back to the claub.yaml model")]
         needle = current.strip().lower()
         # Discord shows at most 25 choices.

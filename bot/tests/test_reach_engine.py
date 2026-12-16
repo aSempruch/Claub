@@ -1,4 +1,4 @@
-"""The reach engine in the core: reach_user, reminder actions and the escalation loop.
+"""The reach engine (``ReachEngine``): reach_user, reminder actions and the escalation loop.
 
 The rules themselves (``due``, ``schedule_next``) are tested in test_reach.py;
 these tests drive them through ClaubCore with a fake clock, an app connector
@@ -93,12 +93,12 @@ def shown(app: FakeConnector) -> list[tuple[str, Step | None, str]]:
 
 
 def events(core: ClaubCore, reminder_id: str) -> list[tuple[str, str]]:
-    return [(o.event, o.step.label) for o in core.reach.get(reminder_id).outcomes]
+    return [(o.event, o.step.label) for o in core.reach_engine.store.get(reminder_id).outcomes]
 
 
 @pytest.mark.asyncio
 async def test_reach_user_opens_a_reminder_conversation(core, app, discord_fake) -> None:
-    r = await core.reach_user("main", "Unload the dishwasher?", step=Step.BUBBLE, reminder=True, top_step=None)
+    r = await core.reach_engine.reach_user("main", "Unload the dishwasher?", step=Step.BUBBLE, reminder=True, top_step=None)
 
     app.post_new_conversation.assert_awaited_once()
     args, kwargs = app.post_new_conversation.await_args
@@ -111,7 +111,7 @@ async def test_reach_user_opens_a_reminder_conversation(core, app, discord_fake)
     assert args[1] == r.conversation_id
     assert (r.step, r.top_step) == (Step.BUBBLE, Step.NAG)  # a reminder climbs to nag by default
     assert r.next_escalation_at == T0 + 3600
-    assert core.reach.get(r.id).to_json() == r.to_json()
+    assert core.reach_engine.store.get(r.id).to_json() == r.to_json()
     assert shown(app) == [("open", Step.BUBBLE, r.id)]
     assert events(core, r.id) == [("delivered", "bubble")]
 
@@ -119,7 +119,7 @@ async def test_reach_user_opens_a_reminder_conversation(core, app, discord_fake)
 @pytest.mark.asyncio
 async def test_reach_user_in_the_calling_app_conversation_posts_there(core, app, monkeypatch) -> None:
     current = linked(core.runtime.store, "main", "app", "app-9")
-    r = await core.reach_user(
+    r = await core.reach_engine.reach_user(
         "main", "Research is done.", step=Step.QUIET, reminder=False, top_step=None, conversation=current,
     )
 
@@ -134,7 +134,7 @@ async def test_reach_user_in_the_calling_app_conversation_posts_there(core, app,
 @pytest.mark.asyncio
 async def test_reach_user_from_a_discord_turn_opens_an_app_conversation(core, app, discord_fake, monkeypatch) -> None:
     in_thread = linked(core.runtime.store, "main", "discord", "424242")
-    r = await core.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None, conversation=in_thread)
+    r = await core.reach_engine.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None, conversation=in_thread)
     discord_fake.post.assert_not_awaited()
     app.post.assert_not_awaited()
     assert r.conversation_id != in_thread and app_id(core, r.conversation_id) == "app-1"
@@ -152,12 +152,12 @@ async def test_reach_user_with_an_empty_message_is_an_error_and_creates_nothing(
     tool = await create_reach_server(core, auth=harness_auth()).get_tool("reach_user")
     assert await tool.fn(message=message, step="nag", reminder=True, request=request) == "Error: message is empty"
     with pytest.raises(ValueError, match="message is empty"):
-        await core.reach_user("main", message, step=Step.BUBBLE, reminder=False, top_step=None)
+        await core.reach_engine.reach_user("main", message, step=Step.BUBBLE, reminder=False, top_step=None)
     for connector in (app, discord_fake):
         connector.post.assert_not_awaited()
         connector.post_new_conversation.assert_not_awaited()
     app.deliver_reach.assert_not_awaited()
-    assert core.reach.open() == [] and core.reminder_outcomes("main", days=7) == []
+    assert core.reach_engine.store.open() == [] and core.reach_engine.reminder_outcomes("main", days=7) == []
 
 
 @pytest.mark.asyncio
@@ -165,22 +165,22 @@ async def test_reach_user_without_a_ready_app_posts_in_discord_and_never_escalat
     core, app, discord_fake, clock,
 ) -> None:
     app.ready = False
-    r = await core.reach_user("main", "Unload?", step=Step.NAG, reminder=True, top_step=Step.CALL)
+    r = await core.reach_engine.reach_user("main", "Unload?", step=Step.NAG, reminder=True, top_step=Step.CALL)
 
     assert r is None
     args, kwargs = discord_fake.post_new_conversation.await_args
     assert args[0] == "main" and args[2] == "Unload?" and kwargs["kind"] == "reminder"
     app.post_new_conversation.assert_not_awaited()
     app.deliver_reach.assert_not_awaited()
-    assert core.reach.open() == []
+    assert core.reach_engine.store.open() == []
     clock.advance(86400)
-    await core._escalate_due()
+    await core.reach_engine._escalate_due()
     app.deliver_reach.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_ceiling_caps_first_delivery(core, app) -> None:
-    r = await core.reach_user("main", "Flight in an hour", step=Step.CALL, reminder=True, top_step=None)
+    r = await core.reach_engine.reach_user("main", "Flight in an hour", step=Step.CALL, reminder=True, top_step=None)
     # main's ceiling is the default, nag: it starts there and keeps its top step for when the ceiling rises.
     assert (r.step, r.top_step, r.call_attempts) == (Step.NAG, Step.CALL, 0)
     assert shown(app) == [("open", Step.NAG, r.id)]
@@ -189,41 +189,41 @@ async def test_ceiling_caps_first_delivery(core, app) -> None:
 
 @pytest.mark.asyncio
 async def test_loop_escalates_due_reminders(core, app, clock, monkeypatch) -> None:
-    r = await core.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
-    other = await core.reach_user("bookworm", "New chapter", step=Step.BUBBLE, reminder=False, top_step=None)
+    r = await core.reach_engine.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
+    other = await core.reach_engine.reach_user("bookworm", "New chapter", step=Step.BUBBLE, reminder=False, top_step=None)
     app.deliver_reach.reset_mock()
 
     clock.advance(3599)
-    await core._escalate_due()
+    await core.reach_engine._escalate_due()
     app.deliver_reach.assert_not_awaited()
 
     clock.advance(1)
     monkeypatch.setattr(asyncio, "sleep", _ticks(1))
-    await core._escalate_reminders()  # one 30 s tick, then cancelled at the next sleep
-    after = core.reach.get(r.id)
+    await core.reach_engine.escalate_reminders()  # one 30 s tick, then cancelled at the next sleep
+    after = core.reach_engine.store.get(r.id)
     assert after.step is Step.NAG
     assert after.next_escalation_at == clock.now + 1800  # nag is its top: it repeats
     assert shown(app) == [("open", Step.NAG, r.id)]
     assert events(core, r.id) == [("delivered", "bubble"), ("escalated", "nag")]
-    assert core.reach.get(other.id).step is Step.BUBBLE
+    assert core.reach_engine.store.get(other.id).step is Step.BUBBLE
 
     clock.advance(1800)
-    await core._escalate_due()
+    await core.reach_engine._escalate_due()
     assert shown(app)[-1] == ("open", Step.NAG, r.id)
     assert events(core, r.id)[-1] == ("delivered", "nag")
 
 
 @pytest.mark.asyncio
 async def test_action_before_due_escalation_wins(core, app, clock) -> None:
-    r = await core.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
+    r = await core.reach_engine.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
     app.deliver_reach.reset_mock()
     clock.advance(3600)  # the escalation to nag is due now
 
     # The phone's done and the loop's tick arrive together; the done gets the lock first.
-    async with core._reach_lock:
-        action = asyncio.create_task(core.reminder_action(r.id, "done"))
+    async with core.reach_engine._reach_lock:
+        action = asyncio.create_task(core.reach_engine.reminder_action(r.id, "done"))
         await asyncio.sleep(0)
-        tick = asyncio.create_task(core._escalate_due())
+        tick = asyncio.create_task(core.reach_engine._escalate_due())
         await asyncio.sleep(0)
     done = await action
     await tick
@@ -232,14 +232,14 @@ async def test_action_before_due_escalation_wins(core, app, clock) -> None:
     assert shown(app) == [("done", Step.BUBBLE, r.id)]  # withdrawn, never escalated
     assert events(core, r.id) == [("delivered", "bubble"), ("done", "bubble")]
     clock.advance(86400)
-    await core._escalate_due()
+    await core.reach_engine._escalate_due()
     assert len(app.deliver_reach.await_args_list) == 1
 
 
 @pytest.mark.asyncio
 async def test_escalation_waits_for_a_running_delivery(core, app, clock) -> None:
     """The loop holds the lock while it delivers, so an action lands after the delivery is recorded."""
-    r = await core.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
+    r = await core.reach_engine.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
     clock.advance(3600)
     release = asyncio.Event()
 
@@ -248,9 +248,9 @@ async def test_escalation_waits_for_a_running_delivery(core, app, clock) -> None
             await release.wait()
 
     app.deliver_reach.side_effect = slow_push
-    tick = asyncio.create_task(core._escalate_due())
+    tick = asyncio.create_task(core.reach_engine._escalate_due())
     await asyncio.sleep(0)
-    action = asyncio.create_task(core.reminder_action(r.id, "skip"))
+    action = asyncio.create_task(core.reach_engine.reminder_action(r.id, "skip"))
     await asyncio.sleep(0)
     assert not action.done()
     release.set()
@@ -262,65 +262,65 @@ async def test_escalation_waits_for_a_running_delivery(core, app, clock) -> None
 
 @pytest.mark.asyncio
 async def test_decline_is_a_snooze_with_outcome(core, app, clock) -> None:
-    r = await core.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
+    r = await core.reach_engine.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
     app.deliver_reach.reset_mock()
 
-    declined = await core.reminder_action(r.id, "decline", seconds=60)  # seconds is for snooze only
+    declined = await core.reach_engine.reminder_action(r.id, "decline", seconds=60)  # seconds is for snooze only
     assert declined.state == "snoozed" and declined.snoozed_until == T0 + 1800
     assert declined.next_escalation_at is None
     assert events(core, r.id)[-1] == ("declined", "bubble")
     assert shown(app) == [("snoozed", Step.BUBBLE, r.id)]  # withdrawn from the other devices
 
     clock.advance(1799)
-    await core._escalate_due()
+    await core.reach_engine._escalate_due()
     assert len(app.deliver_reach.await_args_list) == 1
     clock.advance(1)
-    await core._escalate_due()
-    back = core.reach.get(r.id)
+    await core.reach_engine._escalate_due()
+    back = core.reach_engine.store.get(r.id)
     assert (back.state, back.step, back.snoozed_until) == ("open", Step.BUBBLE, None)
     assert shown(app)[-1] == ("open", Step.BUBBLE, r.id)
     assert back.next_escalation_at == clock.now + 3600
 
-    snoozed = await core.reminder_action(r.id, "snooze", seconds=600)
+    snoozed = await core.reach_engine.reminder_action(r.id, "snooze", seconds=600)
     assert snoozed.snoozed_until == clock.now + 600
     assert events(core, r.id)[-1] == ("snoozed", "bubble")
 
 
 @pytest.mark.asyncio
 async def test_actions_close_record_and_reject_unknown(core, app, clock) -> None:
-    r = await core.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
+    r = await core.reach_engine.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
     app.deliver_reach.reset_mock()
 
-    seen = await core.reminder_action(r.id, "seen")
+    seen = await core.reach_engine.reminder_action(r.id, "seen")
     assert seen.state == "open" and seen.next_escalation_at == T0 + 3600
     app.deliver_reach.assert_not_awaited()
 
-    replied = await core.reminder_action(r.id, "replied")
+    replied = await core.reach_engine.reminder_action(r.id, "replied")
     assert replied.state == "replied"
     assert shown(app) == [("replied", Step.BUBBLE, r.id)]
     assert events(core, r.id) == [("delivered", "bubble"), ("seen", "bubble"), ("replied", "bubble")]
 
     # A second device's late action changes nothing.
-    again = await core.reminder_action(r.id, "done")
+    again = await core.reach_engine.reminder_action(r.id, "done")
     assert again.state == "replied" and len(again.outcomes) == 3
     with pytest.raises(ValueError):
-        await core.reminder_action(r.id, "shout")
+        await core.reach_engine.reminder_action(r.id, "shout")
     with pytest.raises(KeyError):
-        await core.reminder_action("r_000000", "done")
-    other = await core.reach_user("main", "Bins", step=Step.BUBBLE, reminder=True, top_step=None)
+        await core.reach_engine.reminder_action("r_000000", "done")
+    other = await core.reach_engine.reach_user("main", "Bins", step=Step.BUBBLE, reminder=True, top_step=None)
     with pytest.raises(ValueError):
-        await core.reminder_action(other.id, "snooze", seconds=0)
+        await core.reach_engine.reminder_action(other.id, "snooze", seconds=0)
 
 
 @pytest.mark.asyncio
 async def test_outcomes_listed_for_agent(core, app, clock) -> None:
-    a = await core.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
+    a = await core.reach_engine.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
     clock.advance(10)
-    b = await core.reach_user("main", "Bins out", step=Step.BUBBLE, reminder=True, top_step=None)
-    await core.reach_user("bookworm", "New chapter", step=Step.QUIET, reminder=False, top_step=None)
-    await core.reminder_action(a.id, "done")
+    b = await core.reach_engine.reach_user("main", "Bins out", step=Step.BUBBLE, reminder=True, top_step=None)
+    await core.reach_engine.reach_user("bookworm", "New chapter", step=Step.QUIET, reminder=False, top_step=None)
+    await core.reach_engine.reminder_action(a.id, "done")
 
-    listed = core.reminder_outcomes("main")
+    listed = core.reach_engine.reminder_outcomes("main")
     assert [r["id"] for r in listed] == [b.id, a.id]  # newest first, only main's
     assert listed[1]["state"] == "done"
     assert [o["event"] for o in listed[1]["outcomes"]] == ["delivered", "done"]
@@ -333,8 +333,8 @@ async def _drive(core: ClaubCore, app: FakeConnector, clock: Clock, hours: float
     rang = 0
     for _ in range(int(hours * 60)):
         clock.advance(60)
-        await core._escalate_due()
-        for reminder in core.reach.open():
+        await core.reach_engine._escalate_due()
+        for reminder in core.reach_engine.store.open():
             rings = sum(o.event in ("escalated", "delivered") and o.step is Step.CALL for o in reminder.outcomes)
             if rings > rang:
                 rang = rings
@@ -344,21 +344,21 @@ async def _drive(core: ClaubCore, app: FakeConnector, clock: Clock, hours: float
 @pytest.mark.asyncio
 async def test_at_most_two_rings_across_declines_and_snoozes(core, app, clock) -> None:
     core.runtime.store.topics.set_setting(core.runtime.store.topics.id_of("main"), "ceiling", "call", actor="test")
-    r = await core.reach_user("main", "Flight in an hour", step=Step.NAG, reminder=True, top_step=Step.CALL)
+    r = await core.reach_engine.reach_user("main", "Flight in an hour", step=Step.NAG, reminder=True, top_step=Step.CALL)
 
     async def decline(reminder):
-        await core.reminder_action(reminder.id, "decline")
+        await core.reach_engine.reminder_action(reminder.id, "decline")
 
     await _drive(core, app, clock, 6, decline)
     # And Alan keeps swiping the nag away for the rest of the day.
     for _ in range(12):
-        await core.reminder_action(r.id, "snooze")
+        await core.reach_engine.reminder_action(r.id, "snooze")
         clock.advance(1800)
-        await core._escalate_due()
+        await core.reach_engine._escalate_due()
         clock.advance(3600)
-        await core._escalate_due()
+        await core.reach_engine._escalate_due()
 
-    final = core.reach.get(r.id)
+    final = core.reach_engine.store.get(r.id)
     rings = [o for o in final.outcomes if o.step is Step.CALL and o.event in ("escalated", "delivered")]
     assert len(rings) == 2 and final.call_attempts == 2
     assert final.step is Step.CALL  # never lowered, so the nag → call rung cannot ring a third time
@@ -371,11 +371,11 @@ async def test_at_most_two_rings_across_declines_and_snoozes(core, app, clock) -
 @pytest.mark.asyncio
 async def test_unanswered_calls_stop_after_two(core, app, clock) -> None:
     core.runtime.store.topics.set_setting(core.runtime.store.topics.id_of("main"), "ceiling", "call", actor="test")
-    r = await core.reach_user("main", "Flight", step=Step.CALL, reminder=True, top_step=None)
+    r = await core.reach_engine.reach_user("main", "Flight", step=Step.CALL, reminder=True, top_step=None)
     for _ in range(48):
         clock.advance(1800)
-        await core._escalate_due()
-    final = core.reach.get(r.id)
+        await core.reach_engine._escalate_due()
+    final = core.reach_engine.store.get(r.id)
     assert final.call_attempts == 2 and final.state == "open" and final.next_escalation_at is None
     assert len(app.deliver_reach.await_args_list) == 2
 
@@ -383,34 +383,34 @@ async def test_unanswered_calls_stop_after_two(core, app, clock) -> None:
 @pytest.mark.asyncio
 async def test_snooze_ending_in_quiet_hours_keeps_the_call_step(core, app, clock) -> None:
     core.runtime.store.topics.set_setting(core.runtime.store.topics.id_of("main"), "ceiling", "call", actor="test")
-    s = core.reach.settings()
+    s = core.reach_engine.store.settings()
     s.quiet_hours = QuietHours(start="23:00", end="07:00", ceiling=Step.BUBBLE, timezone="America/New_York")
-    core.reach.save_settings(s)
+    core.reach_engine.store.save_settings(s)
     clock.now = datetime(2026, 11, 9, 22, 0, tzinfo=NY).timestamp()
-    r = await core.reach_user("main", "Flight", step=Step.CALL, reminder=True, top_step=None)
+    r = await core.reach_engine.reach_user("main", "Flight", step=Step.CALL, reminder=True, top_step=None)
     assert r.call_attempts == 1
-    await core.reminder_action(r.id, "decline")  # snoozed until 22:30
+    await core.reach_engine.reminder_action(r.id, "decline")  # snoozed until 22:30
     clock.now = datetime(2026, 11, 9, 23, 30, tzinfo=NY).timestamp()
-    await core._escalate_due()
-    back = core.reach.get(r.id)
+    await core.reach_engine._escalate_due()
+    back = core.reach_engine.store.get(r.id)
     assert (back.state, back.step, back.last_delivered_step) == ("open", Step.CALL, Step.BUBBLE)
     assert back.call_attempts == 1
     assert events(core, r.id)[-1] == ("delivered", "bubble")
     # No ring through the night; the retry rings once the hours end.
     for hour in range(0, 7):
         clock.now = datetime(2026, 11, 10, hour, 30, tzinfo=NY).timestamp()
-        await core._escalate_due()
-    assert core.reach.get(r.id).call_attempts == 1
+        await core.reach_engine._escalate_due()
+    assert core.reach_engine.store.get(r.id).call_attempts == 1
     clock.now = datetime(2026, 11, 10, 7, 0, tzinfo=NY).timestamp()
-    await core._escalate_due()
-    assert core.reach.get(r.id).call_attempts == 2
+    await core.reach_engine._escalate_due()
+    assert core.reach_engine.store.get(r.id).call_attempts == 2
 
 
 @pytest.mark.asyncio
 async def test_hung_push_times_out_and_releases_the_lock(core, app, clock, monkeypatch, caplog) -> None:
-    from claude_assistant import claub_core
+    from claude_assistant import reach_engine
 
-    monkeypatch.setattr(claub_core, "REACH_PUSH_TIMEOUT_S", 0.01)
+    monkeypatch.setattr(reach_engine, "REACH_PUSH_TIMEOUT_S", 0.01)
     hung = asyncio.Event()
 
     async def never_returns(agent, reminder):
@@ -418,95 +418,95 @@ async def test_hung_push_times_out_and_releases_the_lock(core, app, clock, monke
 
     app.deliver_reach.side_effect = never_returns
     r = await asyncio.wait_for(
-        core.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None), 1,
+        core.reach_engine.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None), 1,
     )
-    assert core.reach.get(r.id).next_escalation_at == T0 + 3600  # stored and scheduled all the same
+    assert core.reach_engine.store.get(r.id).next_escalation_at == T0 + 3600  # stored and scheduled all the same
     assert "timed out" in caplog.text
 
     clock.advance(3600)
-    await asyncio.wait_for(core._escalate_due(), 1)
-    done = await asyncio.wait_for(core.reminder_action(r.id, "done"), 1)  # the withdrawal hangs too
-    assert done.state == "done" and not core._reach_lock.locked()
+    await asyncio.wait_for(core.reach_engine._escalate_due(), 1)
+    done = await asyncio.wait_for(core.reach_engine.reminder_action(r.id, "done"), 1)  # the withdrawal hangs too
+    assert done.state == "done" and not core.reach_engine._reach_lock.locked()
     assert events(core, r.id) == [("delivered", "bubble"), ("escalated", "nag"), ("done", "nag")]
 
 
 @pytest.mark.asyncio
 async def test_one_bad_reminder_does_not_abort_the_tick(core, app, clock, monkeypatch, caplog) -> None:
-    from claude_assistant import claub_core
+    from claude_assistant import reach_engine
 
-    bad = await core.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
-    good = await core.reach_user("bookworm", "Bins out", step=Step.BUBBLE, reminder=True, top_step=None)
-    real_due = claub_core.due
+    bad = await core.reach_engine.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
+    good = await core.reach_engine.reach_user("bookworm", "Bins out", step=Step.BUBBLE, reminder=True, top_step=None)
+    real_due = reach_engine.due
 
     def due(r, settings, now):
         if r.id == bad.id:
             raise RuntimeError("corrupt reminder")
         return real_due(r, settings, now)
 
-    monkeypatch.setattr(claub_core, "due", due)
+    monkeypatch.setattr(reach_engine, "due", due)
     clock.advance(3600)
-    await core._escalate_due()
+    await core.reach_engine._escalate_due()
 
-    assert core.reach.get(good.id).step is Step.NAG
-    assert core.reach.get(bad.id).step is Step.BUBBLE
+    assert core.reach_engine.store.get(good.id).step is Step.NAG
+    assert core.reach_engine.store.get(bad.id).step is Step.BUBBLE
     assert f"Could not escalate reminder {bad.id}" in caplog.text
 
 
 @pytest.mark.asyncio
 async def test_snoozing_a_one_off_message_closes_it(core, app, clock) -> None:
     for action, event in (("snooze", "snoozed"), ("decline", "declined")):
-        m = await core.reach_user("main", "Your build passed", step=Step.BUBBLE, reminder=False, top_step=None)
-        after = await core.reminder_action(m.id, action, seconds=600)
+        m = await core.reach_engine.reach_user("main", "Your build passed", step=Step.BUBBLE, reminder=False, top_step=None)
+        after = await core.reach_engine.reminder_action(m.id, action, seconds=600)
         assert (after.state, after.snoozed_until, after.next_escalation_at) == ("done", None, None)
         assert events(core, m.id) == [("delivered", "bubble"), (event, "bubble")]
         assert shown(app)[-1] == ("done", Step.BUBBLE, m.id)  # dropped from every device
-    assert all(r.reminder for r in core.reach.open())
+    assert all(r.reminder for r in core.reach_engine.store.open())
 
 
 @pytest.mark.asyncio
 async def test_seeing_a_one_off_message_closes_it(core, app, clock) -> None:
-    m = await core.reach_user("main", "Your build passed", step=Step.BUBBLE, reminder=False, top_step=None)
+    m = await core.reach_engine.reach_user("main", "Your build passed", step=Step.BUBBLE, reminder=False, top_step=None)
     app.deliver_reach.reset_mock()
-    seen = await core.reminder_action(m.id, "seen")
+    seen = await core.reach_engine.reminder_action(m.id, "seen")
     assert (seen.state, seen.next_escalation_at) == ("done", None)
     assert events(core, m.id) == [("delivered", "bubble"), ("seen", "bubble")]
     # Not withdrawn: the device that saw it keeps showing it.
     app.deliver_reach.assert_not_awaited()
-    r = await core.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
-    assert (await core.reminder_action(r.id, "seen")).state == "open"  # a reminder stays open
+    r = await core.reach_engine.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=None)
+    assert (await core.reach_engine.reminder_action(r.id, "seen")).state == "open"  # a reminder stays open
 
 
 @pytest.mark.asyncio
 async def test_one_off_messages_close_after_a_day(core, app, clock) -> None:
-    m = await core.reach_user("main", "Your build passed", step=Step.QUIET, reminder=False, top_step=None)
-    r = await core.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=Step.BUBBLE)
+    m = await core.reach_engine.reach_user("main", "Your build passed", step=Step.QUIET, reminder=False, top_step=None)
+    r = await core.reach_engine.reach_user("main", "Unload?", step=Step.BUBBLE, reminder=True, top_step=Step.BUBBLE)
     app.deliver_reach.reset_mock()
     clock.advance(86399)
-    await core._escalate_due()
-    assert core.reach.get(m.id).state == "open"
+    await core.reach_engine._escalate_due()
+    assert core.reach_engine.store.get(m.id).state == "open"
     clock.advance(1)
-    await core._escalate_due()
-    closed = core.reach.get(m.id)
+    await core.reach_engine._escalate_due()
+    closed = core.reach_engine.store.get(m.id)
     assert (closed.state, closed.next_escalation_at) == ("done", None)
     assert events(core, m.id) == [("delivered", "quiet"), ("ignored", "quiet")]
     assert shown(app) == [("done", Step.QUIET, m.id)]  # withdrawn from every device
-    assert core.reach.get(r.id).state == "open"  # reminders are never closed by age
+    assert core.reach_engine.store.get(r.id).state == "open"  # reminders are never closed by age
 
 
 @pytest.mark.asyncio
 async def test_update_settings_merges_under_the_reach_lock(core, clock) -> None:
-    async with core._reach_lock:
-        update = asyncio.create_task(core.update_settings({"default_ceiling": "call"}))
+    async with core.reach_engine._reach_lock:
+        update = asyncio.create_task(core.reach_engine.update_settings({"default_ceiling": "call"}))
         await asyncio.sleep(0)
         assert not update.done()
     settings = await update
     assert settings.default_ceiling is Step.CALL
-    assert core.reach.settings().default_ceiling is Step.CALL
-    settings = await core.update_settings({"escalation": {"ring_s": 30}})
+    assert core.reach_engine.store.settings().default_ceiling is Step.CALL
+    settings = await core.reach_engine.update_settings({"escalation": {"ring_s": 30}})
     assert settings.default_ceiling is Step.CALL and settings.escalation.ring_s == 30
     with pytest.raises(ValueError):
-        await core.update_settings({"escalation": None})
-    assert core.reach.settings().escalation.ring_s == 30
+        await core.reach_engine.update_settings({"escalation": None})
+    assert core.reach_engine.store.settings().escalation.ring_s == 30
 
 
 @pytest.mark.asyncio

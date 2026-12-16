@@ -41,8 +41,8 @@ def core() -> MagicMock:
     core = MagicMock()
     core.config = AssistantConfig(app_enabled=True)
     core.runtime.known = set(AGENTS)  # AgentRuntime.known: the labels a caller may have
-    core.reach_user = AsyncMock(return_value=_reminder())
-    core.reminder_outcomes = MagicMock(return_value=[{"id": "r_abc123", "outcomes": []}])
+    core.reach_engine.reach_user = AsyncMock(return_value=_reminder())
+    core.reach_engine.reminder_outcomes = MagicMock(return_value=[{"id": "r_abc123", "outcomes": []}])
     return core
 
 
@@ -56,22 +56,22 @@ async def test_reach_tools_call_core_with_agent_from_header(core) -> None:
     server = create_reach_server(core, auth=harness_auth())
 
     out = await _call(server, "reach_user", message="Bins out", step="bubble", reminder=True, top_step="call")
-    core.reach_user.assert_awaited_once_with(
+    core.reach_engine.reach_user.assert_awaited_once_with(
         "bookworm", "Bins out", step=Step.BUBBLE, reminder=True, top_step=Step.CALL, conversation="c_calling",
     )
     assert out == "Sent as reminder r_abc123 at bubble."
 
     # A one-off message capped by the ceiling: the step it was shown at is reported.
-    core.reach_user.reset_mock()
-    core.reach_user.return_value = _reminder(reminder=False, step=Step.BUBBLE, top_step=Step.NAG)
+    core.reach_engine.reach_user.reset_mock()
+    core.reach_engine.reach_user.return_value = _reminder(reminder=False, step=Step.BUBBLE, top_step=Step.NAG)
     out = await _call(server, "reach_user", agent="main", message="Done", step="nag")
-    core.reach_user.assert_awaited_once_with(
+    core.reach_engine.reach_user.assert_awaited_once_with(
         "main", "Done", step=Step.NAG, reminder=False, top_step=None, conversation="c_calling",
     )
     assert out == "Sent as message r_abc123 at bubble."
 
     listed = await _call(server, "list_reminders", days=3)
-    core.reminder_outcomes.assert_called_once_with("bookworm", days=3)
+    core.reach_engine.reminder_outcomes.assert_called_once_with("bookworm", days=3)
     assert json.loads(listed) == [{"id": "r_abc123", "outcomes": []}]
 
     with pytest.raises(ValueError, match="X-Agent-Name"):
@@ -84,7 +84,7 @@ async def test_reach_tools_call_core_with_agent_from_header(core) -> None:
 
 @pytest.mark.asyncio
 async def test_reach_user_without_outreach_says_it_went_to_discord(core) -> None:
-    core.reach_user.return_value = None
+    core.reach_engine.reach_user.return_value = None
     out = await _call(create_reach_server(core, auth=harness_auth()), "reach_user", message="Bins out", reminder=True)
     assert "Discord" in out and "not tracked" in out and "None" not in out
 
@@ -97,9 +97,9 @@ async def test_bad_step_is_an_error_string(core) -> None:
     assert out.startswith("Error:") and "'loud'" in out and "quiet, bubble, nag, call" in out
     out = await _call(server, "reach_user", message="Bins out", top_step="shout")
     assert out.startswith("Error:") and "'shout'" in out
-    core.reach_user.assert_not_awaited()
+    core.reach_engine.reach_user.assert_not_awaited()
 
-    core.reach_user.side_effect = ValueError("top_step bubble is below step nag")
+    core.reach_engine.reach_user.side_effect = ValueError("top_step bubble is below step nag")
     out = await _call(server, "reach_user", message="Bins out", step="nag", top_step="bubble")
     assert out == "Error: top_step bubble is below step nag"
 

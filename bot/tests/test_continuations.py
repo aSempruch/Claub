@@ -295,7 +295,7 @@ def _pending(core: ClaubCore, conv: str) -> Continuation:
 async def test_the_turn_runs_in_its_own_conversation_and_posts_there(core) -> None:
     core, fake = core
     conv = linked(core.runtime.store, "main", "fake", "300")
-    await core.handle_continuation(_pending(core, conv), "[Continuation …]\nverify")
+    await core.scheduled_turns.handle_continuation(_pending(core, conv), "[Continuation …]\nverify")
     args, kwargs = core.runtime.run_turn.await_args
     assert args == ("main", "[Continuation …]\nverify")
     assert (kwargs["conv"], kwargs["priority"], kwargs["kind"]) == (conv, "scheduled", "schedule")
@@ -310,7 +310,7 @@ async def test_the_turn_runs_in_its_own_conversation_and_posts_there(core) -> No
 async def test_a_conversation_no_connector_shows_gets_a_place(core) -> None:
     core, fake = core
     conv = core.runtime.new_conversation("main", "schedule")
-    await core.handle_continuation(_pending(core, conv), "go")
+    await core.scheduled_turns.handle_continuation(_pending(core, conv), "go")
     assert fake.post_new_conversation.await_args.args[:3] == ("main", conv, "Deploy verified.")
     assert core.runtime.store.conversations.get(conv) is not None
 
@@ -320,7 +320,7 @@ async def test_no_post_posts_nothing(core) -> None:
     core, fake = core
     conv = linked(core.runtime.store, "main", "fake", "300")
     core.runtime.run_turn = AsyncMock(return_value=TurnResult("[NO_POST]"))
-    await core.handle_continuation(_pending(core, conv), "go")
+    await core.scheduled_turns.handle_continuation(_pending(core, conv), "go")
     fake.post.assert_not_awaited()
 
 
@@ -330,7 +330,7 @@ async def test_a_missing_conversation_runs_nothing_and_creates_nothing(core) -> 
     before = core.runtime.store.conversations.count()
     gone = Continuation(id=9, conversation_id="c_gone", message="x", created_at=T0, due_at=T0, state="done",
                         fired_at=T0, fired_by="restart")
-    await core.handle_continuation(gone, "go")
+    await core.scheduled_turns.handle_continuation(gone, "go")
     core.runtime.run_turn.assert_not_awaited()
     assert core.runtime.store.conversations.count() == before
     fake.post_new_conversation.assert_not_awaited()
@@ -344,7 +344,7 @@ async def test_a_closed_topic_runs_nothing(core) -> None:
     conv = store.conversations.create(child.id, "chat", link=("fake", "301")).id
     c = _pending(core, conv)
     store.topics.close(child.id, actor="admin")
-    await core.handle_continuation(c, "go")
+    await core.scheduled_turns.handle_continuation(c, "go")
     core.runtime.run_turn.assert_not_awaited()
     fake.post.assert_not_awaited()
 
@@ -355,7 +355,7 @@ async def test_a_trashed_conversation_runs_nothing(core) -> None:
     conv = linked(core.runtime.store, "main", "fake", "300")
     c = _pending(core, conv)
     core.runtime.store.conversations.trash(conv)
-    await core.handle_continuation(c, "go")
+    await core.scheduled_turns.handle_continuation(c, "go")
     core.runtime.run_turn.assert_not_awaited()
 
 
@@ -365,7 +365,7 @@ async def test_a_failed_turn_is_noted_in_the_conversation(core) -> None:
     conv = linked(core.runtime.store, "main", "fake", "300")
     core.runtime.run_turn = AsyncMock(side_effect=RuntimeError("agent crashed"))
     with pytest.raises(RuntimeError):
-        await core.handle_continuation(_pending(core, conv), "go")
+        await core.scheduled_turns.handle_continuation(_pending(core, conv), "go")
     fake.note.assert_awaited_with("main", conv, Notice("failure", "Continuation failed: agent crashed"))
     assert [c.args[2].kind for c in fake.note.await_args_list] == ["wake", "failure"]
 
@@ -376,7 +376,7 @@ async def test_an_authentication_failure_is_noted_in_the_conversation(core) -> N
     conv = linked(core.runtime.store, "main", "fake", "300")
     core.runtime.run_turn = AsyncMock(side_effect=AuthenticationError("logged out"))
     with pytest.raises(AuthenticationError):
-        await core.handle_continuation(_pending(core, conv), "go")
+        await core.scheduled_turns.handle_continuation(_pending(core, conv), "go")
     fake.note.assert_awaited_with("main", conv, Notice("failure", core.runtime.authentication_message()))
 
 

@@ -11,7 +11,7 @@ once, whichever comes first:
 
 A row is claimed (``done``) before its turn starts, so a crash mid-turn
 never fires it twice. The turn itself is the core's
-(``ClaubCore.handle_continuation``). Each firing reports to
+(``ScheduledTurns.handle_continuation``). Each firing reports to
 ``continuations`` in the health registry.
 """
 from __future__ import annotations
