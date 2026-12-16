@@ -22,7 +22,7 @@ function SummarisedReply(props: { app: App; message: Message }) {
       </div>
       <button class="fold report-fold" onClick={(e) => { e.stopPropagation(); app.setReportOpen(message.id); }}
         aria-expanded={open} title={open ? "Hide the full report (za)" : "Show the full report (za)"}>
-        <Chevron open={open} size={12} /> {open ? "Hide the full report" : "Full report"}
+        {open ? "Hide the full report" : "Full report"} <Chevron open={open} size={14} />
       </button>
       {open && <div class="report"><Markdown text={message.text} /></div>}
     </div>
