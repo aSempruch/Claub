@@ -61,9 +61,11 @@ src/keys/     engine.ts   sequences, counts, the which-key pause; no DOM
 src/model/    tree.ts     children, colours, the strongest mark below a topic, the rows of Home and Topic
               fmt.ts      times, schedules in words, the fuzzy matcher
 src/ui/       app.ts      which pane has the keys, the cursors, every action by id
-              Shell, Home, TopicPane, Conversation, Picker, CallBar, Dictation, Secret, parts
-              Overlays    dispatcher for Prompt, Menu, ModelEffort, TopicSettings, TopicLog,
-                          Instructions, Settings, NotSent, ImageViewer (plus WhichKey, ModelChoices)
+              Shell, Home, TopicPane, Picker, CallBar, Dictation, Secret, parts
+              Conversation  composes ConversationHeader, PinnedLinks, MessageList, TurnActivity,
+                            DraftOwn, BackgroundStrip, MessageBox
+              Overlays      dispatcher for Prompt, Menu, ModelEffort, TopicSettings, TopicLog,
+                            Instructions, Settings, NotSent, ImageViewer (plus WhichKey, ModelChoices)
 src/call/     pcm.ts      the call's frames: 16 kHz s16le, 20 ms; resampling, framing, the playback queue
               worklet.ts  the AudioWorklet: microphone to frames, frames to the loudspeaker
               audio.ts    getUserMedia (echo cancellation, noise suppression) and the worklet
@@ -126,7 +128,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   In the thread a message's files are links to them, except pictures (Alan, 2026-12-13): an `image/*` attachment,
   his or the agent's, is a thumbnail (at most 320×240), and a click opens it as large as the window over the page
   (Download, Close, Esc or a click outside closes it; overlay `image`). A picture the browser cannot draw falls back to
-  its link. Markdown images stay dropped (below): only Claub's own files are shown. `Attachments` in `src/ui/Conversation.tsx`.
+  its link. Markdown images stay dropped (below): only Claub's own files are shown. `Attachments` in `src/ui/MessageList.tsx`.
   Rules: `src/model/attaching.ts`; tests `tests/attaching.test.ts`, `e2e/attach.spec.ts`.
 - **Dictation** (Alan's request 2026-11-30, as the Android app's; most of all for the phone's Home Screen
   app): the message box's mic (in send's place while there is nothing to send; beside Stop while a turn
@@ -253,10 +255,10 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   own message above a long reply). When the message of Alan's that the reply at the top of the view
   answers is above the view or cut off by its top edge, an up-arrow button (`to-start`) sits in the
   thread's lower right; a tap scrolls that message to the top (and holds the view there, as a scroll
-  up does). `askedAbove` in `Conversation.tsx`. Test: `e2e/phone.spec.ts` "on a long reply, the up
+  up does). `askedAbove` in `src/ui/MessageList.tsx`. Test: `e2e/phone.spec.ts` "on a long reply, the up
   button…". The Android app has the same button.
 - **A turn's steps** render along a vertical timeline rail, matching the Android app (`TurnSteps` in
-  `Conversation.tsx`, Alan 2026-12-09): each narration as plain text with no bullet (the latest in full
+  `src/ui/TurnActivity.tsx`, Alan 2026-12-09): each narration as plain text with no bullet (the latest in full
   text colour, earlier ones gray), and consecutive tool calls connected on a `1.5 px` hairline rail with
   monochrome category icons, amber dots for writes/edits, a subagent branch + `sub` badge, and a spinning
   live-gradient ring + shimmer sweep on the active tool (a click expands it: the tool's name on top, its detail on the lines below at full width, Alan 2026-12-10). When queued or
@@ -421,7 +423,7 @@ Where it differs from section 8:
 - **A compaction is a divider** (protocol 2.16, Alan 2026-11-30): a `compaction` notice is drawn as a dashed
   accent rule across the conversation with its label ("Compacted while idle · context 42% → 1%") in a pill,
   so it is plain that above it the agent has only a summary; other notices stay quiet lines
-  (`src/ui/Conversation.tsx`; test `e2e/more.spec.ts`).
+  (`src/ui/MessageList.tsx`; test `e2e/more.spec.ts`).
 - **A wake is a divider** (protocol 2.19, Alan 2026-12-09): a `wake` notice, which Claub posts before a turn it
   started itself after a restart (a continuation, or background tasks the restart ended), is a quiet solid rule
   with its label ("Woke after Claub restarted · continuation set 1:04 AM") in a grey pill that wraps on a phone.
@@ -438,7 +440,7 @@ Where it differs from section 8:
 - **A new conversation picks its model before its first message** (protocol 2.21, Alan 2026-12-09): a draft
   shows a Model field under "Starts in" (placeholder: the topic's model), and the Model command (`<leader>co`)
   on a draft sets it; it goes as `model_override` on `POST /conversations`, so the first turn already runs on
-  it (`DraftOwn` in `src/ui/Conversation.tsx`; test `e2e/ops.spec.ts`). The `GET /models` catalog is persisted
+  it (`DraftOwn` in `src/ui/DraftOwn.tsx`; test `e2e/ops.spec.ts`). The `GET /models` catalog is persisted
   in IndexedDB `meta` (`models`, `models_at`) for 6 hours (`MODELS_TTL_MS` in `src/ui/app.ts`), warmed when
   the app comes online, and re-pinned locally whenever `Settings.pinned_models` changes (`applyPinnedModels`),
   so pickers draw immediately without waiting or shifting. Settings also configures per-model default effort
