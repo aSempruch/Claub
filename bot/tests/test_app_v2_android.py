@@ -71,8 +71,8 @@ def test_only_a_newer_release_replaces_the_one_held(h) -> None:
     newer = b"PK newer build"
     assert publish(h, 121, body=newer).json()["sha256"] == hashlib.sha256(newer).hexdigest()
     assert h.get("/android/release/apk").content == newer
-    assert [p.name for p in h.app.v2.android.dir.iterdir()] == ["com.asempruch.claub"]
-    assert sorted(p.name for p in (h.app.v2.android.dir / "com.asempruch.claub").iterdir()) == [
+    assert [p.name for p in h.app.v2.devices.android.dir.iterdir()] == ["com.asempruch.claub"]
+    assert sorted(p.name for p in (h.app.v2.devices.android.dir / "com.asempruch.claub").iterdir()) == [
         "app.apk", "release.json"]  # no leftovers
 
 
@@ -86,7 +86,7 @@ def test_a_bad_release_is_refused_and_nothing_is_kept(h, params, body, status) -
     r = h.client.put("/app/v2/android/release", params=params, content=body, headers=h.headers)
     assert r.status_code == status, r.text
     assert h.get("/android/release").status_code == 404
-    assert not h.app.v2.android.dir.exists() or list(h.app.v2.android.dir.iterdir()) == []
+    assert not h.app.v2.devices.android.dir.exists() or list(h.app.v2.devices.android.dir.iterdir()) == []
 
 
 def test_releases_need_a_sign_in(h) -> None:

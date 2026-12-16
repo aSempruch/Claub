@@ -7,7 +7,7 @@ import uuid
 
 import pytest
 
-from claude_assistant.app_v2 import AppV2
+from claude_assistant.app_v2.messages import MessageRoutes
 from tests.fakes import V2Harness, v2_valid
 
 
@@ -77,7 +77,7 @@ def test_two_posts_at_once_with_one_client_id_make_one_message(h, monkeypatch) -
     """Both pass the check before either is stored; the unique index decides, and the loser answers 200."""
     cid = _start(h)["conversation"]["id"]
     _idle(h, cid)
-    real = AppV2._settled
+    real = MessageRoutes._settled
     checked: set[str] = set()
 
     async def late(self, client_id):
@@ -92,7 +92,7 @@ def test_two_posts_at_once_with_one_client_id_make_one_message(h, monkeypatch) -
             return None
         return await real(self, client_id)
 
-    monkeypatch.setattr(AppV2, "_settled", late)
+    monkeypatch.setattr(MessageRoutes, "_settled", late)
     body = {"client_id": _cid(), "text": "at once"}
     answers: list = []
     threads = [threading.Thread(target=lambda: answers.append(h.post(f"/conversations/{cid}/messages", body)))
@@ -285,7 +285,7 @@ def test_a_send_answer_without_a_turn_has_a_null_turn_id(h) -> None:
     _idle(h, cid)
     m = h.store.messages.record(cid, "user", "chat", shown="late", said="late", client_id=_cid())
     m = h.store.messages.admit(m.id, turn_id=None, disposition="steered", steered=True)
-    answer = h.app.v2._send_answer(m)
+    answer = h.app.v2.messages._send_answer(m)
     assert answer["turn_id"] is None
     v2_valid("SendMessageResponse", answer)
 
@@ -383,14 +383,14 @@ def test_sends_leave_no_count_behind(h) -> None:
     for i in range(3):
         assert h.post(f"/conversations/{cid}/messages", {"client_id": _cid(), "text": f"m{i}"}).status_code == 201
         _idle(h, cid)
-    assert dict(h.app.v2._sending) == {}
+    assert dict(h.app.v2.messages._sending) == {}
 
 
 def test_a_wait_for_a_send_under_way_wakes_when_it_ends_without_polling(h, monkeypatch) -> None:
     """``_settled`` waits on the send's end (an event per client_id), not a 50 ms poll of the database."""
     import asyncio
 
-    v2 = h.app.v2
+    messages = h.app.v2.messages
     reads: list[float] = []
     real = h.store.messages.by_client_id
     monkeypatch.setattr(h.store.messages, "by_client_id", lambda client_id: reads.append(time.monotonic())
@@ -398,8 +398,8 @@ def test_a_wait_for_a_send_under_way_wakes_when_it_ends_without_polling(h, monke
     client_id = _cid()
 
     async def scenario():
-        with v2._send_under_way(client_id):
-            waiting = asyncio.create_task(v2._settled(client_id))
+        with messages._send_under_way(client_id):
+            waiting = asyncio.create_task(messages._settled(client_id))
             await asyncio.sleep(0.3)
             assert not waiting.done()
             ended = time.monotonic()
@@ -408,7 +408,7 @@ def test_a_wait_for_a_send_under_way_wakes_when_it_ends_without_polling(h, monke
 
     result, ended = asyncio.run(scenario())
     assert result is None and len(reads) <= 3 and reads[-1] - ended < 0.05
-    assert dict(v2._sending) == {} and not v2._send_ended
+    assert dict(messages._sending) == {} and not messages._send_ended
 
 
 def test_a_turn_the_process_began_on_its_own_streams_like_a_sent_one(h, monkeypatch) -> None:

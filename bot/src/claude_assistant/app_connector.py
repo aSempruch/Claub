@@ -1242,16 +1242,16 @@ class QuickQuestion:
         store = connector.store
         topic_id, continues = self._topic_id, self._continues
         if topic_id is None and continues is None:
-            topic, conversation, reason = await v2._decide(transcript)
+            topic, conversation, reason = await v2.messages.decide(transcript)
             topic_id, continues = topic.id, conversation.id if conversation is not None else None
             self._routed = {"topic_id": topic_id, "conversation_id": continues, "continued": continues is not None,
                             "reason": reason}
         if continues is not None:
             conversation = store.conversations.get(continues)
-            agent = v2._workspace_of(conversation.topic_id)
+            agent = v2.workspace_of(conversation.topic_id)
             conversation_id, kind = continues, "quick" if conversation.origin == "quick" else "chat"
         else:
-            agent = v2._workspace_of(topic_id)
+            agent = v2.workspace_of(topic_id)
             conversation_id, kind = connector._new_conversation(agent, "quick", transcript, topic_id=topic_id,
                                                                     adopt=True), "quick"
         if self._routed is not None:

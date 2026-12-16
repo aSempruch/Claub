@@ -173,7 +173,7 @@ def test_v2_shows_the_machine_on_its_whole_tree_and_the_router_never_picks_it(h)
     assert child["machine"] == "playground"
     agents = h.client.get(f"/app/v2/topics/{h.topic()}", headers=h.headers).json()
     assert "machine" not in agents and "system" not in agents["resolved"]
-    ids = {t.id for t in h.app.v2._candidates()[0]}
+    ids = {t.id for t in h.app.v2.messages.candidates()[0]}
     assert play not in ids and child["id"] not in ids and h.topic() in ids
     r = h.client.post(f"/app/v2/topics/{child['id']}/move", headers=h.headers,
                       json={"parent_id": h.topic(), "before_id": None})

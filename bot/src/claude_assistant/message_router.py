@@ -6,7 +6,7 @@ One small interface: ``MessageRouter.decide(text, topics, conversations) -> Deci
 the text and the candidates in, a topic and maybe a live conversation to
 continue out. ``ClaudeRouter`` asks a small fast model once, with no tools,
 through the same CLI and credentials as the bot's other one-shot calls
-(``heartbeat.run_triage``). The caller (``AppV2``) bounds it with a hard
+(``heartbeat.run_triage``). The caller (``MessageRoutes``) bounds it with a hard
 timeout, checks the answer against the candidates and, on no fit, a
 failure or a timeout, sends the message to a new conversation in the
 instance's default topic: a message is never lost or held for routing.
@@ -126,7 +126,7 @@ def parse(raw: str) -> Decision | None:
 
 
 class NoRouter:
-    """``router.enabled: false``: no model call; every message goes to the default topic, which ``AppV2`` lists
+    """``router.enabled: false``: no model call; every message goes to the default topic, which ``MessageRoutes`` lists
     first among the candidates."""
 
     async def decide(self, text: str, topics: list[TopicCandidate],
