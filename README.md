@@ -91,6 +91,40 @@ The agent answers in that channel at once; give it a `TOPIC.md` with
 
 See [`AGENTS.md`](AGENTS.md) for architecture and deployment details.
 
+### Running without Docker
+
+Claub also runs as a plain process on your machine, with the agents on your own Claude Code setup and
+the app on loopback. Nothing isolates the agents from the machine then: they have whatever access your
+own Claude Code has. You need `uv`, the `claude` CLI on `PATH` with a fixed credential (as above), and
+Node only to build the web app.
+
+```bash
+(cd web && npm ci && npm run build)          # optional: the web app, served at /
+mkdir -p ~/.claub/config && cp example-claub/config/INSTRUCTIONS.md ~/.claub/config/
+cat > ~/.claub/config/claub.yaml <<EOF
+version: 1
+model: sonnet
+runtime:
+  claude_config: host        # your own Claude Code settings, tools and MCP servers
+app:
+  enabled: true
+  url: http://127.0.0.1:9420
+  bind: 127.0.0.1            # loopback only, which app.auth: local requires
+  auth: local
+  push: false
+  web: $PWD/web/dist
+EOF
+uv run --directory bot claude-assistant      # CLAUB_HOME defaults to ~/.claub
+```
+
+Open `http://127.0.0.1:9420`. The admin command is
+`uv run --directory bot python -m claude_assistant.topics ~/.claub/data …`. Leave Discord out by not setting
+`DISCORD_BOT_TOKEN`, and schedules with `schedules: {enabled: false}`. The sandbox and browser servers
+need their host bridges ([`scripts/exec-bridge/`](scripts/exec-bridge/README.md),
+[`scripts/playwright-bridge/`](scripts/playwright-bridge/README.md)) and are simply not granted
+without them. Instance MCP servers in `~/.claub/mcps/` need `uv sync` in each, which the image's
+entrypoint does for you. Test: `bot/tests/test_native_run.py`.
+
 ## Channel Commands
 
 These are Discord slash commands; pick them from the `/` menu in an agent's channel

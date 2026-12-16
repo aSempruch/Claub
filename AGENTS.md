@@ -588,6 +588,8 @@ CLAUDE_INTEGRATION_TEST=1 uv run pytest tests/test_integration.py -v
 
 To drive a configured agent by hand for debugging, use the debug CLI — see the `claub-logs` skill.
 
+Claub also runs outside Docker as a plain process (`uv run --directory bot claude-assistant`, `CLAUB_HOME` default `~/.claub`) on the user's own Claude Code setup (`runtime.claude_config: host`) with the app on loopback (`app.auth: local`): README "Running without Docker". `tests/test_native_run.py` starts it that way, so a path that exists only in the image (`/app/…`, `/claub`) fails it.
+
 ### Key Design Decisions
 
 - **All-streaming**: Every agent (including main) runs as a persistent `AgentProcess` using stream-json I/O. No one-shot processes.
