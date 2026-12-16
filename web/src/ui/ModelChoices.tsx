@@ -30,7 +30,8 @@ export function EffortChoices(props: { current: string | null; onPick: (value: s
 }
 
 /** Clickable model pills from `GET /models` (Claude, Gemini, `agy/…`), shared by conversation prompt, draft and topic settings.
- *  The pinned ones (2.24) show; the rest wait behind a "More" pill. */
+ *  The pinned ones (2.24) show; the rest wait behind a "More" pill. Expanded, they scroll in a bounded box
+ *  (`.model-choices.expanded`), since every model can be more than a screen holds. */
 export function ModelChoices(props: { current: string | null; onPick: (value: string) => void; clearLabel?: string; onClear?: () => void; topic?: string | null }) {
   const app = useApp();
   useEffect(() => { void app.loadModels(); }, []);
@@ -40,7 +41,7 @@ export function ModelChoices(props: { current: string | null; onPick: (value: st
   const { shown, more } = visibleModels(list, props.current, expanded);
   const pins = list.some((m) => m.pinned);
   return (
-    <span class="choices model-choices">
+    <span class={"choices model-choices" + (expanded ? " expanded" : "")}>
       {props.clearLabel && props.onClear && (
         <button class="pill small" onClick={props.onClear}>{props.clearLabel}</button>
       )}

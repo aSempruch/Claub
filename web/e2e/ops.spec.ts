@@ -465,6 +465,8 @@ test("model pickers show the pinned models, the rest behind More, and Settings c
   await expect(choices.getByRole("button", { pressed: true })).toHaveText(["Opus 5.5"]);
   await choices.getByRole("button", { name: "More (4)" }).click();
   await expect(choices.getByRole("button", { name: "Haiku 4.5" })).toBeVisible();
+  // expanded, every model scrolls in a bounded box rather than running off the screen
+  await expect(choices).toHaveCSS("overflow-y", "auto");
   await choices.getByRole("button", { name: "Haiku 4.5" }).click();
   await choices.getByRole("button", { name: "Fewer" }).click();
   // the current choice stays in view though not pinned
