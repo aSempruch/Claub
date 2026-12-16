@@ -142,7 +142,7 @@ class ClaubCore:
         self.reach_engine = ReachEngine(self, reach)
         runtime.models.model_efforts = self.reach_engine.model_efforts
         # The one-shot calls' model (thread titles, the message router, heartbeat triage): CLAUB_HEARTBEAT_MODEL,
-        # else Haiku.
+        # else the CLI's ``haiku`` alias (its newest Haiku).
         self.small_model = validate_model(os.environ.get("CLAUB_HEARTBEAT_MODEL") or DEFAULT_TRIAGE_MODEL)
 
         self._connectors: list[Connector] = []

@@ -47,7 +47,8 @@ HEARTBEAT_SKIP_PROB = 0.20
 MAX_HEARTBEAT_ESCALATIONS_PER_DAY = 4
 TRIAGE_TIMEOUT_S = 60.0
 
-DEFAULT_TRIAGE_MODEL = "claude-haiku-4-5-20251001"
+# The CLI's alias, so the one-shot calls follow the newest Haiku that Claude Code knows.
+DEFAULT_TRIAGE_MODEL = "haiku"
 DEFAULT_AGY_TRIAGE_MODEL = "gemini-4-hydrogen-low"
 
 

@@ -66,8 +66,8 @@ def thread(core: ClaubCore) -> str:
 
 
 @pytest.mark.parametrize(("generated", "env", "model"), [
-    (True, None, "claude-haiku-4-5-20251001"),  # home: Claub's small model
-    (False, None, "claude-haiku-4-5-20251001"),  # the user's own config too
+    (True, None, "haiku"),  # home: Claub's small model, the CLI's latest Haiku
+    (False, None, "haiku"),  # the user's own config too
     (True, "sonnet", "sonnet"),
     (False, "my-gateway-small", "my-gateway-small"),  # explicitly chosen
 ])
