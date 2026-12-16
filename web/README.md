@@ -477,7 +477,7 @@ Where it differs from section 8:
   the top of the view; the pane then stays put until it is scrolled back to the end. `H`, `M`, `L`,
   `zz`, `zt`, `zb`, `l`, `h`, `Enter` and the fold keys do nothing there; a summarised reply's full
   report (protocol 2.6 `Message.summary`) opens with a click on the summary or its "Full report"
-  toggle. There is no `yy` (copy) or `gx` (open the link).
+  pill (an accent-tinted pill, as on Android). There is no `yy` (copy) or `gx` (open the link).
 - **`h`** on a folded topic goes to its parent's row; at the top of the topic details it goes to the
   parent topic (as `-` does).
 - **`s`** is flash.nvim's jump, with the defaults his Neovim uses (`opts = {}`, `ignorecase` and

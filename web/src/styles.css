@@ -400,8 +400,11 @@ button.subagentcard:hover { border-color: var(--accent); }
 .livesteps .earlier { font: 400 12px/18px var(--mono); color: var(--text-3); padding: 0 0 8px 18px; }
 .livesteps .earlier:hover { color: var(--text-2); }
 .summarised .summary { cursor: pointer; }
-.summarised .report-fold { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; font: 400 12px/18px var(--mono); color: var(--text-3); }
-.summarised .report-fold:hover { color: var(--text-2); }
+/* A tinted accent pill, as on Android, so the folded report reads as something to open. */
+.summarised .report-fold { display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; padding: 5px 8px 5px 10px; border-radius: 10px; background: var(--accent-tint); font: 500 12px/16px var(--sans); color: var(--accent); transition: background 140ms ease; }
+.summarised .report-fold .chevron { transform: rotate(90deg); }
+.summarised .report-fold .chevron.open { transform: rotate(-90deg); }
+.summarised .report-fold:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 .summarised .report { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hairline); }
 .attachments { flex-basis: 100%; margin-left: var(--gutter); display: flex; gap: 8px; flex-wrap: wrap; }
 .attachments a { font: 400 12px/18px var(--mono); color: var(--accent); border: 1px solid var(--hairline); border-radius: 8px; padding: 2px 8px; text-decoration: none; }
