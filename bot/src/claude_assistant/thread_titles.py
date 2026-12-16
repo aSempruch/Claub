@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Sequence
 
 from claude_assistant.heartbeat import run_triage
+from claude_assistant.providers import PROVIDERS, Provider
 
 log = logging.getLogger(__name__)
 
@@ -64,13 +66,13 @@ def clean_title(raw: str) -> str | None:
     return " ".join(words)[:MAX_TITLE_CHARS]
 
 
-async def generate_title(source: str, model: str | None) -> str | None:
+async def generate_title(source: str, model: str | None, providers: Sequence[Provider] = PROVIDERS) -> str | None:
     """Ask a small model for a 2-4 word title of *source*; None on any failure."""
     source = source.strip()[:MAX_SOURCE_CHARS]
     if not source:
         return None
     raw = await run_triage(
-        _TITLE_PROMPT.format(source=source), model, timeout_s=TITLE_TIMEOUT_S,
+        _TITLE_PROMPT.format(source=source), model, timeout_s=TITLE_TIMEOUT_S, providers=providers,
     )
     if raw is None:
         return None

@@ -44,6 +44,7 @@ bot and debug CLI use the same compilation path.
 | `quiet_hours` | Nightly window in which schedules may not fire and heartbeats wait: `start` and `end` hours (0-23; `end` is the first hour after the window and may be below `start` to wrap past midnight; default 2 and 6) and an optional IANA `timezone` whose clock the hours are read on. Without `timezone` they are the container's own time (`TZ`); with one, say `America/New_York` on a Pacific instance, the window is 2-6 AM Eastern while schedules and the agents' clock stay Pacific |
 | `app` | `enabled` (default false): run the app connector and give agents the `reach` server (see [App connector](#app-connector)). Only in the instance's own `claub.yaml`, never in a base |
 | `schedules` | `enabled` (default true): the scheduler, the agents' `schedules` server, reminder escalation and the `reach` server. Off, nothing fires on a clock and the app's `/schedules` endpoints answer 503. Only in the instance's own `claub.yaml` |
+| `providers` | Optional (instance only): the CLIs this instance runs conversations on, a list of `claude`, `codex` and `agy` (default all three; `claude` is required, it runs every other model name and the one-shot calls). One left out is off: its models are not listed, a `model` or `voice_models` entry naming one is an error, any other model setting naming one makes the turn fail saying so, and its usage is not kept or its CLI used for one-shots. Only in the instance's own `claub.yaml` |
 | `titles` | `enabled` (default true): name each new conversation with a one-shot `claude -p`. Off, the title is cut from the first message. Only in the instance's own `claub.yaml` |
 | `router` | `enabled` (default true): pick the topic for a message sent without one with a one-shot `claude -p`. Off, it goes to the default topic. Only in the instance's own `claub.yaml` |
 
@@ -128,7 +129,7 @@ allowed_user_ids: ["123456789"]
 ```
 
 The base may set any top-level field except `version`, `base`, `app`,
-`nightly_commit`, `dictation_words`, `schedules`, `titles`, `router` and `machines`.
+`nightly_commit`, `dictation_words`, `schedules`, `titles`, `router`, `machines` and `providers`.
 The instance's `claub.yaml` is laid over it: mappings merge key by key, lists
 keep the base's items first and add the instance's new ones, and other values
 from the instance win. An instance cannot remove a base list item, so keep

@@ -18,10 +18,12 @@ import json
 import logging
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
 from claude_assistant.heartbeat import run_triage
+from claude_assistant.providers import PROVIDERS, Provider
 
 log = logging.getLogger(__name__)
 
@@ -138,8 +140,9 @@ class ClaudeRouter:
     """One short call to a small fast model with no tools (the instance's triage model, ``ClaubCore.small_model``).
     *generated*: the instance runs on Claub's generated config (``ProcessBuilder.generated``)."""
 
-    def __init__(self, model: str | None, *, generated: bool, timeout_s: float = ROUTE_TIMEOUT_S) -> None:
-        self.model, self.timeout_s = model, timeout_s
+    def __init__(self, model: str | None, *, generated: bool, timeout_s: float = ROUTE_TIMEOUT_S,
+                 providers: Sequence[Provider] = PROVIDERS) -> None:
+        self.model, self.timeout_s, self.providers = model, timeout_s, providers
         self.args = GENERATED_ROUTER_ARGS if generated else ROUTER_ARGS
         self._running: asyncio.Semaphore | None = None
         self._waiting = 0
@@ -159,7 +162,8 @@ class ClaudeRouter:
             self._waiting -= 1
         try:
             raw = await run_triage(prompt(text, topics, conversations), self.model, timeout_s=self.timeout_s,
-                                   extra_args=self.args, own_group=True)
+                                   extra_args=self.args, own_group=True,
+                                   providers=self.providers)
         finally:
             self._running.release()
         decision = parse(raw or "")

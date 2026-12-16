@@ -27,7 +27,7 @@ from claude_assistant.instructions import ChainTopic
 from claude_assistant.layout import KEEP_WHOLE, Layout
 from claude_assistant.machines import MissingMachine, host_of, reset_run_dir, run_dir
 from claude_assistant.model_choice import ModelChoice, resolve_effort, resolve_model
-from claude_assistant.providers import backend_of, provider_for
+from claude_assistant.providers import backend_of, provider_for, refusal
 from claude_assistant.remote import REMOTE_PERMISSION_MODE, REMOTE_PORTS, Remote
 from claude_assistant.secret_requests import secret_env
 from claude_assistant.store import Store
@@ -111,6 +111,9 @@ def build_agent_process(
     )
     compact_pct = None if default_compaction else (
         (settings.compact_pct if settings else None) or config.compact_pct)
+    problem = refusal(model, config.providers)
+    if problem:
+        raise ConfigurationError(problem)
     process_cls = provider_for(model).process_class()
     return process_cls(
         config_dir=config_dir,

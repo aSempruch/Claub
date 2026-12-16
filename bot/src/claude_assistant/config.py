@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import yaml
 
 from claude_assistant.instructions import skill_metadata
-from claude_assistant.providers import FALLBACK, listing_order, named
+from claude_assistant.providers import FALLBACK, PROVIDERS, Provider, choose, listing_order, named, refusal
 from claude_assistant.quiet_hours import QuietHours
 
 log = logging.getLogger(__name__)
@@ -198,18 +198,24 @@ class AssistantConfig:
     # claub.yaml's router.enabled: a one-shot model call picks where a message sent without a topic goes; false
     # sends it to a new conversation in the default topic.
     router_enabled: bool = True
+    # claub.yaml's providers: the CLIs this instance runs conversations on. A model of any other is refused.
+    providers: tuple[Provider, ...] = PROVIDERS
 
 
 # ``voice_models``' keys: each provider's (``Provider.voice_model_keys``).
 VOICE_MODEL_KEYS = tuple(key for provider in listing_order() for key in provider.voice_model_keys)
 
 
-def _voice_models(raw: dict, context: str) -> dict[str, str]:
+def _voice_models(raw: dict, context: str, providers: tuple[Provider, ...]) -> dict[str, str]:
     models = raw["voice_models"] if "voice_models" in raw else {}
     if not isinstance(models, dict) or set(models) - set(VOICE_MODEL_KEYS):
         raise ValueError(f"{context}.voice_models must map {', '.join(VOICE_MODEL_KEYS[:-1])} or "
                          f"{VOICE_MODEL_KEYS[-1]} to a model name")
-    return {key: validate_model(model) for key, model in models.items()}
+    for key, model in models.items():
+        problem = refusal(validate_model(model), providers)
+        if problem:
+            raise ValueError(f"{context}.voice_models.{key}: {problem}")
+    return dict(models)
 
 
 def resolve_voice_model(
@@ -243,7 +249,11 @@ def load_config(path: Path) -> AssistantConfig:
         return value
 
     allowed_user_ids = set(raw.get("allowed_user_ids") or [])
+    providers = choose(raw["providers"], "providers") if "providers" in raw else PROVIDERS
     model = validate_model(raw.get("model"))
+    problem = refusal(model, providers)
+    if problem:
+        raise ValueError(f"model: {problem}")
     allowed_skills = raw.get("allowed_skills") or []
     effort = _validate_effort(raw.get("effort"), "top-level")
     compact_pct = _validate_compact_pct(raw.get("compact_pct"), "top-level")
@@ -302,7 +312,7 @@ def load_config(path: Path) -> AssistantConfig:
         on_stop=on_stop,
         heartbeat=heartbeat,
         voice_channel_id=str(voice_channel_id) if voice_channel_id is not None else None,
-        voice_models=_voice_models(raw, "top-level"),
+        voice_models=_voice_models(raw, "top-level", providers),
         voice_name=raw.get("voice_name"),
         nightly_commit=nightly_commit,
         dictation_words=list(raw.get("dictation_words") or []),
@@ -320,6 +330,7 @@ def load_config(path: Path) -> AssistantConfig:
         app_bind=app_bind,
         app_auth=app_auth,
         app_push=app_push,
+        providers=providers,
         **switches,
     )
 

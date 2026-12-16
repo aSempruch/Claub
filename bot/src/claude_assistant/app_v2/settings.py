@@ -89,7 +89,7 @@ class SettingsRoutes:
 
         refresh = request.query_params.get("refresh") in ("1", "true", "yes")
         try:
-            options = await model_catalog.get_models(force=refresh)
+            options = await model_catalog.get_models(force=refresh, providers=self.core.config.providers)
         except Exception:
             log.warning("GET /models failed", exc_info=True)
             options = []

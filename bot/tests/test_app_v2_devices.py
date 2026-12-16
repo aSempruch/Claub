@@ -175,7 +175,7 @@ def test_patch_settings_chooses_the_pinned_models_which_models_lists_first(h, mo
     from claude_assistant import model_catalog
     from claude_assistant.providers import ModelOption
 
-    async def fake_get_models(*, force: bool = False):
+    async def fake_get_models(*, force: bool = False, providers=None):
         return [ModelOption(v, v) for v in ("opus", "claude-fable-5-1", "haiku", "sonnet", "gemini-4-neon")]
 
     monkeypatch.setattr(model_catalog, "get_models", fake_get_models)

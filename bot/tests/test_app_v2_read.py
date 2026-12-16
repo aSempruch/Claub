@@ -121,7 +121,7 @@ def test_models_returns_catalog(h, monkeypatch) -> None:
     from claude_assistant import model_catalog
     from claude_assistant.providers import ModelOption
 
-    async def fake_get_models(*, force: bool = False):
+    async def fake_get_models(*, force: bool = False, providers=None):
         return [
             ModelOption("opus", "Opus 5.5"),
             ModelOption("gemini-4-neon", "Gemini 4 Neon"),

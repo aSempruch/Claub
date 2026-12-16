@@ -26,7 +26,7 @@ modules, which import them from this package.
 """
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -145,9 +145,32 @@ class Provider:
     limit_notices: tuple[str, ...] = ()
 
 
-def listing_order() -> tuple[Provider, ...]:
-    """``PROVIDERS`` with the fallback first: the order of the model list and of messages naming them all."""
-    return (FALLBACK, *(p for p in PROVIDERS if p is not FALLBACK))
+def listing_order(providers: Sequence[Provider] | None = None) -> tuple[Provider, ...]:
+    """*providers* (default ``PROVIDERS``) with the fallback first: the order of the model list and of
+    messages naming them all."""
+    return (FALLBACK, *(p for p in (PROVIDERS if providers is None else providers) if p is not FALLBACK))
+
+
+def choose(names: object, context: str) -> tuple[Provider, ...]:
+    """The providers an instance uses: the ``PROVIDERS`` named in *names* (a list of provider names), in
+    ``PROVIDERS`` order. The fallback cannot be left out: it runs every model no other provider claims and the
+    one-shot calls."""
+    known = [p.name for p in PROVIDERS]
+    if (not isinstance(names, (list, tuple)) or len(set(names)) != len(names)
+            or any(not isinstance(n, str) or n not in known for n in names)):
+        raise ValueError(f"{context}: must be a list of provider names without repeats, from {', '.join(known)}")
+    if FALLBACK.name not in names:
+        raise ValueError(f"{context}: must include {FALLBACK.name} (it runs every model no other provider claims)")
+    return tuple(p for p in PROVIDERS if p.name in names)
+
+
+def refusal(model: str | None, providers: Sequence[Provider]) -> str | None:
+    """Why *model* cannot run on an instance that uses *providers* (None: it can)."""
+    provider = provider_for(model)
+    if provider in providers:
+        return None
+    return (f"The model {model!r} runs on {provider.cli}, which this instance does not use "
+            f"(providers: {', '.join(p.name for p in listing_order(providers))}).")
 
 
 def named(name: str | None) -> Provider | None:
@@ -199,7 +222,7 @@ def authentication_message(backend: str | None = None) -> str:
     return (named(backend) or FALLBACK).credentials_message
 
 
-def triage_model_for(default_model: str | None, backend: str | None) -> str | None:
+def triage_model_for(default_model: str | None, backend: str | None, providers: Sequence[Provider]) -> str | None:
     """Small one-shot model for a conversation on *backend*.
 
     When no custom ``CLAUB_HEARTBEAT_MODEL`` overrides the default and the conversation's CLI has a
@@ -207,8 +230,8 @@ def triage_model_for(default_model: str | None, backend: str | None) -> str | No
     consuming Claude quota (or failing when Claude's session limit is exhausted).
     """
     provider = named(backend)
-    if (provider is not None and provider.triage_model and default_model == FALLBACK.triage_model
-            and provider.available()):
+    if (provider is not None and provider in providers and provider.triage_model
+            and default_model == FALLBACK.triage_model and provider.available()):
         return provider.triage_model
     return default_model
 
@@ -221,13 +244,13 @@ def triage_argv(model: str | None, prompt: str, extra_args: tuple[str, ...]) -> 
     return runner.triage_argv(cli_model, prompt, extra_args)
 
 
-def triage_fallback_model(model: str | None) -> str | None:
-    """Another provider's triage model to retry on when *model* hit a usage limit (``None``: no other CLI here)."""
+def triage_fallback_model(model: str | None, providers: Sequence[Provider]) -> str | None:
+    """Another of *providers*' triage model to retry on when *model* hit a usage limit (``None``: no other CLI here)."""
     provider = provider_for(model)
     if provider.triage_model is None:
         return None
     return next(
-        (p.triage_model for p in PROVIDERS if p is not provider and p.triage_model and p.available()), None,
+        (p.triage_model for p in providers if p is not provider and p.triage_model and p.available()), None,
     )
 
 

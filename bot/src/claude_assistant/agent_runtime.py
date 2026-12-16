@@ -224,7 +224,7 @@ class AgentRuntime:
         # (``ClaubCore`` replaces it with its own).
         self.health = Health()
         # The subscription's usage as the processes report it (``subscription_usage``), in data/usage.json.
-        self.usage = UsageTracker(layout.data_dir / "usage.json")
+        self.usage = UsageTracker(layout.data_dir / "usage.json", providers=config.providers)
         # Each conversation's model and effort level, and how its processes are built.
         self.models = ModelChoice(config=config, store=store, settings_for=self.settings_for)
         self.builder = ProcessBuilder(

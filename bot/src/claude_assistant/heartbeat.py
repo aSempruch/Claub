@@ -23,7 +23,7 @@ import random
 import re
 import tempfile
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -32,7 +32,7 @@ from claude_assistant.archive import ConversationArchive
 from claude_assistant.firing_history import FiringHistory
 from claude_assistant.health import Health
 from claude_assistant.memory_tidy import tidy_due
-from claude_assistant.providers import backend_of, triage_argv, triage_fallback_model
+from claude_assistant.providers import PROVIDERS, Provider, backend_of, triage_argv, triage_fallback_model
 from claude_assistant.quiet_hours import QuietHours
 from claude_assistant.schedule_store import ScheduleStore
 from claude_assistant.usage_limit import is_notice
@@ -226,6 +226,7 @@ async def run_triage(
     cwd: Path | None = None,
     extra_args: tuple[str, ...] = (),
     own_group: bool = False,
+    providers: Sequence[Provider] = PROVIDERS,
 ) -> str | None:
     """Run the one-shot triage subprocess. Returns raw stdout, or None on failure.
 
@@ -236,7 +237,7 @@ async def run_triage(
     CLAUDE.md bootstrap — triage context stays slim by construction. Runs
     alongside any other CLI: every instance runs on a fixed token, which no
     CLI refreshes. When the chosen backend fails with a usage-limit notice and
-    the other backend is available on this server, retries once on it within
+    another of *providers* (the instance's) is available on this server, retries once on it within
     the remaining *timeout_s* budget.
     """
     workdir = cwd or Path(tempfile.gettempdir())
@@ -246,7 +247,7 @@ async def run_triage(
     )
     if out is not None or not limited:
         return out
-    fallback = triage_fallback_model(model)
+    fallback = triage_fallback_model(model, providers)
     if fallback is None:
         return None
     remaining = deadline - time.monotonic()
@@ -302,8 +303,10 @@ class HeartbeatLoop:
         quiet: QuietHours = QuietHours(),
         health: Health | None = None,
         schedules: bool = True,
+        providers: Sequence[Provider] = PROVIDERS,
     ) -> None:
         self.agent_name = agent_name
+        self._providers = providers
         # ``schedules.enabled``: off, the agent has no schedule tools, so the
         # missed-schedule and chain checks have nothing to ask it for.
         self._schedules = schedules
@@ -432,7 +435,7 @@ class HeartbeatLoop:
             max((e["fired_at"] for e in recent_schedule_fires), default=None),
         )
         raw = await run_triage(
-            build_triage_prompt(self.agent_name, checklist, bundle), self._model,
+            build_triage_prompt(self.agent_name, checklist, bundle), self._model, providers=self._providers,
         )
         if raw is None:
             return False  # triage failed — abandon the beat, fail silent

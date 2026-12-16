@@ -126,7 +126,7 @@ def test_a_continued_conversation_must_be_live_in_the_chosen_topic(h) -> None:
 def test_the_claude_router_runs_one_short_call_without_tools(monkeypatch) -> None:
     seen = {}
 
-    async def triage(text, model, *, timeout_s, extra_args, own_group):
+    async def triage(text, model, *, timeout_s, extra_args, own_group, providers):
         seen.update(model=model, timeout_s=timeout_s, args=extra_args, prompt=text, group=own_group)
         return '{"topic_id": "t_1", "conversation_id": null, "reason": "groceries"}'
 
@@ -143,7 +143,7 @@ def test_on_the_users_own_config_the_router_loads_their_settings(monkeypatch) ->
     """Their routing (env, apiKeyHelper) may live in their settings, so `--setting-sources ''` would bypass it."""
     seen = {}
 
-    async def triage(text, model, *, timeout_s, extra_args, own_group):
+    async def triage(text, model, *, timeout_s, extra_args, own_group, providers):
         seen.update(model=model, args=extra_args)
         return '{"topic_id": null, "conversation_id": null, "reason": "none"}'
 

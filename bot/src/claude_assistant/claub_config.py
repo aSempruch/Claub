@@ -23,6 +23,7 @@ from .config import (
 )
 from .claude_process import GENERATED_MARKER
 from .embedded_mcp import HARNESS_SERVERS
+from .providers import choose
 
 
 class _StrictLoader(yaml.SafeLoader):
@@ -48,7 +49,7 @@ _COMMON = {'model', 'effort', 'compact_pct', 'heartbeat', 'skills', 'hooks', 'in
 # the instance's own claub.yaml.
 _SHAREABLE = _COMMON | {'allowed_user_ids', 'files', 'voice_channel_id', 'quiet_hours', 'runtime'}
 # Top-level fields only the instance's own claub.yaml may set.
-_INSTANCE_ONLY = ('app', 'nightly_commit', 'dictation_words', 'schedules', 'titles', 'router', 'machines')
+_INSTANCE_ONLY = ('app', 'nightly_commit', 'dictation_words', 'schedules', 'titles', 'router', 'machines', 'providers')
 # A machine's host: an alias in remote/ssh_config, never an option, a user@ or a path.
 _HOST = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*\Z')
 
@@ -352,6 +353,9 @@ def compile_config(source_dir: Path, output_dir: Path) -> Path:
     if 'nightly_commit' in raw:
         # Instance-only (never in a base): this instance's repository gets the nightly notes commit.
         compiled['nightly_commit'] = _boolean(raw['nightly_commit'], 'nightly_commit')
+    if 'providers' in raw:
+        # Instance-only: the CLIs conversations run on (the model catalog, usage and one-shot fallbacks follow).
+        compiled['providers'] = [p.name for p in choose(raw['providers'], 'providers')]
     if 'machines' in raw:
         # Instance-only: the machines whose topic trees run on another computer (Topics.ensure_machine).
         compiled['machines'] = _machines(raw['machines'])

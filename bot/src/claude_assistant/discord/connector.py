@@ -492,7 +492,8 @@ class DiscordConnector:
         """A thread name for *title_source*: the small model's title, else (``titles.enabled: false``, or the
         call failed) the name cut from it."""
         model = self.core.small_model_for(agent, conv) if agent else self.core.small_model
-        title = await generate_title(title_source, model) if self.core.config.titles_enabled else None
+        providers = self.core.config.providers
+        title = await generate_title(title_source, model, providers) if self.core.config.titles_enabled else None
         return title or provisional_title(title_source)
 
     async def _retitle(self, thread: discord.Thread, title_source: str) -> None:
@@ -501,7 +502,7 @@ class DiscordConnector:
         try:
             agent_name, conv = self._resolve(thread)
             model = self.core.small_model_for(agent_name, conv) if agent_name else self.core.small_model
-            title = await generate_title(title_source, model)
+            title = await generate_title(title_source, model, self.core.config.providers)
             if title:
                 self._save_title(thread, title)
             if title and title != thread.name:
@@ -693,7 +694,7 @@ class DiscordConnector:
 
     async def _load_model_options(self) -> None:
         try:
-            self._model_options = await list_models()
+            self._model_options = await list_models(providers=self.core.config.providers)
         except Exception:
             log.warning("Could not list models for /model", exc_info=True)
             return

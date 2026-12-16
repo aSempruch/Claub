@@ -596,7 +596,8 @@ class AppConnector:
         conversation = self.store.conversations.get(conversation_id)
         if conversation is not None and conversation.ephemeral:
             return  # an ephemeral one keeps its first words as its title; Keep titles it (``retitle_kept``)
-        title = await generate_title(title_source, self.core.small_model_for(agent, conversation_id))
+        title = await generate_title(title_source, self.core.small_model_for(agent, conversation_id),
+                                    self.core.config.providers)
         if title:
             self.core.runtime.set_title(agent, conversation_id, title)
 

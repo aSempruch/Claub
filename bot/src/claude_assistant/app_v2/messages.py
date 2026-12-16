@@ -47,7 +47,8 @@ class MessageRoutes:
         self.wire = v2.wire
         # Where a message sent without a topic goes (POST /route).
         if router is None:
-            router = (ClaudeRouter(self.core.small_model, generated=self.core.runtime.builder.generated)
+            router = (ClaudeRouter(self.core.small_model, generated=self.core.runtime.builder.generated,
+                                   providers=self.core.config.providers)
                       if self.core.config.router_enabled else NoRouter())
         self.router = router
         # The client_ids of sends under way here (stored, their turn not yet admitted): how many, none kept at 0.

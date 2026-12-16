@@ -88,8 +88,8 @@ def test_codex_one_shots_run_on_claude_and_fall_back_nowhere() -> None:
     ]
     assert triage_argv("agy/x", " ", ()) is None
     with patch.object(AGY, "available", return_value=True):
-        assert triage_fallback_model("gpt-6.3-astra") is None
-        assert triage_fallback_model("haiku") == AGY.triage_model
+        assert triage_fallback_model("gpt-6.3-astra", PROVIDERS) is None
+        assert triage_fallback_model("haiku", PROVIDERS) == AGY.triage_model
 
 
 def test_voice_models_by_provider_keys() -> None:

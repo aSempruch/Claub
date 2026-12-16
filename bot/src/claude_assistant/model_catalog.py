@@ -4,6 +4,11 @@ Each provider lists its own models (``Provider.list_models``); this module merge
 fallback provider's first, then the others in ``PROVIDERS`` order, the first of a duplicate value
 kept), caches them, and keeps a provider's cached models when its listing fails.
 
+The cache is the process's, and a process serves one instance, but which providers that instance uses
+(``providers`` in claub.yaml) is the caller's to say: every listing function takes them (default: all). Only
+those providers' CLIs are run, and a cached list (it may have been saved before a provider was left out) is
+cut to their models when it is served.
+
 A few models are pinned (the instance setting ``pinned_models``, ``DEFAULT_PINNED_MODELS`` until
 changed): ``with_pins`` lists them first, in that order, and marks them, so the apps show them and
 put the rest behind a "More" toggle.
@@ -35,10 +40,10 @@ _cache_read: Callable[[], str | None] | None = None
 _cache_write: Callable[[str], None] | None = None
 
 
-def _sign_in_mtime() -> float | None:
-    """When the newest provider sign-in was written (None: none signed in); a change lists the models again."""
+def _sign_in_mtime(providers: Sequence[Provider]) -> float | None:
+    """When the newest sign-in of *providers* was written (None: none signed in); a change lists the models again."""
     stamps: list[float] = []
-    for provider in PROVIDERS:
+    for provider in providers:
         if provider.sign_in_file is None:
             continue
         try:
@@ -123,28 +128,34 @@ def _save_persisted(fetched_at: float, token_mtime: float | None, models: list[M
         log.warning("Could not persist model catalog", exc_info=True)
 
 
-async def _refresh_locked(timeout: float) -> list[ModelOption]:
+def _served(models: list[ModelOption], providers: Sequence[Provider]) -> list[ModelOption]:
+    """*models* that run on one of *providers*."""
+    names = {p.name for p in providers}
+    return [o for o in models if o.backend in names]
+
+
+async def _refresh_locked(timeout: float, providers: Sequence[Provider]) -> list[ModelOption]:
     global _cache
     try:
-        models = await list_models(timeout=timeout)
+        models = await list_models(timeout=timeout, providers=providers)
     except Exception:
         if _cache is not None and _cache[2]:
             log.warning("Could not refresh model catalog; keeping %d cached model(s)", len(_cache[2]), exc_info=True)
-            return list(_cache[2])
+            return _served(_cache[2], providers)
         raise
     if models:
         fetched_at = time.time()
-        token_mtime = _sign_in_mtime()
+        token_mtime = _sign_in_mtime(providers)
         _cache = (fetched_at, token_mtime, list(models))
         _save_persisted(fetched_at, token_mtime, models)
         return list(models)
     if _cache is not None and _cache[2]:
         log.warning("Model catalog refresh returned no models; keeping %d cached model(s)", len(_cache[2]))
-        return list(_cache[2])
+        return _served(_cache[2], providers)
     return []
 
 
-def _schedule_refresh(timeout: float) -> None:
+def _schedule_refresh(timeout: float, providers: Sequence[Provider]) -> None:
     global _refresh_task
     if _refresh_task is not None and not _refresh_task.done():
         return
@@ -155,7 +166,7 @@ def _schedule_refresh(timeout: float) -> None:
             _cache_lock = asyncio.Lock()
         try:
             async with _cache_lock:
-                await _refresh_locked(timeout)
+                await _refresh_locked(timeout, providers)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -164,7 +175,9 @@ def _schedule_refresh(timeout: float) -> None:
     _refresh_task = asyncio.create_task(_run())
 
 
-async def get_models(*, force: bool = False, timeout: float = 30, ttl: float = _CACHE_TTL_S) -> list[ModelOption]:
+async def get_models(
+    *, force: bool = False, timeout: float = 30, ttl: float = _CACHE_TTL_S, providers: Sequence[Provider] = PROVIDERS,
+) -> list[ModelOption]:
     """Cached ``list_models()`` for API callers.
 
     Serves the cached list immediately while fresh (within *ttl*) and also while stale
@@ -175,60 +188,64 @@ async def get_models(*, force: bool = False, timeout: float = 30, ttl: float = _
     if _cache is None:
         _load_persisted()
     now = time.time()
-    token_mtime = _sign_in_mtime()
+    token_mtime = _sign_in_mtime(providers)
     if not force and _cache is not None:
         cached_at, cached_mtime, cached_models = _cache
         if cached_mtime == token_mtime:
             if (now - cached_at) < ttl:
-                return list(cached_models)
+                return _served(cached_models, providers)
             if cached_models:
-                _schedule_refresh(timeout)
-                return list(cached_models)
+                _schedule_refresh(timeout, providers)
+                return _served(cached_models, providers)
     if _cache_lock is None:
         _cache_lock = asyncio.Lock()
     async with _cache_lock:
         if _cache is None:
             _load_persisted()
         now = time.time()
-        token_mtime = _sign_in_mtime()
+        token_mtime = _sign_in_mtime(providers)
         if not force and _cache is not None:
             cached_at, cached_mtime, cached_models = _cache
             if cached_mtime == token_mtime:
                 if (now - cached_at) < ttl:
-                    return list(cached_models)
+                    return _served(cached_models, providers)
                 if cached_models:
-                    _schedule_refresh(timeout)
-                    return list(cached_models)
-        return await _refresh_locked(timeout)
+                    _schedule_refresh(timeout, providers)
+                    return _served(cached_models, providers)
+        return await _refresh_locked(timeout, providers)
 
 
-async def warm(*, force: bool = False, timeout: float = 30, ttl: float = _CACHE_TTL_S) -> list[ModelOption]:
+async def warm(
+    *, force: bool = False, timeout: float = 30, ttl: float = _CACHE_TTL_S, providers: Sequence[Provider] = PROVIDERS,
+) -> list[ModelOption]:
     """Warm or refresh the catalog without propagating CLI failures."""
     try:
-        return await get_models(force=force, timeout=timeout, ttl=ttl)
+        return await get_models(force=force, timeout=timeout, ttl=ttl, providers=providers)
     except asyncio.CancelledError:
         raise
     except Exception:
         log.warning("Could not warm model catalog", exc_info=True)
-        return list(_cache[2]) if _cache is not None else []
+        return _served(_cache[2], providers) if _cache is not None else []
 
 
-async def refresh_forever(*, interval: float = _CACHE_TTL_S, timeout: float = 30) -> None:
+async def refresh_forever(
+    *, interval: float = _CACHE_TTL_S, timeout: float = 30, providers: Sequence[Provider] = PROVIDERS,
+) -> None:
     """Refresh the model catalog once at startup and periodically thereafter."""
     try:
         # Force one background refresh on startup to pick up any upgraded CLI models while the
         # persisted catalog is already being served immediately.
-        await warm(force=True, timeout=timeout, ttl=interval)
+        await warm(force=True, timeout=timeout, ttl=interval, providers=providers)
         while True:
             await asyncio.sleep(interval)
-            await warm(force=True, timeout=timeout, ttl=interval)
+            await warm(force=True, timeout=timeout, ttl=interval, providers=providers)
     except asyncio.CancelledError:
         return
 
 
-async def list_models(timeout: float = 30) -> list[ModelOption]:
-    """Return available models across the providers."""
-    listed = await asyncio.gather(*(_listed(provider, timeout) for provider in listing_order()))
+async def list_models(timeout: float = 30, providers: Sequence[Provider] = PROVIDERS) -> list[ModelOption]:
+    """Return available models across *providers* (only their CLIs are run)."""
+    listed = await asyncio.gather(*(_listed(provider, timeout, providers) for provider in listing_order(providers)))
     seen: set[str] = set()
     merged: list[ModelOption] = []
     for option in (o for options in listed for o in options):
@@ -238,7 +255,7 @@ async def list_models(timeout: float = 30) -> list[ModelOption]:
     return merged
 
 
-async def _listed(provider: Provider, timeout: float) -> list[ModelOption]:
+async def _listed(provider: Provider, timeout: float, providers: Sequence[Provider]) -> list[ModelOption]:
     """*provider*'s models; when listing them fails, its cached ones (none after its sign-in changed).
 
     The fallback provider's failure fails the whole listing, so the cached catalog stays as it is.
@@ -250,7 +267,7 @@ async def _listed(provider: Provider, timeout: float) -> list[ModelOption]:
     except Exception:
         kept: list[ModelOption] = []
         if _cache is not None:
-            stamp = _sign_in_mtime()
+            stamp = _sign_in_mtime(providers)
             if provider.sign_in_file is None or (stamp is not None and _cache[1] == stamp):
                 kept = [o for o in _cache[2] if o.backend == provider.name]
         if kept or provider.sign_in_file is None:

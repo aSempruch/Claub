@@ -405,7 +405,7 @@ class V2Harness:
         )
         self.core.attach(self.app)
 
-        async def title(source, model):
+        async def title(source, model, providers):
             return "Drill pick"
 
         monkeypatch.setattr(app_module, "generate_title", title)

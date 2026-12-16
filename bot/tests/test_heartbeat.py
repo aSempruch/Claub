@@ -360,14 +360,14 @@ async def test_run_triage_falls_back_to_claude_on_agy_usage_limit() -> None:
 
 
 def test_triage_model_for_matches_conversation_backend() -> None:
-    from claude_assistant.providers import triage_model_for
+    from claude_assistant.providers import PROVIDERS, triage_model_for
     with patch.object(AGY, "available", return_value=True):
-        assert triage_model_for(CLAUDE.triage_model, AGY.name) == AGY.triage_model
-        assert triage_model_for(CLAUDE.triage_model, CLAUDE.name) == CLAUDE.triage_model
+        assert triage_model_for(CLAUDE.triage_model, AGY.name, PROVIDERS) == AGY.triage_model
+        assert triage_model_for(CLAUDE.triage_model, CLAUDE.name, PROVIDERS) == CLAUDE.triage_model
         # An explicit CLAUB_HEARTBEAT_MODEL override stays respected.
-        assert triage_model_for("my-custom-small", AGY.name) == "my-custom-small"
+        assert triage_model_for("my-custom-small", AGY.name, PROVIDERS) == "my-custom-small"
     with patch.object(AGY, "available", return_value=False):
-        assert triage_model_for(CLAUDE.triage_model, AGY.name) == CLAUDE.triage_model
+        assert triage_model_for(CLAUDE.triage_model, AGY.name, PROVIDERS) == CLAUDE.triage_model
 
 
 from claude_assistant.firing_history import FiringHistory

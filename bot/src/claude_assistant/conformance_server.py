@@ -133,7 +133,7 @@ class Instance:
         self.store.close()
 
 
-async def _no_title(source: str, model: Any) -> None:
+async def _no_title(source: str, model: Any, providers: Any) -> None:
     """Titles stay the provisional ones: no model is asked."""
     return None
 

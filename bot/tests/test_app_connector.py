@@ -99,7 +99,7 @@ class Harness(V2Harness):
         monkeypatch.setattr(self.core, "run_conversation_turn", self.turns)
         self.titles: list[str] = []
 
-        async def title(source, model):
+        async def title(source, model, providers):
             self.titles.append(source)
             return "Drill pick"
 
@@ -469,7 +469,7 @@ def test_gemini_conversation_retitles_with_agy_triage_model(tmp_path, monkeypatc
     h = Harness(tmp_path, monkeypatch)
     seen: list[str | None] = []
 
-    async def capture_title(source, model):
+    async def capture_title(source, model, providers):
         seen.append(model)
         return "Model Switching"
 

@@ -9,6 +9,7 @@ import shutil
 import pytest
 
 from claude_assistant.model_catalog import list_models
+from claude_assistant.providers import PROVIDERS
 
 pytestmark = pytest.mark.asyncio
 
@@ -135,7 +136,7 @@ async def test_get_models_caches_and_invalidates_when_agy_auth_appears(monkeypat
     calls = 0
     token_mtime = [None]
 
-    async def fake_list(timeout=30):
+    async def fake_list(timeout=30, providers=PROVIDERS):
         nonlocal calls
         calls += 1
         if token_mtime[0] is None:
@@ -143,7 +144,7 @@ async def test_get_models_caches_and_invalidates_when_agy_auth_appears(monkeypat
         return [ModelOption("opus", "Opus"), ModelOption("gemini-4-neon", "Gemini 4 Neon")]
 
     monkeypatch.setattr(catalog, "list_models", fake_list)
-    monkeypatch.setattr(catalog, "_sign_in_mtime", lambda: token_mtime[0])
+    monkeypatch.setattr(catalog, "_sign_in_mtime", lambda providers=PROVIDERS: token_mtime[0])
 
     first = await catalog.get_models()
     second = await catalog.get_models()
@@ -181,13 +182,13 @@ async def test_get_models_persists_across_restarts(monkeypatch):
     saved: dict[str, str] = {}
     calls = 0
 
-    async def fake_list(timeout=30):
+    async def fake_list(timeout=30, providers=PROVIDERS):
         nonlocal calls
         calls += 1
         return [ModelOption("opus", "Opus 5.5"), ModelOption("gemini-4-neon", "Gemini 4 Neon")]
 
     monkeypatch.setattr(catalog, "list_models", fake_list)
-    monkeypatch.setattr(catalog, "_sign_in_mtime", lambda: 100.0)
+    monkeypatch.setattr(catalog, "_sign_in_mtime", lambda providers=PROVIDERS: 100.0)
     catalog.configure_cache(read=lambda: saved.get("k"), write=lambda v: saved.__setitem__("k", v))
 
     first = await catalog.get_models()
@@ -215,7 +216,7 @@ async def test_get_models_stale_while_revalidate_returns_immediately(monkeypatch
     gate = asyncio.Event()
     calls = 0
 
-    async def fake_list(timeout=30):
+    async def fake_list(timeout=30, providers=PROVIDERS):
         nonlocal calls
         calls += 1
         if calls == 1:
@@ -224,7 +225,7 @@ async def test_get_models_stale_while_revalidate_returns_immediately(monkeypatch
         return [ModelOption("opus", "Opus"), ModelOption("sonnet", "Sonnet")]
 
     monkeypatch.setattr(catalog, "list_models", fake_list)
-    monkeypatch.setattr(catalog, "_sign_in_mtime", lambda: None)
+    monkeypatch.setattr(catalog, "_sign_in_mtime", lambda providers=PROVIDERS: None)
     monkeypatch.setattr(time, "time", lambda: now[0])
 
     first = await catalog.get_models(ttl=60.0)
@@ -250,16 +251,16 @@ async def test_get_models_keeps_last_good_cache_on_refresh_failure_or_agy_hiccup
     from claude_assistant.providers import AGY, ModelOption
 
     catalog.clear_cache()
-    monkeypatch.setattr(catalog, "_sign_in_mtime", lambda: 555.0)
+    monkeypatch.setattr(catalog, "_sign_in_mtime", lambda providers=PROVIDERS: 555.0)
 
-    async def initial(timeout=30):
+    async def initial(timeout=30, providers=PROVIDERS):
         return [ModelOption("opus", "Opus"), ModelOption("gemini-4-neon", "Gemini 4 Neon")]
 
     monkeypatch.setattr(catalog, "list_models", initial)
     assert [m.value for m in await catalog.get_models()] == ["opus", "gemini-4-neon"]
 
     # Forced refresh failure keeps the cached catalog.
-    async def broken(timeout=30):
+    async def broken(timeout=30, providers=PROVIDERS):
         raise RuntimeError("cli timeout")
 
     monkeypatch.setattr(catalog, "list_models", broken)
@@ -270,6 +271,6 @@ async def test_get_models_keeps_last_good_cache_on_refresh_failure_or_agy_hiccup
         raise RuntimeError("agy transient failure")
 
     monkeypatch.setattr(AGY, "list_models", broken_agy)
-    kept_agy = await catalog._listed(AGY, 5)
+    kept_agy = await catalog._listed(AGY, 5, PROVIDERS)
     assert [m.value for m in kept_agy] == ["gemini-4-neon"]
     catalog.clear_cache()

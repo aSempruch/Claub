@@ -45,7 +45,7 @@ from claude_assistant.connector import Connector, Notice, TurnOutcome
 from claude_assistant.continuations import ContinuationLane
 from claude_assistant.cron_compat import zone as cron_zone
 from claude_assistant.daily_backup import DailyBackup
-from claude_assistant.providers import FALLBACK, authentication_message, backend_of, triage_model_for
+from claude_assistant.providers import FALLBACK, authentication_message, backend_of, refusal, triage_model_for
 from claude_assistant.usage_limit import LIMIT_RETRY_S, RESUME_PROMPT
 from claude_assistant.embedded_mcp import combine_mcp_apps, create_voice_server, secret_endpoint
 from claude_assistant.file_sender import extract_files
@@ -144,6 +144,8 @@ class ClaubCore:
         # The one-shot calls' model (thread titles, the message router, heartbeat triage): CLAUB_HEARTBEAT_MODEL,
         # else the fallback provider's (Claude Code's ``haiku`` alias, its newest Haiku).
         self.small_model = validate_model(os.environ.get("CLAUB_HEARTBEAT_MODEL") or FALLBACK.triage_model)
+        if problem := refusal(self.small_model, config.providers):
+            raise ValueError(f"CLAUB_HEARTBEAT_MODEL: {problem}")
 
         self._connectors: list[Connector] = []
         self._started = False
@@ -178,7 +180,8 @@ class ClaubCore:
         fast Gemini model) uses that one when available."""
         if agent is None:
             return self.small_model
-        return triage_model_for(self.small_model, backend_of(self.runtime.models.effective_model(agent, conv)))
+        return triage_model_for(self.small_model, backend_of(self.runtime.models.effective_model(agent, conv)),
+                                self.config.providers)
 
     # --- Connector ---
 
@@ -312,7 +315,7 @@ class ClaubCore:
         if self._warm_models:
             from claude_assistant import model_catalog  # noqa: PLC0415
 
-            self._models_task = asyncio.create_task(model_catalog.refresh_forever())
+            self._models_task = asyncio.create_task(model_catalog.refresh_forever(providers=self.config.providers))
         if self.daily_backup.backup_dir is not None:
             self._backup_task = asyncio.create_task(self.daily_backup.back_up_daily())
         if self.reach_engine.store is not None and self.config.schedules_enabled:
@@ -358,6 +361,7 @@ class ClaubCore:
             quiet=self.config.quiet_hours,
             health=self.health,
             schedules=self.config.schedules_enabled,
+            providers=self.config.providers,
         )
 
     async def _follow_topics(self) -> None:

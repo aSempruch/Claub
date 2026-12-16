@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .providers import FALLBACK, PROVIDERS, WINDOWS, ProviderUsage, Window
+from .providers import FALLBACK, PROVIDERS, WINDOWS, Provider, ProviderUsage, Window
 
 log = logging.getLogger(__name__)
 
@@ -92,12 +92,20 @@ def _load(path: Path) -> tuple[SubscriptionUsage | None, dict[str, ProviderUsage
 
 
 class UsageTracker:
-    """The newest subscription usage across providers, kept in *path*; listeners hear each change."""
+    """The newest subscription usage across *providers* (the instance's), kept in *path*; listeners hear each
+    change. What the file holds of another provider is dropped, and its events are ignored."""
 
-    def __init__(self, path: Path, clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, path: Path, clock: Callable[[], float] = time.time,
+                 providers: tuple[Provider, ...] = PROVIDERS) -> None:
         self.path = path
         self._clock = clock
+        self._enabled = providers
         self.latest, self._providers = _load(path)
+        left_out = [key for key in self._providers if key not in {p.usage_key for p in providers}]
+        for key in left_out:
+            del self._providers[key]
+        if left_out:
+            self.latest = self._compose()
         self._listeners: list[Callable[[SubscriptionUsage], None]] = []
 
     def listen(self, listener: Callable[[SubscriptionUsage], None]) -> None:
@@ -118,7 +126,7 @@ class UsageTracker:
         """Observe a provider's usage event (Claude's ``rate_limit_event``, an ``agy_usage`` probe result,
         a ``codex_quota`` snapshot); any other event is ignored."""
         now = self._clock()
-        provider = next((p for p in PROVIDERS if p.usage_event == event.get("type")), None)
+        provider = next((p for p in self._enabled if p.usage_event == event.get("type")), None)
         if provider is None:
             return
         prov = provider.read_usage(event, now)
