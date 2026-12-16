@@ -24,7 +24,7 @@ def h(tmp_path, monkeypatch):
     FakeSession.opening_s = 0.0
     harness = V2Harness(tmp_path, monkeypatch, webpush=True)
     monkeypatch.setattr(voice_calls, "VoiceSession", FakeSession)
-    monkeypatch.setattr(harness.core.runtime, "build_voice_process", lambda agent, conv: MagicMock())
+    monkeypatch.setattr(harness.core.runtime.builder, "build_voice_process", lambda agent, conv: MagicMock())
     yield harness
     harness.close()
 
@@ -185,7 +185,7 @@ def test_a_call_that_fails_during_setup_is_ended_and_does_not_hide_the_next(h, m
     def broken(agent, conv):
         raise RuntimeError("no process")
 
-    monkeypatch.setattr(h.core.runtime, "build_voice_process", broken)
+    monkeypatch.setattr(h.core.runtime.builder, "build_voice_process", broken)
     with h.client.websocket_connect("/app/v2/events", headers=h.headers) as events:
         r = h.post("/calls", {"topic_id": h.topic()})
         assert r.status_code == 503 and r.json()["error"] == "unavailable"
@@ -197,7 +197,7 @@ def test_a_call_that_fails_during_setup_is_ended_and_does_not_hide_the_next(h, m
                 frames.append(frame)
         assert frames[-1]["call"]["reason"] == "error"
     assert h.get("/sync").json()["call"] is None and h.core.voice.voice_session is None
-    monkeypatch.setattr(h.core.runtime, "build_voice_process", lambda agent, conv: MagicMock())
+    monkeypatch.setattr(h.core.runtime.builder, "build_voice_process", lambda agent, conv: MagicMock())
     call = h.post("/calls", {"topic_id": h.topic()}).json()["call"]
     assert h.get("/calls/current").json()["call"]["id"] == call["id"]
     assert h.post(f"/calls/{call['id']}/decline").status_code == 204

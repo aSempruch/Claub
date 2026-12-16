@@ -183,10 +183,10 @@ def test_a_process_asks_with_its_conversation_s_token(h) -> None:
 
 def test_every_process_of_an_app_instance_is_told_where_to_ask(h) -> None:
     cid = _started(h, h.topic())
-    identity = h.core.runtime._identity("main", cid, None, port=19401)
+    identity = h.core.runtime.builder._identity("main", cid, None, port=19401)
     env = identity["layout_env"]
     assert env["CLAUB_SECRET_URL"] == f"http://127.0.0.1:19401/secret/{cid}"
-    assert env["CLAUB_SECRET_TOKEN"] == h.core.runtime.harness_auth.token("main", cid)
+    assert env["CLAUB_SECRET_TOKEN"] == h.core.runtime.builder.harness_auth.token("main", cid)
 
 
 def test_the_prompt_says_how_to_get_a_password(tmp_path) -> None:

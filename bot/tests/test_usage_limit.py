@@ -174,7 +174,7 @@ def core(tmp_path: Path, store: Store):
     core._scheduler = Scheduler(ScheduleStore(store), core.scheduled_turns.handle_scheduled, valid_agents={"main"},
                                 rng=random.Random(7))
     runtime.on_limited = core.continue_after_limit
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_build):
         yield core
     runtime.archives.close()
 

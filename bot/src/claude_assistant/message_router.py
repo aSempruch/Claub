@@ -136,7 +136,7 @@ class NoRouter:
 
 class ClaudeRouter:
     """One short call to a small fast model with no tools (the instance's triage model, ``ClaubCore.small_model``).
-    *generated*: the instance runs on Claub's generated config (``AgentRuntime.generated``)."""
+    *generated*: the instance runs on Claub's generated config (``ProcessBuilder.generated``)."""
 
     def __init__(self, model: str | None, *, generated: bool, timeout_s: float = ROUTE_TIMEOUT_S) -> None:
         self.model, self.timeout_s = model, timeout_s

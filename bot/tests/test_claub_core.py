@@ -97,11 +97,13 @@ def test_core_has_no_discord_dependency() -> None:
 def test_only_discord_uses_its_activity_formatting() -> None:
     """The runtime, the core, a voice session and the app handle a turn's events as data."""
     from claude_assistant import (
-        agent_runtime, app_activity, app_connector, app_v2, app_voice, app_wire, claude_process, turn_events, voice,
+        agent_runtime, app_activity, app_connector, app_v2, app_voice, app_wire, claude_process, model_choice,
+        process_builder, turn_events, voice,
     )
 
-    for module in (claub_core, voice_calls, reach_engine, scheduled_turns, connector, agent_runtime, claude_process,
-                   turn_events, voice, app_activity, app_v2, app_wire, app_connector, app_voice):
+    for module in (claub_core, voice_calls, reach_engine, scheduled_turns, connector, agent_runtime, process_builder,
+                   model_choice, claude_process, turn_events, voice, app_activity, app_v2, app_wire, app_connector,
+                   app_voice):
         assert "claude_assistant.discord.activity" not in Path(module.__file__).read_text(), module.__name__
 
 

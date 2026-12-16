@@ -195,7 +195,7 @@ These modules operate silently — failures surface in calling code:
 
 ## Talking to an Agent Directly
 
-When logs aren't enough, drive the agent yourself. The debug CLI (`claude_assistant.debug_agent`) builds the process the way the runtime does (`AgentRuntime.build_process`), from the agent's top-level topic's settings in the store — its prompt chain, granted MCP servers, allowed/disallowed tools, model, effort — as conversation `debug`, without touching any conversation's session. It drops `--resume` and adds `--no-session-persistence`, so every run is a fresh session.
+When logs aren't enough, drive the agent yourself. The debug CLI (`claude_assistant.debug_agent`) builds the process the way the runtime does (`ProcessBuilder.build_process`), from the agent's top-level topic's settings in the store — its prompt chain, granted MCP servers, allowed/disallowed tools, model, effort — as conversation `debug`, without touching any conversation's session. It drops `--resume` and adds `--no-session-persistence`, so every run is a fresh session.
 
 ```bash
 docker exec claub-<instance>-claub-1 uv run --project /app/bot \

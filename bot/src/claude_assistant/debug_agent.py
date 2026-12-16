@@ -1,6 +1,6 @@
 """Debug CLI for talking to a configured agent without session persistence.
 
-Builds the process the way the runtime does (``AgentRuntime.build_process``),
+Builds the process the way the runtime does (``ProcessBuilder.build_process``),
 from the store's topic settings, so all the flags an agent normally runs
 with (its granted MCP servers, --allowedTools, --disallowedTools, --model,
 --effort) are applied automatically — the only
@@ -72,7 +72,7 @@ def _build_process(agent_name: str, *, voice: bool = False) -> AgentProcess:
     # Its own conversation id: harness tools need one, and its browser calls
     # then wait for the browser lease like any other conversation's. No
     # lifecycle hooks: the debug process must not touch the live agent's state.
-    return runtime.build_process(agent_name, DEBUG_CONVERSATION, voice=voice, debug=True)
+    return runtime.builder.build_process(agent_name, DEBUG_CONVERSATION, voice=voice, debug=True)
 
 
 async def _run_one_shot(process: AgentProcess, prompt: str) -> None:

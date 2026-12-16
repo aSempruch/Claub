@@ -224,7 +224,7 @@ def main() -> None:
         all_skills=all_skills,
     )
     try:
-        runtime.harness_auth  # the instance key every harness token derives from, made at the first start
+        runtime.builder.harness_auth  # the instance key every harness token derives from, made at the first start
     except (ValueError, OSError) as exc:
         log.error("Not starting: the harness key: %s", exc)
         sys.exit(2)

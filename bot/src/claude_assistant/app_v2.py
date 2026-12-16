@@ -159,7 +159,7 @@ class AppV2:
         self.auth = auth or AppAuth("access")
         # Where a message sent without a topic goes (POST /route).
         if router is None:
-            router = (ClaudeRouter(self.core.small_model, generated=self.core.runtime.generated)
+            router = (ClaudeRouter(self.core.small_model, generated=self.core.runtime.builder.generated)
                       if self.core.config.router_enabled else NoRouter())
         self.router = router
         self.min_clients = dict(min_clients or {})
@@ -229,7 +229,7 @@ class AppV2:
         if topic.parent_id is None:
             return {}
         agent = self._agent(topic.id)
-        everything = self.core.runtime.server_names(agent) if agent else []
+        everything = self.core.runtime.builder.server_names(agent) if agent else []
         known = self.store.topics.known_tools()
         parent = tree.topics.get(topic.parent_id)
         inherited = tree.resolved(parent.id)["grants"].value if parent and parent.parent_id is not None else None
@@ -646,9 +646,9 @@ class AppV2:
                 self.store.conversations.set_title(conversation.id, title.strip())
             runtime = self.core.runtime
             for key, setting, setter in (
-                ("model_override", "model", runtime.set_conversation_model),
-                ("voice_model_override", "model", runtime.set_conversation_voice_model),
-                ("effort_override", "effort", runtime.set_conversation_effort),
+                ("model_override", "model", runtime.models.set_conversation_model),
+                ("voice_model_override", "model", runtime.models.set_conversation_voice_model),
+                ("effort_override", "effort", runtime.models.set_conversation_effort),
             ):
                 if key not in body:
                     continue

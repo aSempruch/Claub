@@ -83,9 +83,9 @@ def _record_builds(monkeypatch, runtime) -> list[tuple[str, str]]:
         built.append((conv, call_context))
         return MagicMock()
 
-    if "build_voice_process" in vars(runtime):  # a harness that stubs it
-        monkeypatch.delattr(runtime, "build_voice_process")
-    monkeypatch.setattr(runtime, "process_factory", factory)
+    if "build_voice_process" in vars(runtime.builder):  # a harness that stubs it
+        monkeypatch.delattr(runtime.builder, "build_voice_process")
+    monkeypatch.setattr(runtime.builder, "process_factory", factory)
     return built
 
 

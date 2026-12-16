@@ -302,7 +302,7 @@ def test_patch_sets_and_clears_the_voice_model_apart_from_the_model(h) -> None:
     r = h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"voice_model_override": "sonnet"})
     assert (r.json()["voice_model_override"], r.json()["model_override"]) == ("sonnet", None)
     assert r.json()["seq"] > before, "the change feed carries it"
-    assert h.core.runtime.conversation_voice_model(cid) == "sonnet"
+    assert h.core.runtime.models.conversation_voice_model(cid) == "sonnet"
     r = h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"model_override": "opus"})
     assert (r.json()["voice_model_override"], r.json()["model_override"]) == ("sonnet", "opus")
     r = h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"voice_model_override": None})
@@ -320,8 +320,8 @@ def test_patch_sets_and_clears_effort_override(h) -> None:
     assert r.status_code == 200
     assert r.json()["effort_override"] == "high"
     assert r.json()["seq"] > before
-    assert h.core.runtime.conversation_effort(cid) == "high"
-    assert h.core.runtime.effective_effort("main", cid) == "high"
+    assert h.core.runtime.models.conversation_effort(cid) == "high"
+    assert h.core.runtime.models.effective_effort("main", cid) == "high"
     r = h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"effort_override": None})
     assert r.status_code == 200
     assert r.json()["effort_override"] is None

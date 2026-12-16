@@ -562,13 +562,13 @@ def test_at_most_20_viewers_and_50_valid_actions(h, host, deck, monkeypatch) -> 
 # --- Agents, the voice copy and the MCP mounts ---
 
 def test_processes_get_the_pages_server_only_where_pages_exist(h, tmp_path) -> None:
-    auth = h.core.runtime.harness_auth
+    auth = h.core.runtime.builder.harness_auth
     assert "pages" not in harness_mcp_config(9400, auth, "main", "c_1", reach=True)["mcpServers"]
     entry = harness_mcp_config(9400, auth, "main", "c_1", reach=True, pages=True)["mcpServers"]["pages"]
     assert entry["url"] == "http://127.0.0.1:9400/pages/mcp" and entry["headers"]["X-Claub-Conversation"] == "c_1"
-    assert h.core.runtime.pages is h.app.pages
+    assert h.core.runtime.builder.pages is h.app.pages
     assert "/pages" in {getattr(r, "path", None) for r in h.core._build_mcp_app().routes}
-    h.core.runtime.pages = None
+    h.core.runtime.builder.pages = None
     assert "/pages" not in {getattr(r, "path", None) for r in h.core._build_mcp_app().routes}
 
 
@@ -576,7 +576,7 @@ def test_without_app_url_there_are_no_pages(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(V2Harness, "URL", None)
     harness = V2Harness(tmp_path, monkeypatch)
     try:
-        assert harness.app.pages is None and harness.core.runtime.pages is None
+        assert harness.app.pages is None and harness.core.runtime.builder.pages is None
         assert harness.client.get("/app/pages/wrapper.js", headers=harness.headers).status_code == 404
     finally:
         harness.close()
@@ -584,22 +584,22 @@ def test_without_app_url_there_are_no_pages(tmp_path, monkeypatch) -> None:
 
 def test_a_voice_copy_is_told_the_pages_open_now(h, host, deck) -> None:
     contexts: list[str] = []
-    factory = h.core.runtime.process_factory
+    factory = h.core.runtime.builder.process_factory
 
     def recording(agent, conv, **kw):
         contexts.append(kw["call_context"])
         return factory(agent, conv, **kw)
 
-    h.core.runtime.process_factory = recording
+    h.core.runtime.builder.process_factory = recording
     out = publish(h, deck)
-    h.core.runtime.build_process("main", "c_1", voice=True)
+    h.core.runtime.builder.build_process("main", "c_1", voice=True)
     assert "Pages open now" not in contexts[-1]
     with socket(h, out["id"]) as ws:
         ws.receive_json()
         ws.send_json({"type": "actions", "list": [{"name": "next"}, {"name": "prev"}]})
         _settle(h, lambda: host.viewers(out["id"])[0].actions)
-        h.core.runtime.build_process("main", "c_1", voice=True)
-        h.core.runtime.build_process("research", "c_2", voice=True)
+        h.core.runtime.builder.build_process("main", "c_1", voice=True)
+        h.core.runtime.builder.build_process("research", "c_2", voice=True)
     assert "## Pages open now" in contexts[-2] and f"Q3 & deck (id {out['id']}); actions: next, prev" in contexts[-2]
     assert "page_state and page_action" in contexts[-2]
     assert "Pages open now" not in contexts[-1], "another agent's page is not listed"

@@ -26,7 +26,7 @@ def runtime(tmp_path: Path, store: Store) -> Iterator[AgentRuntime]:
     layout = make_topics(store, tmp_path, ("main", "journalist"))
     runtime = AgentRuntime(config=AssistantConfig(max_processes=4), layout=layout, store=store, config_dir=None,
                            mcp_config=None, all_skills=[])
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         yield runtime
     runtime.archives.close()
 
@@ -52,7 +52,8 @@ async def test_prepare_starts_a_process_for_the_topic_without_a_conversation(run
     assert expires is not None and before + PREPARED_TTL_S <= expires <= time.time() + PREPARED_TTL_S
     [process] = _FakeProcess.made
     assert process.is_alive and process.prepared == 1  # its model-free session work done too
-    assert process.model is None and runtime.effective_model("main", runtime._prepared[child.id].conv) == "sonnet"
+    conv = runtime._prepared[child.id].conv
+    assert process.model is None and runtime.models.effective_model("main", conv) == "sonnet"
     # Nothing stored: no conversation, no feed item, no state.
     assert _conversations(store) == 0 and store.feed.newest() == feed
     assert len(runtime._slots) == 1 and runtime.live()[0].busy is False
@@ -143,7 +144,7 @@ async def test_at_most_max_prepared_at_once(tmp_path, store) -> None:
     layout = make_topics(store, tmp_path, labels)
     runtime = AgentRuntime(config=AssistantConfig(max_processes=10), layout=layout, store=store, config_dir=None,
                            mcp_config=None, all_skills=[])
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         results = [await _prepared(runtime, label, store.topics.id_of(label)) for label in labels]
     assert results[-1] is None and all(results[:-1]) and len(_FakeProcess.made) == MAX_PREPARED
     runtime.archives.close()
@@ -193,13 +194,13 @@ def h(tmp_path, monkeypatch):
 def _built(h: V2Harness) -> list[str]:
     """Record the conversation of every process the runtime builds from now on."""
     built: list[str] = []
-    factory = h.core.runtime.process_factory
+    factory = h.core.runtime.builder.process_factory
 
     def counting(agent, conv, **kw):
         built.append(conv)
         return factory(agent, conv, **kw)
 
-    h.core.runtime.process_factory = counting
+    h.core.runtime.builder.process_factory = counting
     return built
 
 

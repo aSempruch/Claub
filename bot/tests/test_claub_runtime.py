@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from claude_assistant.config import load_config
-from claude_assistant.agent_runtime import build_agent_process
+from claude_assistant.process_builder import build_agent_process
 from claude_assistant.main import _resolve_paths
 
 
@@ -333,7 +333,7 @@ def _instance(tmp_path, runtime_keys=None, drop=(), **changes):
     runtime = AgentRuntime(config=load_config(compiled / 'agents.yaml'), store=store, config_dir=compiled,
                            mcp_config=compiled / 'mcp.json', all_skills=discover_skills(compiled / 'skills'),
                            layout=layout)
-    runtime.mcp_port = 9400
+    runtime.builder.mcp_port = 9400
     research = store.topics.get(store.topics.id_of('research'))
     prep = store.topics.create_child(research.id, 'Prep', actor='test')
     workspace = home / 'workspace'
@@ -362,7 +362,7 @@ def _shape(cmd, compiled):
 def test_generated_config_keeps_its_flags_and_accept_edits(tmp_path):
     """The whole command line of a home process, pinned: what an instance on generated config runs."""
     runtime, conv, compiled, workspace, (research, prep) = _instance(tmp_path, **HOME)
-    process = runtime.build_process('research', conv)
+    process = runtime.builder.build_process('research', conv)
     assert process.cwd == workspace
     assert _shape(process._build_command('session-1'), compiled) == [
         'claude', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
@@ -398,7 +398,7 @@ def test_host_config_passes_no_settings_tools_or_strict_mcp(tmp_path):
     """The whole command line of a process on the user's own Claude Code config, pinned."""
     runtime, conv, compiled, workspace, (research, prep) = _instance(tmp_path, HOST)
     assert not (compiled / '.claub-generated').exists()
-    process = runtime.build_process('research', conv)
+    process = runtime.builder.build_process('research', conv)
     cmd = process._build_command('session-1')
     for flag in ('--settings', '--setting-sources', '--tools', '--strict-mcp-config'):
         assert flag not in cmd
@@ -431,7 +431,7 @@ def test_host_config_without_a_model_or_effort_passes_neither(tmp_path):
     """The whole command line of a work conversation, pinned: no --model or --effort unless claub.yaml or the topic
     sets one, so the user's own default model and routing apply."""
     runtime, conv, compiled, workspace, (research, prep) = _instance(tmp_path, WORK, drop=('model', 'effort'))
-    process = runtime.build_process('research', conv)
+    process = runtime.builder.build_process('research', conv)
     assert _shape(process._build_command('session-1'), compiled) == [
         'claude', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
         '--permission-mode', 'auto', '--permission-prompts', 'none',
@@ -450,7 +450,7 @@ def test_host_config_without_a_model_or_effort_passes_neither(tmp_path):
     topics = runtime.store.topics
     topics.set_setting(topics.id_of('research'), 'model', 'opus', actor='test')
     topics.set_setting(topics.id_of('research'), 'effort', 'high', actor='test')
-    process = runtime.build_process('research', conv)
+    process = runtime.builder.build_process('research', conv)
     cmd = process._build_command(None)
     assert cmd[cmd.index('--model') + 1] == 'opus' and cmd[cmd.index('--effort') + 1] == 'high'
     process.discard_private_files()
@@ -462,7 +462,7 @@ def test_without_schedules_a_process_gets_no_schedules_or_reach_server(tmp_path)
                                (False, ['memory', 'voice', 'topics'])):
         runtime, conv, _, _, _ = _instance(tmp_path / str(schedules), WORK, drop=('model', 'effort'), app=app,
                                            schedules={'enabled': schedules})
-        process = runtime.build_process('research', conv)
+        process = runtime.builder.build_process('research', conv)
         assert list(process.harness_mcp['mcpServers']) == servers
         cmd = process._build_command(None)
         allowed = cmd[cmd.index('--allowedTools') + 1:]
@@ -474,7 +474,7 @@ def test_without_schedules_a_process_gets_no_schedules_or_reach_server(tmp_path)
 def test_a_voice_copy_on_host_config_gets_medium_effort_too(tmp_path):
     """No model set anywhere: the user's default model, but the call still answers fast."""
     runtime, conv, compiled, _, _ = _instance(tmp_path, WORK, drop=('model', 'effort'))
-    process = runtime.build_voice_process('research', conv)
+    process = runtime.builder.build_voice_process('research', conv)
     cmd = process._build_command(None)
     assert '--model' not in cmd and cmd[cmd.index('--effort') + 1] == 'medium' and '--no-session-persistence' in cmd
     process.discard_private_files()
@@ -488,14 +488,14 @@ def test_a_voice_copy_runs_on_the_conversations_own_voice_model(tmp_path):
         topics = runtime.store.topics
         topics.set_setting(topics.id_of('research'), 'voice', {'model': 'opus'}, actor='test')
         topics.set_setting(topics.id_of('research'), 'model', 'haiku', actor='test')
-        runtime.set_conversation_voice_model(conv, 'claude-sonnet-5')
-        for process, model in ((runtime.build_voice_process('research', conv), 'claude-sonnet-5'),
-                               (runtime.build_process('research', conv), 'haiku')):
+        runtime.models.set_conversation_voice_model(conv, 'claude-sonnet-5')
+        for process, model in ((runtime.builder.build_voice_process('research', conv), 'claude-sonnet-5'),
+                               (runtime.builder.build_process('research', conv), 'haiku')):
             cmd = process._build_command(None)
             assert cmd[cmd.index('--model') + 1] == model, name
             process.discard_private_files()
-        runtime.set_conversation_voice_model(conv, None)
-        process = runtime.build_voice_process('research', conv)
+        runtime.models.set_conversation_voice_model(conv, None)
+        process = runtime.builder.build_voice_process('research', conv)
         cmd = process._build_command(None)
         assert cmd[cmd.index('--model') + 1] == 'opus', f'{name}: cleared, the topic voice.model applies'
         process.discard_private_files()
@@ -503,7 +503,7 @@ def test_a_voice_copy_runs_on_the_conversations_own_voice_model(tmp_path):
 
 def test_a_voice_copy_on_generated_config_keeps_medium_effort(tmp_path):
     runtime, conv, compiled, _, _ = _instance(tmp_path, **HOME)
-    process = runtime.build_voice_process('research', conv)
+    process = runtime.builder.build_voice_process('research', conv)
     cmd = process._build_command(None)
     assert cmd[cmd.index('--effort') + 1] == 'medium' and cmd[cmd.index('--model') + 1] == 'haiku'
     process.discard_private_files()
@@ -530,8 +530,8 @@ def test_host_config_env_is_the_servers_with_only_claubs_own_added(tmp_path, mon
     import os
     _user_env(monkeypatch)
     runtime, conv, _, _, _ = _instance(tmp_path, WORK, drop=('model', 'effort'))
-    process = runtime.build_process('research', conv)
-    for env in (process._env(), runtime.build_voice_process('research', conv)._env()):
+    process = runtime.builder.build_process('research', conv)
+    for env in (process._env(), runtime.builder.build_voice_process('research', conv)._env()):
         assert {key: env[key] for key in os.environ} == dict(os.environ)
         assert set(env) - set(os.environ) == CLAUB_ADDS
 
@@ -540,7 +540,7 @@ def test_generated_config_env_keeps_its_allowlist_and_additions(tmp_path, monkey
     """The home environment, pinned: the allowlist, Claub's names, its editor, MCP timeout and compaction point."""
     _user_env(monkeypatch)
     runtime, conv, _, _, _ = _instance(tmp_path, compact_pct=50, **HOME)
-    env = runtime.build_process('research', conv)._env()
+    env = runtime.builder.build_process('research', conv)._env()
     assert 'ANTHROPIC_BASE_URL' not in env and 'CLAUDE_CODE_USE_BEDROCK' not in env
     assert {key: env[key] for key in ('HOME', 'PATH', 'TMPDIR', 'HTTPS_PROXY')} == {
         key: USER_ENV[key] for key in ('HOME', 'PATH', 'TMPDIR', 'HTTPS_PROXY')}
@@ -552,7 +552,7 @@ def test_generated_config_env_keeps_its_allowlist_and_additions(tmp_path, monkey
 
 def test_host_config_builds_the_prompt_with_instance_instructions_and_skills(tmp_path):
     runtime, conv, compiled, workspace, (research, prep) = _instance(tmp_path, HOST)
-    process = runtime.build_process('research', conv)
+    process = runtime.builder.build_process('research', conv)
     cmd = process._build_command(None)
     prompt = Path(cmd[cmd.index('--append-system-prompt-file') + 1]).read_text()
     assert prompt.startswith('You are a persistent Claub assistant.')
@@ -571,7 +571,7 @@ def test_host_config_adds_its_existing_read_roots(tmp_path):
     attachments folder is made with the process, so one sent while it runs is readable without a restart."""
     runtime, conv, _, _, _ = _instance(tmp_path, HOST)
     attachments = runtime.layout.attachments_dir / 'research'
-    process = runtime.build_process('research', conv)
+    process = runtime.builder.build_process('research', conv)
     cmd = process._build_command(None)
     assert attachments.is_dir() and str(attachments) in [cmd[i + 1] for i, arg in enumerate(cmd) if arg == '--add-dir']
     process.read_roots.append(tmp_path / 'not-there')
@@ -583,7 +583,7 @@ def test_a_narrowed_harness_server_keeps_only_its_grant_in_host_mode(tmp_path):
     runtime, conv, compiled, _, _ = _instance(tmp_path, HOST)
     topics = runtime.store.topics
     topics.set_setting(topics.id_of('research'), 'grants', {'demo': ['*'], 'memory': ['search']}, actor='test')
-    cmd = runtime.build_process('research', conv)._build_command(None)
+    cmd = runtime.builder.build_process('research', conv)._build_command(None)
     allowed = cmd[cmd.index('--allowedTools') + 1:cmd.index('--model')]
     assert 'mcp__memory__search' in allowed and 'mcp__memory__*' not in allowed and 'mcp__topics__*' in allowed
 
@@ -591,13 +591,13 @@ def test_a_narrowed_harness_server_keeps_only_its_grant_in_host_mode(tmp_path):
 def test_chain_topic_folders_are_added_dirs(tmp_path):
     for mode, (keys, changes) in {'home': (None, HOME), 'host': (HOST, {})}.items():
         runtime, conv, compiled, workspace, folders = _instance(tmp_path / mode, keys, **changes)
-        process = runtime.build_process('research', conv)
+        process = runtime.builder.build_process('research', conv)
         # From the top-level topic down; the root has no folder.
         assert process.add_dirs == folders
         cmd = process._build_command(None)
         added = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == '--add-dir']
         assert added[:2] == [str(folder) for folder in folders]
-        top = runtime.build_process('main', runtime.new_conversation('main', 'chat'))
+        top = runtime.builder.build_process('main', runtime.new_conversation('main', 'chat'))
         assert [folder.name for folder in top.add_dirs] == ['main-000000']
 
 
@@ -634,7 +634,7 @@ def test_subagents_load_in_host_mode(tmp_path):
     (research / '.claude-agents/intel.md').write_text('---\nname: intel\ndescription: Research\n---\nResearch hard.')
     (prep / '.claude-skills/method').mkdir(parents=True)
     (prep / '.claude-skills/method/SKILL.md').write_text('---\nname: method\n---\n')
-    process = runtime.build_process('research', conv)
+    process = runtime.builder.build_process('research', conv)
     cmd = process._build_command(None)
     path = Path(cmd[cmd.index('--agents') + 1])
     assert path.parent == compiled and path.stat().st_mode & 0o077 == 0

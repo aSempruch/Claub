@@ -834,19 +834,19 @@ class DiscordConnector:
 
         runtime = self.core.runtime
         # The agent's own model (its topic's), else the instance's.
-        config_model = runtime.topic_model(agent_name) or self.core.config.model
+        config_model = runtime.models.topic_model(agent_name) or self.core.config.model
         # A thread's own model is its conversation's; the channel's is the agent topic's default.
-        channel_model = runtime.agent_model(agent_name)
-        own = runtime.conversation_model(conv) if conv else channel_model
+        channel_model = runtime.models.agent_model(agent_name)
+        own = runtime.models.conversation_model(conv) if conv else channel_model
         # What applies here once this level's own override is gone.
         fallback = (channel_model if conv else None) or config_model or "CLI default"
         scope = "this thread" if conv else "new conversations"
 
         def save(model: str | None) -> None:
             if conv:
-                runtime.set_conversation_model(conv, model)
+                runtime.models.set_conversation_model(conv, model)
             else:
-                runtime.set_agent_model(agent_name, model)
+                runtime.models.set_agent_model(agent_name, model)
 
         if not arg:
             if own:
@@ -1030,7 +1030,7 @@ class DiscordConnector:
         if display_name:
             username = display_name
             tag = " · ".join(
-                p for p in (self.core.runtime.effective_model(agent_name, conv),
+                p for p in (self.core.runtime.models.effective_model(agent_name, conv),
                             self.core.runtime.context_tag(agent_name, conv)) if p
             )
             if tag:

@@ -176,7 +176,7 @@ def _report(process: _FakeProcess, tasks: list[BackgroundTask]) -> None:
 @pytest.mark.asyncio
 async def test_the_tasks_are_stored_for_the_clients_and_put_the_conversation_in_running(runtime) -> None:
     conv = _conv(runtime, 1)
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "start the dev server", conv=conv)
     process = _FakeProcess.made[0]
     _report(process, [TASK])
@@ -198,7 +198,7 @@ async def test_the_tasks_are_stored_for_the_clients_and_put_the_conversation_in_
 async def test_the_reaper_leaves_a_process_with_background_tasks_and_restarts_its_clock_after(runtime) -> None:
     import time
     conv = _conv(runtime, 1)
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "watch the logs", conv=conv)
     process, slot = _FakeProcess.made[0], runtime._slots[conv]
     _report(process, [TASK])
@@ -213,7 +213,7 @@ async def test_the_reaper_leaves_a_process_with_background_tasks_and_restarts_it
 @pytest.mark.asyncio
 async def test_a_full_pool_evicts_a_process_without_background_tasks_first(runtime) -> None:
     runtime.max_processes = 2
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "older, with a task", conv=_conv(runtime, 1))
         await runtime.run_turn("main", "newer, none", conv=_conv(runtime, 2))
         _report(_FakeProcess.made[0], [TASK])
@@ -224,7 +224,7 @@ async def test_a_full_pool_evicts_a_process_without_background_tasks_first(runti
 @pytest.mark.asyncio
 async def test_a_process_stopped_outside_the_pool_clears_what_it_stored(runtime) -> None:
     conv = _conv(runtime, 1)
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "go", conv=conv)
     process = _FakeProcess.made[0]
     _report(process, [TASK])
@@ -237,7 +237,7 @@ async def test_a_process_stopped_outside_the_pool_clears_what_it_stored(runtime)
 async def test_stopping_claub_keeps_what_was_stored_for_the_next_start(runtime) -> None:
     """The next start wakes the conversations whose tasks a restart ended (``ClaubCore.start``)."""
     conv = _conv(runtime, 1)
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "go", conv=conv)
     process = _FakeProcess.made[0]
     _report(process, [TASK])

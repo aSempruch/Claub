@@ -20,7 +20,7 @@ from tests.fakes import (
 
 def test_build_agent_process_model_precedence(tmp_path: Path, store) -> None:
     """Override, then the topic's model, then the instance's."""
-    from claude_assistant.agent_runtime import build_agent_process
+    from claude_assistant.process_builder import build_agent_process
 
     make_topics(store, tmp_path)
     store.topics.set_setting(store.topics.id_of("main"), "model", "sonnet", actor="test")
@@ -37,8 +37,11 @@ def test_build_agent_process_model_precedence(tmp_path: Path, store) -> None:
 
 def test_core_modules_do_not_import_discord() -> None:
     import claude_assistant.agent_runtime as runtime
-    source = Path(runtime.__file__).read_text()
-    assert "import discord" not in source and "voice_recv" not in source
+    import claude_assistant.model_choice as model_choice
+    import claude_assistant.process_builder as process_builder
+    for module in (runtime, process_builder, model_choice):
+        source = Path(module.__file__).read_text()
+        assert "import discord" not in source and "voice_recv" not in source
 
 
 # --- AgentRuntime: processes, conversations and turns ---
@@ -70,7 +73,7 @@ def thread(runtime: AgentRuntime, thread_id: int, agent: str = "main") -> str:
 
 @pytest.mark.asyncio
 async def test_process_for_reuses_the_process_when_the_model_matches(runtime: AgentRuntime) -> None:
-    runtime.set_agent_model("main", "opus")
+    runtime.models.set_agent_model("main", "opus")
     process = _live_process(model="opus")
     slot = place(runtime, thread(runtime, 1), process)
 
@@ -82,7 +85,7 @@ async def test_process_for_reuses_the_process_when_the_model_matches(runtime: Ag
 
 @pytest.mark.asyncio
 async def test_process_for_drains_the_turn_before_applying_a_model_change(runtime: AgentRuntime) -> None:
-    runtime.set_agent_model("main", "opus")
+    runtime.models.set_agent_model("main", "opus")
     old = _live_process(model="sonnet", busy=True)  # predates the /model change
     slot = place(runtime, thread(runtime, 1), old)
     replacement = _live_process(model="opus")
@@ -110,9 +113,9 @@ async def test_process_for_drains_the_turn_before_applying_a_model_change(runtim
 async def test_process_for_restarts_when_its_topics_settings_change(runtime: AgentRuntime, key, value) -> None:
     """A grant, profile or effort change (not only the model) restarts the process at its next turn."""
     conv = thread(runtime, 1)
-    old = _live_process(model=runtime.effective_model("main", conv))
+    old = _live_process(model=runtime.models.effective_model("main", conv))
     slot = place(runtime, conv, old)
-    slot.fingerprint = runtime.fingerprint("main", conv)
+    slot.fingerprint = runtime.builder.fingerprint("main", conv)
     replacement = _live_process(model=old.model)
     with patch.object(runtime, "_start_agent", new=AsyncMock(return_value=replacement)) as start:
         assert await runtime._process_for(slot) is old
@@ -120,15 +123,15 @@ async def test_process_for_restarts_when_its_topics_settings_change(runtime: Age
         runtime.store.topics.set_setting(runtime.topic_id("main"), key, value, actor="admin")
         assert await runtime._process_for(slot) is replacement
     old.stop.assert_awaited_once()
-    assert slot.fingerprint == runtime.fingerprint("main", conv)
+    assert slot.fingerprint == runtime.builder.fingerprint("main", conv)
 
 
 @pytest.mark.asyncio
 async def test_an_instruction_edit_waits_for_the_next_natural_start(runtime: AgentRuntime) -> None:
     conv = thread(runtime, 1)
-    old = _live_process(model=runtime.effective_model("main", conv))
+    old = _live_process(model=runtime.models.effective_model("main", conv))
     slot = place(runtime, conv, old)
-    slot.fingerprint = runtime.fingerprint("main", conv)
+    slot.fingerprint = runtime.builder.fingerprint("main", conv)
     (runtime.layout.agent_dir("main") / "TOPIC.md").write_text("new instructions")
     with patch.object(runtime, "_start_agent", new=AsyncMock()) as start:
         assert await runtime._process_for(slot) is old
@@ -139,7 +142,7 @@ async def test_an_instruction_edit_waits_for_the_next_natural_start(runtime: Age
 async def test_each_conversation_runs_on_its_own_process(runtime: AgentRuntime) -> None:
     """A process per conversation: each resumes its own session, and a further
     turn in a conversation reuses its process; nothing is switched or stopped."""
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         assert await runtime.run_turn("main", "a1", conv=thread(runtime, 1)) == TurnResult("reply to a1")
         await runtime.run_turn("main", "b1", conv=thread(runtime, 2))
         await runtime.run_turn("main", "a2", conv=thread(runtime, 1))
@@ -157,7 +160,7 @@ async def test_each_conversation_runs_on_its_own_process(runtime: AgentRuntime) 
 @pytest.mark.asyncio
 async def test_two_conversations_of_one_agent_run_at_once(runtime: AgentRuntime) -> None:
     """Review focus 1, in the runtime: a turn in another thread does not wait for the running one."""
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "warm up", conv=thread(runtime, 1))
         process = _FakeProcess.made[0]
         process.release = asyncio.Event()
@@ -173,7 +176,7 @@ async def test_two_conversations_of_one_agent_run_at_once(runtime: AgentRuntime)
 
 @pytest.mark.asyncio
 async def test_turns_of_one_conversation_run_one_at_a_time(runtime: AgentRuntime) -> None:
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "warm up", conv=thread(runtime, 1))
         process = _FakeProcess.made[0]
         process.release = asyncio.Event()
@@ -188,26 +191,26 @@ async def test_turns_of_one_conversation_run_one_at_a_time(runtime: AgentRuntime
 
 
 def test_model_override_of_a_thread_beats_the_agents(runtime: AgentRuntime) -> None:
-    runtime.set_agent_model("main", "sonnet")
-    runtime.set_conversation_model(thread(runtime, 7), "opus")
-    assert runtime.effective_model("main", thread(runtime, 7)) == "opus"
-    assert runtime.effective_model("main", thread(runtime, 8)) == "sonnet"
-    assert runtime.effective_model("main") == "sonnet"
+    runtime.models.set_agent_model("main", "sonnet")
+    runtime.models.set_conversation_model(thread(runtime, 7), "opus")
+    assert runtime.models.effective_model("main", thread(runtime, 7)) == "opus"
+    assert runtime.models.effective_model("main", thread(runtime, 8)) == "sonnet"
+    assert runtime.models.effective_model("main") == "sonnet"
 
 
 @pytest.mark.asyncio
 async def test_a_failed_start_keeps_the_model_override_and_the_session(runtime: AgentRuntime) -> None:
     """start() fails only at spawn (an OSError): neither the /model choice nor the session is to blame."""
     conv = thread(runtime, 1)
-    runtime.set_agent_model("main", "sonnet")
-    runtime.set_conversation_model(conv, "opus")
+    runtime.models.set_agent_model("main", "sonnet")
+    runtime.models.set_conversation_model(conv, "opus")
     runtime.store.sessions.set(conv, "sess-1", "/tmp")
-    with patch("claude_assistant.agent_runtime.build_agent_process") as mock_build:
+    with patch("claude_assistant.process_builder.build_agent_process") as mock_build:
         mock_build.return_value.start = AsyncMock(side_effect=OSError(11, "Resource temporarily unavailable"))
         with pytest.raises(OSError):
             await runtime._start_agent("main", conv)
     assert [c.args for c in mock_build.return_value.start.await_args_list] == [("sess-1",), ("sess-1",)]
-    assert runtime.conversation_model(conv) == "opus" and runtime.agent_model("main") == "sonnet"
+    assert runtime.models.conversation_model(conv) == "opus" and runtime.models.agent_model("main") == "sonnet"
     assert runtime.store.sessions.current_id(conv) == "sess-1"
 
 
@@ -226,14 +229,14 @@ async def test_a_transient_start_failure_is_retried_on_the_same_session(runtime:
 async def test_start_leaves_the_workspaces_claude_dir_alone(runtime: AgentRuntime) -> None:
     """No .claude/skills or .claude/agents symlinks are made; old ones stay as they are."""
     workspace = runtime.layout.workspace_dir
-    with patch("claude_assistant.agent_runtime.build_agent_process", return_value=_FakeProcess()):
+    with patch("claude_assistant.process_builder.build_agent_process", return_value=_FakeProcess()):
         await runtime._start_agent("main", thread(runtime, 1))
     assert workspace.is_dir() and not (workspace / ".claude").exists()
 
     (workspace / ".claude-skills").mkdir()
     (workspace / ".claude").mkdir()
     (workspace / ".claude" / "skills").symlink_to("../.claude-skills")
-    with patch("claude_assistant.agent_runtime.build_agent_process", return_value=_FakeProcess()):
+    with patch("claude_assistant.process_builder.build_agent_process", return_value=_FakeProcess()):
         await runtime._start_agent("journalist", thread(runtime, 2, "journalist"))
     assert (workspace / ".claude" / "skills").is_symlink()
     assert sorted(p.name for p in (workspace / ".claude").iterdir()) == ["skills"]
@@ -250,7 +253,7 @@ class _NarratingProcess(_FakeProcess):
 @pytest.mark.asyncio
 async def test_turns_are_archived_with_what_the_agent_wrote(runtime: AgentRuntime) -> None:
     shown: list = []
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=lambda **k: _NarratingProcess()):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=lambda **k: _NarratingProcess()):
         result = await runtime.run_turn(
             "main", "prompt with instructions", conv=thread(runtime, 777), kind="api",
             said="Message from HA:\nturn on the lights", on_event=shown.append,
@@ -277,7 +280,7 @@ async def test_run_turn_passes_the_event_consumer_to_the_process(runtime: AgentR
     process = _FakeProcess()
     process.send_message = AsyncMock(return_value=TurnResult("ok"))
     on_event = lambda event: None  # noqa: E731
-    with patch("claude_assistant.agent_runtime.build_agent_process", return_value=process):
+    with patch("claude_assistant.process_builder.build_agent_process", return_value=process):
         await runtime.run_turn("main", "hi", conv=thread(runtime, 1), on_event=on_event)
     assert process.send_message.await_args.kwargs["on_event"] is on_event
 
@@ -285,7 +288,7 @@ async def test_run_turn_passes_the_event_consumer_to_the_process(runtime: AgentR
 @pytest.mark.asyncio
 async def test_a_turn_nobody_showed_is_archived_with_its_narration_too(runtime: AgentRuntime) -> None:
     """What is recorded does not depend on whether anyone consumed the turn's events."""
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=lambda **k: _NarratingProcess()):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=lambda **k: _NarratingProcess()):
         conversation = runtime.new_conversation("main", "schedule")
         await runtime.run_turn("main", "scan", conv=conversation, kind="schedule")
     assert [m.said for m in runtime.store.messages.said_in(conversation)] == ["scan", "Looking it up.\n\nreply to scan"]
@@ -295,7 +298,7 @@ async def test_a_turn_nobody_showed_is_archived_with_its_narration_too(runtime: 
 async def test_archive_drops_posting_markers(runtime: AgentRuntime) -> None:
     process = _FakeProcess()
     process.send_message = AsyncMock(return_value=TurnResult("[NO_POST]"))
-    with patch("claude_assistant.agent_runtime.build_agent_process", return_value=process):
+    with patch("claude_assistant.process_builder.build_agent_process", return_value=process):
         conversation = runtime.new_conversation("main", "schedule")
         await runtime.run_turn("main", "[scheduled] scan", conv=conversation, kind="schedule")
     # Archived under the core id until the conversation gets a connector id.
@@ -318,7 +321,7 @@ async def test_steered_messages_are_archived(runtime: AgentRuntime) -> None:
 @pytest.mark.asyncio
 async def test_last_active_is_the_most_recent_conversation_on_a_connector(runtime) -> None:
     app = linked(runtime.store, "main", "app", "app-1")
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "in the app", conv=app)
         await runtime.run_turn("main", "in a thread", conv=thread(runtime, 77))
     assert runtime.last_active("main") == thread(runtime, 77)
@@ -329,7 +332,7 @@ async def test_last_active_is_the_most_recent_conversation_on_a_connector(runtim
 
 @pytest.mark.asyncio
 async def test_a_turn_records_its_session_and_end(runtime: AgentRuntime) -> None:
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_compacting_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_compacting_build):
         await runtime.run_turn("main", "hi", conv=thread(runtime, 5))
     conversation = runtime.store.conversations.get(thread(runtime, 5))
     session = runtime.store.sessions.current(conversation.id)
@@ -349,7 +352,7 @@ async def test_a_conversation_whose_first_turn_never_ended_starts_fresh(tmp_path
     second = _runtime(config, tmp_path, Store.open(path))
     _FakeProcess.made = []
     try:
-        with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+        with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
             assert await second.run_turn("main", "go", conv=conversation) == TurnResult("reply to go")
         assert _FakeProcess.made[0].starts == [(None, True)]
         assert second.store.sessions.current_id(conversation) == _FakeProcess.made[0].session_id
@@ -362,7 +365,7 @@ async def test_a_conversation_whose_first_turn_never_ended_starts_fresh(tmp_path
 @pytest.mark.asyncio
 async def test_a_clear_starts_the_next_generation_fresh_and_drops_queued_turns(runtime: AgentRuntime) -> None:
     from claude_assistant.agent_runtime import Cleared
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "a", conv=thread(runtime, 1))
         before = runtime.clear_count(thread(runtime, 1))
         await runtime.clear_conversation("main", thread(runtime, 1))
@@ -426,7 +429,7 @@ async def test_supervisor_leaves_a_dead_process_to_its_running_turn(runtime, mon
 
 @pytest.mark.asyncio
 async def test_a_process_idles_until_the_deadline_drawn_when_its_turn_ended(runtime: AgentRuntime) -> None:
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "a1", conv=thread(runtime, 1))
     slot = runtime._slots[thread(runtime, 1)]
     assert slot.idle_deadline == slot.last_activity + _FakeProcess.made[0].reap_threshold
@@ -437,7 +440,7 @@ async def test_a_process_idles_until_the_deadline_drawn_when_its_turn_ended(runt
 @pytest.mark.asyncio
 async def test_the_reaper_stops_only_idle_processes_past_their_deadline(runtime: AgentRuntime, monkeypatch) -> None:
     import time
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         for n in (1, 2, 3):
             await runtime.run_turn("main", "hi", conv=thread(runtime, n))
     overdue, fresh, running = (runtime._slots[thread(runtime, n)] for n in (1, 2, 3))
@@ -469,7 +472,7 @@ async def test_the_reaper_stops_only_idle_processes_past_their_deadline(runtime:
 async def test_the_reaper_leaves_a_conversation_whose_turn_holds_its_lock(runtime: AgentRuntime) -> None:
     """A turn that has its lock but not yet its slot (the start of compact_idle) keeps the process."""
     import time
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "a1", conv=thread(runtime, 1))
     runtime._slots[thread(runtime, 1)].idle_deadline = time.monotonic() - 1
     async with runtime._conv_lock(thread(runtime, 1)):
@@ -481,7 +484,7 @@ async def test_the_reaper_leaves_a_conversation_whose_turn_holds_its_lock(runtim
 
 @pytest.fixture
 def idle_runtime(runtime: AgentRuntime) -> Iterator[AgentRuntime]:
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_compacting_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_compacting_build):
         yield runtime
 
 
@@ -582,7 +585,7 @@ async def test_one_background_turn_runs_at_a_time(runtime: AgentRuntime) -> None
         process.release = gate
         return process
 
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=build):
         first = asyncio.create_task(runtime.run_turn("main", "tidy", conv=runtime.new_conversation("main", "memory"), kind="memory"))
         await asyncio.sleep(0.01)
         second = asyncio.create_task(runtime.run_turn("journalist", "tidy", conv=runtime.new_conversation("journalist", "memory"), kind="memory"))
@@ -682,7 +685,7 @@ async def test_on_start_runs_once_the_conversation_lock_is_held(runtime: AgentRu
         return TurnResult("ok")
 
     process.send_message = send_message
-    with patch("claude_assistant.agent_runtime.build_agent_process", return_value=process):
+    with patch("claude_assistant.process_builder.build_agent_process", return_value=process):
         async with runtime._conv_lock(thread(runtime, 1)):
             turn = asyncio.create_task(
                 runtime.run_turn("main", "hi", conv=thread(runtime, 1), on_start=lambda: order.append("start")),
@@ -700,7 +703,7 @@ async def test_a_failed_start_reaches_health_and_a_later_start_clears_it(runtime
             raise OSError("claude not found")
 
     builds = iter([Broken(), _FakeProcess()])
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=lambda **kw: next(builds)):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=lambda **kw: next(builds)):
         with pytest.raises(OSError):
             await runtime.run_turn("main", "hi", conv=thread(runtime, 1))
         state = runtime.health.snapshot()["process_start:main"]
@@ -752,7 +755,7 @@ async def test_a_full_pool_queues_by_priority(runtime: AgentRuntime) -> None:
     assert runtime.max_processes == 4
     busy = {f"busy {n}": asyncio.Event() for n in range(4)}
     order: list[str] = []
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_gated_build(busy, order)):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_gated_build(busy, order)):
         running = [
             asyncio.create_task(runtime.run_turn("main", content, conv=thread(runtime, n)))
             for n, content in enumerate(busy)
@@ -785,7 +788,7 @@ async def test_only_an_idle_process_is_evicted(runtime: AgentRuntime) -> None:
     gates = {"busy": asyncio.Event()}
     order: list[str] = []
     runtime.max_processes = 2
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_gated_build(gates, order)):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_gated_build(gates, order)):
         await runtime.run_turn("main", "first", conv=thread(runtime, 1))
         busy = asyncio.create_task(runtime.run_turn("main", "busy", conv=thread(runtime, 2)))
         await asyncio.sleep(0.01)
@@ -808,7 +811,7 @@ async def test_a_message_for_a_conversation_being_evicted_resumes_its_session(ru
     runtime.max_processes = 1
     stopping = asyncio.Event()
     order: list[str] = []
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_gated_build({}, order)):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_gated_build({}, order)):
         await runtime.run_turn("main", "a1", conv=thread(runtime, 1))
         old = _FakeProcess.made[0]
         real_stop = old.stop
@@ -841,7 +844,7 @@ async def test_a_message_for_a_conversation_whose_process_is_stopping_waits_for_
     """Review focus 5, the idle stop: one session never has two processes."""
     stopping = asyncio.Event()
     order: list[str] = []
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_gated_build({}, order)):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_gated_build({}, order)):
         await runtime.run_turn("main", "a1", conv=thread(runtime, 1))
         old = _FakeProcess.made[0]
         real_stop = old.stop
@@ -868,7 +871,7 @@ async def test_a_message_for_a_conversation_whose_process_is_stopping_waits_for_
 async def test_conversation_state_follows_its_turns(runtime: AgentRuntime) -> None:
     gates = {"slow": asyncio.Event()}
     seen: list[str] = []
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_gated_build(gates, [])):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_gated_build(gates, [])):
         turn = asyncio.create_task(runtime.run_turn(
             "main", "slow", conv=thread(runtime, 1),
             on_start=lambda: seen.append(runtime.store.conversations.get(thread(runtime, 1)).state),
@@ -943,7 +946,7 @@ def _interruptible_build(**kwargs: Any) -> _Interruptible:
 async def test_stop_ends_only_its_conversations_turn(runtime: AgentRuntime) -> None:
     """Review focus 3: the other conversation's turn finishes, and no process
     is stopped (so no stop hook runs and the browser stays open)."""
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_interruptible_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_interruptible_build):
         first = asyncio.create_task(runtime.run_turn("main", "a", conv=thread(runtime, 1)))
         second = asyncio.create_task(runtime.run_turn("main", "b", conv=thread(runtime, 2)))
         await asyncio.sleep(0.01)
@@ -964,7 +967,7 @@ async def test_stop_kills_only_a_process_that_ignores_the_interrupt(runtime: Age
     monkeypatch.setattr("claude_assistant.agent_runtime.STOP_GRACE_S", 0.05)
     _Interruptible.deaf = True
     try:
-        with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_interruptible_build):
+        with patch("claude_assistant.process_builder.build_agent_process", side_effect=_interruptible_build):
             turn = asyncio.create_task(runtime.run_turn("main", "a", conv=thread(runtime, 1)))
             other = asyncio.create_task(runtime.run_turn("main", "b", conv=thread(runtime, 2)))
             await asyncio.sleep(0.01)
@@ -985,7 +988,7 @@ async def test_stop_kills_only_a_process_that_ignores_the_interrupt(runtime: Age
 async def test_stop_drops_the_conversations_waiting_turns(runtime: AgentRuntime) -> None:
     from claude_assistant.agent_runtime import Stopped
     runtime.max_processes = 1
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_interruptible_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_interruptible_build):
         running = asyncio.create_task(runtime.run_turn("main", "a", conv=thread(runtime, 1)))
         await asyncio.sleep(0.01)
         behind = asyncio.create_task(runtime.run_turn("main", "a2", conv=thread(runtime, 1)))
@@ -1020,7 +1023,7 @@ async def test_stop_while_the_process_starts_never_runs_the_turn(runtime: AgentR
             await super().start(session_id, run_hooks)
 
     process = Slow()
-    with patch("claude_assistant.agent_runtime.build_agent_process", return_value=process):
+    with patch("claude_assistant.process_builder.build_agent_process", return_value=process):
         turn = asyncio.create_task(runtime.run_turn("main", "a", conv=thread(runtime, 1)))
         await starting.wait()
         stop = asyncio.create_task(runtime.stop_conversation(thread(runtime, 1)))
@@ -1034,7 +1037,7 @@ async def test_stop_while_the_process_starts_never_runs_the_turn(runtime: AgentR
 
 @pytest.mark.asyncio
 async def test_stop_agent_stops_each_running_conversation_of_the_agent(runtime: AgentRuntime) -> None:
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_interruptible_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_interruptible_build):
         turns = [
             asyncio.create_task(runtime.run_turn(agent, "x", conv=thread(runtime, n, agent)))
             for n, agent in ((1, "main"), (2, "main"), (3, "journalist"))
@@ -1055,17 +1058,17 @@ async def test_each_process_is_built_for_its_conversation(runtime: AgentRuntime)
         built.append(kwargs)
         return _fake_build(**kwargs)
 
-    runtime.mcp_port = 9411
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=build):
+    runtime.builder.mcp_port = 9411
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=build):
         await runtime.run_turn("main", "a", conv=thread(runtime, 1))
         await runtime.run_turn("main", "b", conv=thread(runtime, 2))
     for kwargs, conv in zip(built, (thread(runtime, 1), thread(runtime, 2))):
         assert kwargs["conversation_id"] == conv and kwargs["topic_id"] == runtime.topic_id("main")
         memory = kwargs["harness_mcp"]["mcpServers"]["memory"]
         assert memory["url"] == "http://127.0.0.1:9411/memory/mcp"
-        assert memory["headers"] == runtime.harness_auth.headers("main", conv)
-        assert memory["headers"]["Authorization"] == f"Bearer {runtime.harness_auth.token('main', conv)}"
-    voice = runtime.build_voice_process("main", thread(runtime, 3))
+        assert memory["headers"] == runtime.builder.harness_auth.headers("main", conv)
+        assert memory["headers"]["Authorization"] == f"Bearer {runtime.builder.harness_auth.token('main', conv)}"
+    voice = runtime.builder.build_voice_process("main", thread(runtime, 3))
     assert voice.conversation_id == thread(runtime, 3)
     assert voice.harness_mcp["mcpServers"]["voice"]["headers"]["X-Claub-Conversation"] == thread(runtime, 3)
 
@@ -1074,7 +1077,7 @@ async def test_each_process_is_built_for_its_conversation(runtime: AgentRuntime)
 async def test_the_browser_lease_is_released_at_turn_end_and_process_stop(runtime: AgentRuntime) -> None:
     released: list[tuple[str, str]] = []
     runtime.on_released = lambda agent, conv: released.append((agent, conv))
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "a", conv=thread(runtime, 1))
         assert released == [("main", thread(runtime, 1))]
         await runtime._stop_slot(runtime._slots[thread(runtime, 1)])
@@ -1084,16 +1087,16 @@ async def test_the_browser_lease_is_released_at_turn_end_and_process_stop(runtim
 @pytest.mark.asyncio
 async def test_the_browser_profile_follows_the_topic(runtime: AgentRuntime) -> None:
     """The label by default (logins stay where they are); a child topic may use another one."""
-    assert runtime.build_process("main", thread(runtime, 1))._env()["CLAUB_BROWSER_PROFILE"] == "main"
+    assert runtime.builder.build_process("main", thread(runtime, 1))._env()["CLAUB_BROWSER_PROFILE"] == "main"
     child = runtime.store.topics.create_child(runtime.topic_id("main"), "Shopping", actor="admin")
     runtime.store.topics.set_setting(child.id, "browser_profile", "shopping", actor="admin")
     conv = runtime.store.conversations.create(child.id, "chat").id
-    process = runtime.build_process("main", conv)
+    process = runtime.builder.build_process("main", conv)
     assert process._env()["CLAUB_BROWSER_PROFILE"] == "shopping"
     assert process._env()["CLAUB_AGENT_NAME"] == "main"
     released: list[tuple[str, str]] = []
     runtime.on_released = lambda profile, c: released.append((profile, c))
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "a", conv=conv)
     assert released == [("shopping", conv)]
 
@@ -1110,7 +1113,7 @@ def test_priority_follows_the_kind() -> None:
 
 @pytest.mark.asyncio
 async def test_failed_fresh_start_frees_its_slot(runtime: AgentRuntime) -> None:
-    with patch("claude_assistant.agent_runtime.build_agent_process") as factory:
+    with patch("claude_assistant.process_builder.build_agent_process") as factory:
         factory.return_value.start = AsyncMock(side_effect=RuntimeError("startup failed"))
         with pytest.raises(RuntimeError, match="startup failed"):
             await runtime.run_turn("main", "hi", conv=thread(runtime, 1))
@@ -1127,14 +1130,14 @@ async def test_auth_and_configuration_failures_are_not_retried_and_keep_resume_s
     error_type = getattr(claude_process, error_name)
     conversation = thread(runtime, 1)
     runtime.store.sessions.set(conversation, "session-1")
-    runtime.set_conversation_model(conversation, "opus")
-    with patch("claude_assistant.agent_runtime.build_agent_process") as factory:
+    runtime.models.set_conversation_model(conversation, "opus")
+    with patch("claude_assistant.process_builder.build_agent_process") as factory:
         factory.return_value.start = AsyncMock(side_effect=error_type("login or configuration required"))
         with pytest.raises(error_type):
             await runtime._start_agent("main", conversation)
         factory.return_value.start.assert_awaited_once()
     assert runtime.store.sessions.current_id(conversation) == "session-1"
-    assert runtime.conversation_model(conversation) == "opus"
+    assert runtime.models.conversation_model(conversation) == "opus"
     assert not runtime._slots
 
 
@@ -1225,7 +1228,7 @@ def _racy_build(**kwargs: Any) -> _Racy:
 @pytest.fixture
 def racy(runtime: AgentRuntime) -> Iterator[AgentRuntime]:
     _Racy.made, _Racy.start_gate = [], None
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_racy_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_racy_build):
         yield runtime
 
 
@@ -1450,9 +1453,9 @@ def test_compact_pct_inherits_down_the_tree(tmp_path, store) -> None:
     child = topics.create_child(topics.id_of("main"), "Trips", actor="test")
     conv = runtime.new_conversation("main", "chat", topic_id=child.id)
     assert runtime.settings_for("main", conv).compact_pct == 70
-    assert runtime.build_process("main", conv).compact_pct == 70
+    assert runtime.builder.build_process("main", conv).compact_pct == 70
     topics.set_setting(child.id, "compact_pct", 40, actor="test")
-    assert runtime.build_process("main", conv).compact_pct == 40
+    assert runtime.builder.build_process("main", conv).compact_pct == 40
 
 
 @pytest.mark.asyncio
@@ -1460,7 +1463,7 @@ async def test_the_archive_keeps_narration_when_the_reply_had_scratch(runtime: A
     process = _FakeProcess()
     process.send_message = AsyncMock(return_value=TurnResult(
         "The answer.", reply="The answer.", narration=("Let me look.",)))
-    with patch("claude_assistant.agent_runtime.build_agent_process", return_value=process):
+    with patch("claude_assistant.process_builder.build_agent_process", return_value=process):
         conversation = thread(runtime, 778)
         await runtime.run_turn("main", "q", conv=conversation, kind="chat")
     assert [m.said for m in runtime.store.messages.said_in(conversation)] == ["q", "Let me look.\n\nThe answer."]
@@ -1493,7 +1496,7 @@ async def test_a_failed_resume_clears_the_session_and_restarts_with_a_recap(runt
     runtime.store.messages.record(conv, "user", "chat", shown="Book Rome?", said="Book Rome?")
     runtime.store.sessions.set(conv, "stale", str(runtime.layout.workspace_dir))
     built: list[dict] = []
-    runtime.process_factory = _resume_failing_factory(runtime, built)
+    runtime.builder.process_factory = _resume_failing_factory(runtime, built)
     result = await runtime.run_turn("main", "hello", conv=conv)
     assert result == TurnResult("reply to hello")
     assert built[0] == {"session": "stale", "context": ""}
@@ -1508,7 +1511,7 @@ async def test_a_failed_resume_with_nothing_shown_starts_without_a_recap(runtime
     conv = thread(runtime, 1)
     runtime.store.sessions.set(conv, "stale", str(runtime.layout.workspace_dir))
     built: list[dict] = []
-    runtime.process_factory = _resume_failing_factory(runtime, built)
+    runtime.builder.process_factory = _resume_failing_factory(runtime, built)
     assert await runtime.run_turn("main", "hello", conv=conv) == TurnResult("reply to hello")
     assert built[1] == {"session": None, "context": ""}
 
@@ -1523,16 +1526,16 @@ def test_start_dir_resolution_order(tmp_path, store) -> None:
         path.mkdir()
     runtime = _runtime(AssistantConfig(), tmp_path, store)
     conv = runtime.new_conversation("main", "chat")
-    assert runtime.start_dir("main", conv) == runtime.layout.workspace_dir
+    assert runtime.builder.start_dir("main", conv) == runtime.layout.workspace_dir
     runtime = _runtime(AssistantConfig(default_dir=str(dirs["default"])), tmp_path, store)
-    assert runtime.start_dir("main", conv) == dirs["default"]
+    assert runtime.builder.start_dir("main", conv) == dirs["default"]
     store.topics.set_setting(store.topics.id_of("main"), "start_dir", str(dirs["topic"]), actor="test")
-    assert runtime.start_dir("main", conv) == dirs["topic"]
+    assert runtime.builder.start_dir("main", conv) == dirs["topic"]
     own = store.conversations.create(store.topics.id_of("main"), "chat", start_dir=str(dirs["conversation"])).id
-    assert runtime.start_dir("main", own) == dirs["conversation"]
+    assert runtime.builder.start_dir("main", own) == dirs["conversation"]
     store.sessions.set(own, "s1", str(dirs["session"]))
-    assert runtime.start_dir("main", own) == dirs["session"]
-    assert runtime.build_process("main", own).cwd == dirs["session"]
+    assert runtime.builder.start_dir("main", own) == dirs["session"]
+    assert runtime.builder.build_process("main", own).cwd == dirs["session"]
 
 
 @pytest.mark.asyncio
@@ -1542,7 +1545,7 @@ async def test_the_session_records_the_process_directory(tmp_path, store) -> Non
     runtime = _runtime(AssistantConfig(default_dir=str(repo)), tmp_path, store)
     _FakeProcess.made = []
     conv = thread(runtime, 7)
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "hi", conv=conv)
     assert _FakeProcess.made[0].cwd == repo
     assert store.sessions.current(conv).cwd == str(repo)
@@ -1558,7 +1561,7 @@ async def test_a_conversation_keeps_its_sessions_directory_after_the_topic_chang
     topics = runtime.store.topics
     topics.set_setting(topics.id_of("main"), "start_dir", str(first), actor="test")
     conv = thread(runtime, 8)
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "one", conv=conv)
         topics.set_setting(topics.id_of("main"), "start_dir", str(second), actor="test")
         _FakeProcess.made[0].is_alive = False  # it went away: the next turn starts a process that resumes
@@ -1576,7 +1579,7 @@ async def test_a_missing_start_dir_fails_the_turn_and_keeps_the_session(runtime:
     gone = runtime.layout.home / "gone"
     conv = thread(runtime, 10)
     runtime.store.sessions.set(conv, "session-1", str(gone))
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         with pytest.raises(ConfigurationError, match=f"The starting directory {gone} does not exist"):
             await runtime.run_turn("main", "hi", conv=conv)
     assert runtime.store.sessions.current_id(conv) == "session-1"
@@ -1611,7 +1614,7 @@ async def test_a_timed_out_turn_is_not_sent_again_and_the_next_turn_gets_a_fresh
     from claude_assistant.claude_process import TurnTimedOut
     _Stuck.sent = []
     conv = thread(runtime, 1)
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_stuck_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_stuck_build):
         with pytest.raises(TurnTimedOut, match="not sent again"):
             await runtime.run_turn("main", "send the email", conv=conv, kind="chat")
         assert _Stuck.sent == ["send the email"]
@@ -1640,7 +1643,7 @@ async def test_a_process_that_died_under_its_turn_still_gets_the_message_again(r
         _FakeProcess.made.append(process)
         return process
 
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=build):
         assert await runtime.run_turn("main", "hi", conv=thread(runtime, 1)) == TurnResult("reply to hi")
     assert sent == ["hi", "hi"]
 
@@ -1828,7 +1831,7 @@ async def test_an_own_turn_a_sent_turn_already_read_runs_nothing(runtime) -> Non
 
 @pytest.mark.asyncio
 async def test_a_conversations_lock_and_stop_count_are_forgotten_once_its_process_is_gone(runtime) -> None:
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         convs = [thread(runtime, n) for n in range(1, 4)]
         for conv in convs:
             await runtime.run_turn("main", "hi", conv=conv)
@@ -1855,7 +1858,7 @@ async def test_a_lock_a_turn_waits_for_is_never_forgotten(runtime) -> None:
         _FakeProcess.made.append(process)
         return process
 
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=build):
         first = asyncio.create_task(runtime.run_turn("main", "a", conv=conv))
         await asyncio.sleep(0.01)
         second = asyncio.create_task(runtime.run_turn("main", "b", conv=conv))

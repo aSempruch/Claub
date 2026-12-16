@@ -108,7 +108,7 @@ class ClaubCore:
         self.config = config
         self.runtime = runtime
         # The harness MCP entries each process gets point here.
-        runtime.mcp_port = mcp_port
+        runtime.builder.mcp_port = mcp_port
         runtime.on_unprompted = self.post_unprompted
         runtime.showing_own_turn = self.showing_turn
         # Schedules and what fired, in the store, by agent name.
@@ -135,7 +135,7 @@ class ClaubCore:
         self._started_mono: float | None = None
         # Agents' messages and reminders to the user; without the app (no *reach* store) only its settings defaults.
         self.reach_engine = ReachEngine(self, reach)
-        runtime.model_efforts = self.reach_engine.model_efforts
+        runtime.models.model_efforts = self.reach_engine.model_efforts
         # The one-shot calls' model (thread titles, the message router, heartbeat triage): CLAUB_HEARTBEAT_MODEL,
         # else Haiku.
         self.small_model = validate_model(os.environ.get("CLAUB_HEARTBEAT_MODEL") or DEFAULT_TRIAGE_MODEL)
@@ -170,7 +170,7 @@ class ClaubCore:
         """One-shot model for *agent* / *conv*: matches ``agy`` conversations to a fast Gemini model when available."""
         if agent is None:
             return self.small_model
-        return triage_model_for(self.small_model, backend_of(self.runtime.effective_model(agent, conv)))
+        return triage_model_for(self.small_model, backend_of(self.runtime.models.effective_model(agent, conv)))
 
     # --- Connector ---
 
@@ -736,7 +736,7 @@ class ClaubCore:
     def _build_mcp_app(self):
         """The local MCP app: schedules, voice tools, memory, and ``reach`` when the app is enabled (schedules and
         reach only with ``schedules.enabled``)."""
-        auth = self.runtime.harness_auth
+        auth = self.runtime.builder.harness_auth
         schedules = self.config.schedules_enabled
         schedules_mcp = create_mcp_server(
             self.schedule_store,
@@ -760,7 +760,7 @@ class ClaubCore:
         reach_mcp = create_reach_server(self, auth=auth) if self.config.app_enabled and schedules else None
         topics_mcp = create_topics_server(self.runtime, self.runtime.known, auth=auth)
         # Only where the app connector hosts pages (app.url): elsewhere agents never get the tools.
-        pages = self.runtime.pages
+        pages = self.runtime.builder.pages
         pages_mcp = create_pages_server(pages, self.runtime.known, auth=auth) if pages is not None else None
         return combine_mcp_apps(
             schedules_mcp.http_app(path="/mcp") if schedules_mcp else None,
@@ -785,7 +785,7 @@ class ClaubCore:
             "Starting MCP server on 127.0.0.1:%d (%svoice, memory, topics%s%s)",
             self.mcp_port, "schedules, " if self.config.schedules_enabled else "",
             ", reach" if self.config.app_enabled and self.config.schedules_enabled else "",
-            ", pages" if self.runtime.pages is not None else "",
+            ", pages" if self.runtime.builder.pages is not None else "",
         )
         server = uvicorn.Server(
             uvicorn.Config(

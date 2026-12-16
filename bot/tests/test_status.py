@@ -39,7 +39,7 @@ def _core(config: AssistantConfig, tmp_path: Path, *, store_path: Path | None = 
 
 def _client(core: ClaubCore) -> httpx.AsyncClient:
     """A client of the MCP app's /status, with the instance key (``harness.key``) as its bearer."""
-    auth = core.runtime.harness_auth
+    auth = core.runtime.builder.harness_auth
     app = combine_mcp_apps(None, status=core.status, auth=auth)
     key = (core.runtime.layout.data_dir / auth.KEY_FILE).read_text().strip()
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://claub",
@@ -63,7 +63,7 @@ async def test_healthz_and_status_answer_during_a_turn_with_discord_disconnected
     with patch.object(core, "_start_mcp_server", new=AsyncMock()):
         await core.start()
     try:
-        with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=build):
+        with patch("claude_assistant.process_builder.build_agent_process", side_effect=build):
             turn = asyncio.create_task(core.runtime.run_turn("main", "long job", conv=linked(core.runtime.store, "main", "discord", "300")))
             await asyncio.sleep(0.01)
             async with _client(core) as client:

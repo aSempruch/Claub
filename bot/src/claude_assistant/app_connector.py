@@ -193,8 +193,8 @@ class AppConnector:
             layout = core.runtime.layout
             self.pages = PageHost(core.runtime.store, files_dir.parent / "pages", core.config.app_url,
                                   workspace=layout.workspace_dir, roots=layout.agent_file_roots,
-                                  policy=FilePolicy.of(core.runtime.config_dir))
-            core.runtime.pages = self.pages
+                                  policy=FilePolicy.of(core.runtime.builder.config_dir))
+            core.runtime.builder.pages = self.pages
         self.app = Starlette(routes=self._routes())
 
     @property

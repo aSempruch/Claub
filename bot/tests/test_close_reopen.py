@@ -75,7 +75,7 @@ async def test_a_message_in_a_closed_conversation_reopens_it_and_logs_it(store: 
     store.topics.close(trips.id, actor="admin")
     runtime = AgentRuntime(config=AssistantConfig(), layout=make_topics(store, tmp_path), store=store,
                            config_dir=None, mcp_config=None, all_skills=[])
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await runtime.run_turn("main", "hello again", conv=conv, kind="chat")
     assert store.conversations.get(conv).closed_by is None
     entry = store.topics.log(japan.id)[0]

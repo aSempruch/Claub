@@ -38,7 +38,7 @@ def moved(tmp_path):
         runtime = AgentRuntime(config=load_config(compiled / "agents.yaml"), store=store, config_dir=compiled,
                                mcp_config=compiled / "mcp.json", all_skills=discover_skills(compiled / "skills"),
                                layout=layout)
-        runtime.mcp_port = 9400
+        runtime.builder.mcp_port = 9400
         topics = home / "workspace" / "topics"
         child = store.topics.create_child(store.topics.id_of("research"), "Prep", actor="test")
         return runtime, topics, child
@@ -46,7 +46,7 @@ def moved(tmp_path):
 
 
 def _prompt(runtime, agent, conv) -> tuple[str, list[str], dict]:
-    process = runtime.build_process(agent, conv)
+    process = runtime.builder.build_process(agent, conv)
     cmd = process._build_command(None)
     text = Path(cmd[cmd.index("--append-system-prompt-file") + 1]).read_text()
     agents = json.loads(Path(cmd[cmd.index("--agents") + 1]).read_text()) if "--agents" in cmd else {}
@@ -159,7 +159,7 @@ def test_a_voice_copys_prompt_ends_with_its_conversation_and_a_chat_process_has_
     runtime, _, _ = moved()
     conv = runtime.new_conversation("main", "chat")
     runtime.store.messages.record(conv, "user", "chat", shown="Plan Rome", said="Plan Rome")
-    process = runtime.build_process("main", conv, voice=True)
+    process = runtime.builder.build_process("main", conv, voice=True)
     cmd = process._build_command(None)
     voice = Path(cmd[cmd.index("--append-system-prompt-file") + 1]).read_text()
     process.discard_private_files()

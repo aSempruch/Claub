@@ -68,7 +68,7 @@ def test_a_conversations_own_voice_model_comes_first(store, tmp_path):
 
 def test_voice_process_uses_voice_settings(tmp_path):
     from claude_assistant.claude_process import AgentProcess
-    from claude_assistant.agent_runtime import build_agent_process
+    from claude_assistant.process_builder import build_agent_process
 
     config = AssistantConfig(model="sonnet", compact_pct=50)
     process = build_agent_process(
@@ -87,7 +87,7 @@ def test_voice_process_uses_voice_settings(tmp_path):
 
 
 def test_text_process_keeps_configured_compaction(store, tmp_path):
-    from claude_assistant.agent_runtime import build_agent_process
+    from claude_assistant.process_builder import build_agent_process
 
     make_topics(store, tmp_path, ("main", "other"))
     main = store.topics.id_of("main")
@@ -118,7 +118,7 @@ def test_debug_voice_path_uses_production_voice_process_settings(tmp_path, monke
         captured.update(kwargs)
         return sentinel
 
-    monkeypatch.setattr("claude_assistant.agent_runtime.build_agent_process", fake_build)
+    monkeypatch.setattr("claude_assistant.process_builder.build_agent_process", fake_build)
     from claude_assistant.store import Store
     bot = Store.open(tmp_path / "data" / "claub.sqlite3")  # the bot's first start made the topics
     make_topics(bot, tmp_path, ("main",))

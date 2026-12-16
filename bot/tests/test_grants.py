@@ -71,14 +71,14 @@ def _mcp_files(process) -> list[dict]:
 
 
 def test_a_topics_grants_pick_its_servers_and_tool_allows(runtime: AgentRuntime) -> None:
-    process = runtime.build_process("main", "c_x")
+    process = runtime.builder.build_process("main", "c_x")
     servers = _mcp_files(process)[0]["mcpServers"]
     assert set(servers) == {"google", "sandbox"}
     assert {k: servers["google"]["env"][k] for k in ("TOKEN", "WHO")} == {"TOKEN": SECRET, "WHO": "main"}
     assert servers["sandbox"]["args"] == ["run", "server.py"]
     argv = process._build_command(None)
     assert {"mcp__reach__reach_user", "mcp__google__*", "mcp__sandbox__*"} <= set(argv[argv.index("--allowedTools") + 1:])
-    coach = _mcp_files(runtime.build_process("coach", "c_y"))[0]["mcpServers"]
+    coach = _mcp_files(runtime.builder.build_process("coach", "c_y"))[0]["mcpServers"]
     assert coach["steam"]["headers"] == {"Authorization": "Bearer steam-key"}
 
 
@@ -91,14 +91,14 @@ def test_a_secret_never_reaches_a_process_without_its_grant(runtime: AgentRuntim
     store.topics.set_setting(child.id, "grants", {"sandbox": ["*"]}, actor="admin")
     in_child = store.conversations.create(child.id, "chat").id
     for agent, conv in (("coach", "c_coach"), ("main", in_child)):
-        process = runtime.build_process(agent, conv)
+        process = runtime.builder.build_process(agent, conv)
         seen = _everything(process)
         assert SECRET not in seen, agent
         assert "google-mcp" not in seen and "mcp__google__" not in seen, agent
         assert "discord-token" not in seen
         assert "GOOGLE_TOKEN" not in process._env()
     # The granted process has the secret in its 0600 MCP file only, not in its environment.
-    granted_process = runtime.build_process("main", "c_main")
+    granted_process = runtime.builder.build_process("main", "c_main")
     granted_process._build_command(None)
     assert SECRET not in json.dumps(granted_process._env())
     path = granted_process._private_files["granted"]
@@ -116,16 +116,18 @@ def test_pass_env_star_keeps_the_whole_environment(runtime: AgentRuntime, monkey
     environ = {"PATH": "/bin", "AWS_PROFILE": "work", "ANTHROPIC_BEDROCK_BASE_URL": "https://b", "HASS_TOKEN": "x"}
     assert process_env(environ, ["*"]) == environ and process_env(environ, ["*"]) is not environ
     monkeypatch.setenv("AWS_PROFILE", "work")
-    runtime.config = runtime.config.__class__(**{**runtime.config.__dict__, "pass_env": ["*"]})
-    env = runtime.build_process("main", "c_1")._env()
+    config = runtime.builder.config
+    runtime.builder.config = config.__class__(**{**config.__dict__, "pass_env": ["*"]})
+    env = runtime.builder.build_process("main", "c_1")._env()
     assert env["AWS_PROFILE"] == "work" and env["CLAUB_AGENT_NAME"] == "main"
 
 
 def test_pass_env_reaches_the_process(runtime: AgentRuntime, monkeypatch) -> None:
     monkeypatch.setenv("HASS_URL", "http://hass")
-    assert "HASS_URL" not in runtime.build_process("main", "c_1")._env()
-    runtime.config = runtime.config.__class__(**{**runtime.config.__dict__, "pass_env": ["HASS_URL"]})
-    assert runtime.build_process("main", "c_1")._env()["HASS_URL"] == "http://hass"
+    assert "HASS_URL" not in runtime.builder.build_process("main", "c_1")._env()
+    config = runtime.builder.config
+    runtime.builder.config = config.__class__(**{**config.__dict__, "pass_env": ["HASS_URL"]})
+    assert runtime.builder.build_process("main", "c_1")._env()["HASS_URL"] == "http://hass"
 
 
 def test_references_are_filled_with_defaults_and_left_empty_when_missing() -> None:
@@ -136,7 +138,7 @@ def test_references_are_filled_with_defaults_and_left_empty_when_missing() -> No
 def test_shared_allow_rules_follow_the_grants(runtime: AgentRuntime) -> None:
     store = runtime.store
     store.topics.revoke(store.topics.id_of("main"), "google", actor="admin")
-    process = runtime.build_process("main", "c_1")
+    process = runtime.builder.build_process("main", "c_1")
     argv = process._build_command(None)
     allow = json.loads(argv[argv.index("--settings") + 1])["permissions"]["allow"]
     assert "mcp__google__*" not in allow and "mcp__sandbox__*" in allow and "mcp__memory__*" in allow
@@ -174,7 +176,7 @@ def test_a_process_granted_some_tools_gets_only_those(runtime: AgentRuntime) -> 
     store.topics.learn_tools({"google": ["calendar_list", "gmail_search", "gmail_send"]})
     store.topics.set_setting(store.topics.id_of("main"), "grants",
                              {"google": ["calendar_list"], "sandbox": ["*"]}, actor="test")
-    argv = runtime.build_process("main", "c_1")._build_command(None)
+    argv = runtime.builder.build_process("main", "c_1")._build_command(None)
     allow = json.loads(argv[argv.index("--settings") + 1])["permissions"]["allow"]
     assert not any(rule.startswith("mcp__google__") for rule in allow) and "mcp__sandbox__*" in allow
     allowed = argv[argv.index("--allowedTools") + 1:argv.index("--disallowedTools")]
@@ -187,7 +189,7 @@ def test_a_process_granted_some_tools_gets_only_those(runtime: AgentRuntime) -> 
 def test_a_whole_grant_allows_the_whole_server(runtime: AgentRuntime) -> None:
     """``*`` allows every tool of the server, whatever the instance's own allows say; nothing is denied."""
     runtime.store.topics.learn_tools({"google": ["calendar_list", "gmail_send"]})
-    argv = runtime.build_process("coach", "c_1")._build_command(None)
+    argv = runtime.builder.build_process("coach", "c_1")._build_command(None)
     assert "mcp__google__*" in argv[argv.index("--allowedTools") + 1:] and "--disallowedTools" not in argv
 
 
@@ -198,7 +200,7 @@ def test_only_whole_servers_teach_their_tools(runtime: AgentRuntime) -> None:
     store.topics.learn_tools({"google": ["calendar_list", "gmail_send"]})
     store.topics.set_setting(store.topics.id_of("main"), "grants",
                              {"google": ["calendar_list"], "sandbox": ["*"]}, actor="test")
-    process = runtime.build_process("main", "c_1")
+    process = runtime.builder.build_process("main", "c_1")
     event = {"type": "system", "subtype": "init", "session_id": "s_1",
              "mcp_servers": [{"name": "google", "status": "connected"}, {"name": "sandbox", "status": "connected"}],
              "tools": ["Read", "mcp__google__calendar_list", "mcp__sandbox__run"]}
@@ -214,14 +216,14 @@ def test_a_narrowed_server_still_learns_a_tool_added_later_so_it_is_denied(runti
     store.topics.learn_tools({"google": ["calendar_list", "gmail_send"]})
     store.topics.set_setting(store.topics.id_of("main"), "grants",
                              {"google": ["calendar_list"], "sandbox": ["*"]}, actor="test")
-    process = runtime.build_process("main", "c_1")
+    process = runtime.builder.build_process("main", "c_1")
     event = {"type": "system", "subtype": "init", "session_id": "s_1",
              "mcp_servers": [{"name": "google", "status": "connected"}],
              "tools": ["mcp__google__calendar_list", "mcp__google__drive_delete"]}
     whole, narrowed = process._listed_tools(event)
     process.on_tools(whole, process._reported(whole), narrowed)
     assert store.topics.known_tools()["google"] == ["calendar_list", "drive_delete", "gmail_send"]
-    argv = runtime.build_process("main", "c_2")._build_command(None)
+    argv = runtime.builder.build_process("main", "c_2")._build_command(None)
     assert "mcp__google__drive_delete" in argv[argv.index("--disallowedTools") + 1:]
 
 
@@ -232,7 +234,7 @@ def test_every_stdio_server_gets_the_identity_and_the_three_paths_in_its_own_env
     main = store.topics.id_of("main")
     child = store.topics.create_child(main, "Prep", actor="test")
     conv = runtime.new_conversation("main", "chat", topic_id=child.id)
-    process = runtime.build_process("main", conv)
+    process = runtime.builder.build_process("main", conv)
     servers = _mcp_files(process)[0]["mcpServers"]
     ws = runtime.layout.workspace_dir
     identity = {"CLAUB_AGENT_NAME": "main", "CLAUB_CONVERSATION_ID": conv, "CLAUB_TOPIC_ID": child.id,
@@ -245,7 +247,7 @@ def test_every_stdio_server_gets_the_identity_and_the_three_paths_in_its_own_env
     paths = ("CLAUB_WORKSPACE", "CLAUB_TOPIC_DIR", "CLAUB_TOP_DIR")
     assert {k: process._env()[k] for k in paths} == {k: identity[k] for k in paths}
     assert process.workspace == ws and (ws / "topics" / child.folder).is_dir()
-    coach = _mcp_files(runtime.build_process("coach", "c_y"))[0]["mcpServers"]
+    coach = _mcp_files(runtime.builder.build_process("coach", "c_y"))[0]["mcpServers"]
     assert "env" not in coach["steam"]  # http servers have no environment
 
 
@@ -318,9 +320,9 @@ def test_a_claub_server_granted_nothing_is_not_there() -> None:
 def test_a_revoked_user_server_is_denied_in_the_process(runtime: AgentRuntime) -> None:
     store = runtime.store
     store.topics.learn_tools({PW: ["browser_click"]}, reported={PW})
-    argv = runtime.build_process("main", "c_1")._build_command(None)
+    argv = runtime.builder.build_process("main", "c_1")._build_command(None)
     assert not any(PW in arg for arg in argv)
-    assert PW in runtime.server_names("main")
+    assert PW in runtime.builder.server_names("main")
     store.topics.revoke(store.topics.id_of("main"), PW, actor="test")
-    argv = runtime.build_process("main", "c_1")._build_command(None)
+    argv = runtime.builder.build_process("main", "c_1")._build_command(None)
     assert f"mcp__{PW}" in argv[argv.index("--disallowedTools") + 1:]

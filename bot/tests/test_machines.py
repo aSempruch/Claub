@@ -144,7 +144,7 @@ def test_the_start_moves_a_machine_topics_folder_out_of_the_workspace(store: Sto
 def test_an_agent_reads_machine_folders_and_cannot_write_them(moved) -> None:  # noqa: F811
     runtime, topics, _ = moved()
     home = topics.parent.parent.resolve().as_posix()
-    process = runtime.build_process("research", runtime.new_conversation("research", "chat"))
+    process = runtime.builder.build_process("research", runtime.new_conversation("research", "chat"))
     cmd = process._build_command(None)
     permissions = json.loads(cmd[cmd.index("--settings") + 1])["permissions"]
     text = Path(cmd[cmd.index("--append-system-prompt-file") + 1]).read_text()

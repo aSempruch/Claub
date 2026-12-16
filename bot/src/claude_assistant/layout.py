@@ -1,7 +1,7 @@
 """Where an instance's files are: every path a process, a note or a tool uses comes from here.
 
 An instance has one workspace, ``workspace/``, the working directory of
-every conversation that starts nowhere else (``AgentRuntime.start_dir``), with one flat folder per topic,
+every conversation that starts nowhere else (``ProcessBuilder.start_dir``), with one flat folder per topic,
 ``workspace/topics/<folder>``, and ``workspace/tmp/`` for scratch. A machine's topics (``claub.yaml``
 ``machines``) are outside it, in ``machines/<name>/topics/<folder>`` with ``machines/<name>/tmp/``, so the
 machine can be given its own folder writable and the workspace read-only, and agents the reverse. The root

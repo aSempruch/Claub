@@ -189,7 +189,7 @@ class VoiceCalls:
             try:
                 # The call's speech is archived in its conversation, or in one of its own.
                 call = prepared.conversation_id or self._core.runtime.new_conversation(agent_name, "voice")
-                process = self._core.runtime.build_voice_process(agent_name, call)
+                process = self._core.runtime.builder.build_voice_process(agent_name, call)
                 speech_url, voice = self.speech_server(agent_name, call)
                 session = VoiceSession(
                     agent_name=agent_name,

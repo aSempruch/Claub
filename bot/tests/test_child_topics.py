@@ -69,7 +69,7 @@ async def test_the_agent_creates_lists_and_renames_children_of_its_topic(runtime
 def test_conversations_in_a_child_run_as_the_agent_with_the_childs_chain(runtime: AgentRuntime, tmp_path) -> None:
     child = runtime.store.topics.create_child(runtime.topic_id("main"), "Japan", actor="admin")
     conv = runtime.new_conversation("main", "chat", topic_id=child.id)
-    process = runtime.build_process("main", conv)
+    process = runtime.builder.build_process("main", conv)
     assert process.workspace == runtime.layout.workspace_dir
     assert process.topic_id == child.id and process._env()["CLAUB_TOPIC_ID"] == child.id
     assert [(t.title, t.folder) for t in process.topic_chain] == [("main", "main-000000"), ("Japan", child.folder)]

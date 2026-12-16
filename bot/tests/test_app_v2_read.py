@@ -227,7 +227,7 @@ def test_reported_servers_are_grantable(h, tmp_path) -> None:
     pw = "plugin_playwright_playwright"
     config = tmp_path / "mcp.json"
     config.write_text(json.dumps({"mcpServers": {"google": {}}}))
-    h.core.runtime.mcp_config = config
+    h.core.runtime.builder.mcp_config = config
     h.store.topics.learn_tools({pw: ["browser_click"]}, reported={pw})
     main = h.topic()
     h.store.topics.set_setting(main, "grants", {"google": ["*"]}, actor="test")
@@ -245,7 +245,7 @@ def test_reported_servers_are_grantable(h, tmp_path) -> None:
 def test_tools_are_what_the_parent_allows_of_each_connection(h, tmp_path) -> None:
     config = tmp_path / "mcp.json"
     config.write_text(json.dumps({"mcpServers": {"google": {}, "notion": {}}}))
-    h.core.runtime.mcp_config = config
+    h.core.runtime.builder.mcp_config = config
     main = h.topic()
     child = h.store.topics.create_child(main, "Trips", actor="test")
     grandchild = h.store.topics.create_child(child.id, "Rome", actor="test")

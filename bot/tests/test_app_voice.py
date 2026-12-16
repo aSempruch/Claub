@@ -127,7 +127,7 @@ class Harness(V2Harness):
             self.core._connectors.remove(self.discord)
             self.discord = None
         monkeypatch.setattr(voice_calls, "VoiceSession", FakeSession)
-        monkeypatch.setattr(self.core.runtime, "build_voice_process", lambda agent, conv: MagicMock())
+        monkeypatch.setattr(self.core.runtime.builder, "build_voice_process", lambda agent, conv: MagicMock())
         self.frames: list[dict] = []
         sent = self.app._call_frame
 

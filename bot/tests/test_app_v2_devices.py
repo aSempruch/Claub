@@ -180,7 +180,7 @@ def test_patch_settings_chooses_the_pinned_models_which_models_lists_first(h, mo
 
 def test_patch_settings_sets_model_efforts_and_runtime_applies_them(h) -> None:
     """``model_efforts`` (2.27): merged per model id, null clears, validated, and resolved by AgentRuntime."""
-    from claude_assistant.agent_runtime import model_default_effort, resolve_effort
+    from claude_assistant.model_choice import model_default_effort, resolve_effort
     from claude_assistant.config import AssistantConfig
     from claude_assistant.store.topics import ResolvedSettings
 
@@ -237,9 +237,9 @@ def test_patch_settings_sets_model_efforts_and_runtime_applies_them(h) -> None:
     # Live runtime reflects patched Settings.model_efforts in effective_effort and fingerprint.
     h.client.patch("/app/v2/settings", json={"model_efforts": {"gemini-4-neon": "high", "opus": "medium"}}, headers=h.headers)
     conv = h.store.conversations.create(h.store.topics.by_agent("main").id, "chat", title="t")
-    h.core.runtime.set_conversation_model(conv.id, "gemini-4-neon")
-    assert h.core.runtime.effective_effort("main", conv.id) == "high"
-    fp_before = h.core.runtime.fingerprint("main", conv.id)
+    h.core.runtime.models.set_conversation_model(conv.id, "gemini-4-neon")
+    assert h.core.runtime.models.effective_effort("main", conv.id) == "high"
+    fp_before = h.core.runtime.builder.fingerprint("main", conv.id)
     h.client.patch("/app/v2/settings", json={"model_efforts": {"gemini-4-neon": "low"}}, headers=h.headers)
-    assert h.core.runtime.effective_effort("main", conv.id) == "low"
-    assert h.core.runtime.fingerprint("main", conv.id) != fp_before
+    assert h.core.runtime.models.effective_effort("main", conv.id) == "low"
+    assert h.core.runtime.builder.fingerprint("main", conv.id) != fp_before

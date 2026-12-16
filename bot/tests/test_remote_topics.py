@@ -59,16 +59,16 @@ def _local(runtime, topic='research'):
 
 def test_the_machine_holds_for_the_whole_tree_and_restarts_the_process(tmp_path):
     runtime, conv, *_ = _instance(tmp_path, HOST)
-    before = runtime.fingerprint('research', conv)
+    before = runtime.builder.fingerprint('research', conv)
     assert runtime.settings_for('research', conv).machine is None
     _remote(runtime)
     # The conversation is in research's child Prep: it is in research's machine.
     assert runtime.settings_for('research', conv).machine == 'box'
-    assert runtime.machine_host(runtime.settings_for('research', conv)) == 'playground'
-    assert runtime.fingerprint('research', conv) != before
-    assert runtime.fingerprint('research', conv)[-1] == 'box'
+    assert runtime.builder.machine_host(runtime.settings_for('research', conv)) == 'playground'
+    assert runtime.builder.fingerprint('research', conv) != before
+    assert runtime.builder.fingerprint('research', conv)[-1] == 'box'
     _local(runtime)
-    assert runtime.fingerprint('research', conv) == before
+    assert runtime.builder.fingerprint('research', conv) == before
 
 
 def test_a_machine_claub_yaml_no_longer_names_fails_the_turn_naming_it(tmp_path):
@@ -76,7 +76,7 @@ def test_a_machine_claub_yaml_no_longer_names_fails_the_turn_naming_it(tmp_path)
     _remote(runtime)
     del runtime.config.machines['box']
     with pytest.raises(ConfigurationError, match="'box'"):
-        runtime.build_process('research', conv)
+        runtime.builder.build_process('research', conv)
 
 
 # --- The command ---
@@ -152,7 +152,7 @@ def test_a_remote_process_runs_claude_over_ssh_as_a_host_config_process_would(tm
     mode, with the harness servers at its remote port."""
     runtime, conv, compiled, workspace, (research, prep) = _instance(tmp_path, keys, **extra)
     _remote(runtime)
-    process = runtime.build_process('research', conv)
+    process = runtime.builder.build_process('research', conv)
     assert process.host_config and process.permission_mode == 'auto' and process.remote.port == REMOTE_PORTS[0]
     # Its machine runs on the same subscription: its usage feeds the meter too.
     assert process.on_rate_limit == runtime.usage.observe
@@ -179,7 +179,7 @@ def test_a_remote_process_runs_claude_over_ssh_as_a_host_config_process_would(tm
     # The same conversation as a local process on the user's own config (the home instance turned host).
     _local(runtime)
     (compiled / '.claub-generated').unlink(missing_ok=True)
-    local = runtime.build_process('research', conv)
+    local = runtime.builder.build_process('research', conv)
     assert local.remote is None and local.host_config
     assert local.on_rate_limit == runtime.usage.observe
     local_shape = _without_browser_output(_shape(local._build_command('session-1'), compiled))
@@ -198,7 +198,7 @@ def test_a_remote_process_sends_only_claubs_names_and_no_secret_or_path(tmp_path
     monkeypatch.setenv('USER', 'root')
     runtime, conv, *_ = _instance(tmp_path, WORK, compact_pct=50)  # pass_env: ["*"]
     _remote(runtime)
-    process = runtime.build_process('research', conv)
+    process = runtime.builder.build_process('research', conv)
     cmd, _, env = process._spawn(None)
     words = _split(cmd)
     assignments = dict(word.split('=', 1) for word in words[words.index('env') + 1:words.index('setpriv')])
@@ -216,14 +216,14 @@ def test_a_remote_process_keeps_its_files_in_its_machines_run_folder(tmp_path):
     run.mkdir(parents=True)
     (run / 'granted-old.json').write_text('{"secret": "left by an earlier run"}')
     _remote(runtime)
-    process = runtime.build_process('research', conv)
+    process = runtime.builder.build_process('research', conv)
     cmd, *_ = process._spawn('session-1')
     assert not (run / 'granted-old.json').exists()
     assert process._private_files and all(path.parent == run for path in process._private_files.values())
     assert sorted(p.name for p in (run / 'skills').iterdir()) == sorted(p.name for p in (compiled / 'skills').iterdir())
     assert str(compiled) + '/' not in cmd[-1].replace(str(run) + '/', '')
     # Another process of the machine leaves the first one's files alone.
-    other = runtime.build_process('research', conv)
+    other = runtime.builder.build_process('research', conv)
     other._spawn('session-2')
     assert all(path.exists() for path in process._private_files.values())
     process.discard_private_files()
@@ -251,7 +251,7 @@ def test_local_processes_keep_their_command_and_environment(tmp_path, monkeypatc
     _user_env(monkeypatch)
     for name, (keys, extra) in {'home': (None, HOME), 'host': (WORK, {})}.items():
         runtime, conv, _, workspace, _ = _instance(tmp_path / name, keys, **extra)
-        process = runtime.build_process('research', conv)
+        process = runtime.builder.build_process('research', conv)
         assert process.remote is None and process.host_config == (name == 'host')
         cmd, cwd, env = process._spawn('session-1')
         assert cmd[0] == 'claude' and cwd == workspace and env == process._env()
@@ -264,26 +264,26 @@ def test_each_remote_process_gets_its_own_port_and_frees_it(tmp_path):
     runtime, conv, *_ = _instance(tmp_path, HOST)
     _remote(runtime)
     other = runtime.new_conversation('research', 'chat', topic_id=runtime.store.topics.id_of('research'))
-    first, second = runtime.build_process('research', conv), runtime.build_process('research', other)
+    first, second = runtime.builder.build_process('research', conv), runtime.builder.build_process('research', other)
     assert (first.remote.port, second.remote.port) == (REMOTE_PORTS[0], REMOTE_PORTS[0] + 1)
-    assert runtime.build_process('main', runtime.new_conversation('main', 'chat')).remote is None
+    assert runtime.builder.build_process('main', runtime.new_conversation('main', 'chat')).remote is None
     first.discard_private_files()  # stopped, killed, failed to start, or found dead
-    third = runtime.build_process('research', conv)
+    third = runtime.builder.build_process('research', conv)
     assert third.remote.port == REMOTE_PORTS[0]
     second._process = MagicMock(returncode=255)  # its ssh ended by itself
-    assert runtime.build_process('research', other).remote.port == REMOTE_PORTS[0] + 1
+    assert runtime.builder.build_process('research', other).remote.port == REMOTE_PORTS[0] + 1
     third._process = MagicMock(returncode=None)  # running: still held
-    assert runtime.build_process('research', other).remote.port == REMOTE_PORTS[0] + 2
+    assert runtime.builder.build_process('research', other).remote.port == REMOTE_PORTS[0] + 2
 
 
 def test_a_remote_process_gets_no_stdio_server(tmp_path, caplog):
     runtime, conv, *_ = _instance(tmp_path, HOST, mcp_servers={
         'demo': {'transport': 'http', 'url': 'https://mcp.example/mcp'}, **STDIO})
-    local = runtime.build_process('research', conv)
+    local = runtime.builder.build_process('research', conv)
     assert set(local.granted_mcp['mcpServers']) == {'demo', 'local'} and 'mcp__local__*' in local.allowed_tools_additional
     _remote(runtime)
-    with caplog.at_level(logging.INFO, logger='claude_assistant.agent_runtime'):
-        remote = runtime.build_process('research', conv)
+    with caplog.at_level(logging.INFO, logger='claude_assistant.process_builder'):
+        remote = runtime.builder.build_process('research', conv)
     assert set(remote.granted_mcp['mcpServers']) == {'demo'}
     assert 'mcp__local__*' not in remote.allowed_tools_additional and 'mcp__demo__*' in remote.allowed_tools_additional
     assert 'local' not in remote.mcp_servers_allowed
@@ -297,9 +297,9 @@ def test_a_remote_start_dir_is_not_checked_here(tmp_path):
     topics = runtime.store.topics
     topics.set_setting(topics.id_of('research'), 'start_dir', '/remote-only/play', actor='test')
     with pytest.raises(ConfigurationError, match='/remote-only/play does not exist'):
-        runtime.build_process('research', conv)
+        runtime.builder.build_process('research', conv)
     _remote(runtime)
-    process = runtime.build_process('research', conv)
+    process = runtime.builder.build_process('research', conv)
     cmd, cwd, _ = process._spawn(None)
     assert process.cwd == Path('/remote-only/play') and cwd == workspace
     assert _split(cmd)[:2] == ['cd', '/remote-only/play']
@@ -310,8 +310,8 @@ def test_a_remote_topic_without_the_ssh_config_fails_naming_it(tmp_path):
     runtime, conv, *_ = _instance(tmp_path, HOST)
     _remote(runtime, ssh_config=False)
     with pytest.raises(ConfigurationError, match=str(runtime.layout.ssh_config)):
-        runtime.build_process('research', conv)
-    assert runtime._remote_ports == {}
+        runtime.builder.build_process('research', conv)
+    assert runtime.builder._remote_ports == {}
 
 
 def test_a_remote_process_on_generated_config_teaches_only_the_servers_claub_gave_it(tmp_path):
@@ -320,7 +320,7 @@ def test_a_remote_process_on_generated_config_teaches_only_the_servers_claub_gav
     for name, (keys, extra) in {'home': (None, HOME), 'host': (HOST, {})}.items():
         runtime, conv, *_ = _instance(tmp_path / name, keys, **extra)
         _remote(runtime)
-        process = runtime.build_process('research', conv)
+        process = runtime.builder.build_process('research', conv)
         process.on_tools({'demo': ['ask'], 'theirs': ['peek']}, frozenset({'theirs'}), {})
         topics = runtime.store.topics
         if name == 'home':

@@ -404,7 +404,7 @@ async def test_handle_model_set(bot: DiscordConnector) -> None:
 
     # The channel's model is the agent topic's default.
     assert store(bot).topics.by_agent("main").settings["channel_model"] == "opus"
-    assert bot.core.runtime.agent_model("main") == "opus"
+    assert bot.core.runtime.models.agent_model("main") == "opus"
     reply = ch.send.call_args.args[0]
     assert "`opus`" in reply
     assert "next message" in reply
@@ -423,7 +423,7 @@ async def test_handle_model_while_busy_leaves_the_turn_alone(bot: DiscordConnect
     ch = _channel(100)
     await bot._handle_model(ch, "opus", ch.send)
 
-    assert bot.core.runtime.agent_model("main") == "opus"
+    assert bot.core.runtime.models.agent_model("main") == "opus"
     mock_process.stop.assert_not_called()
     assert bot.core.runtime.process_of(thread_conv(bot, 300)) is mock_process
     reply = ch.send.call_args.args[0]
@@ -438,37 +438,37 @@ def real_sessions_bot(config: AssistantConfig, tmp_path: Path) -> DiscordConnect
 
 @pytest.mark.asyncio
 async def test_handle_model_reset(bot: DiscordConnector) -> None:
-    bot.core.runtime.set_agent_model("main", "opus")
+    bot.core.runtime.models.set_agent_model("main", "opus")
     ch = _channel(100)
     await bot._handle_model(ch, "reset", ch.send)
-    assert bot.core.runtime.agent_model("main") is None
+    assert bot.core.runtime.models.agent_model("main") is None
     assert "reset to `CLI default` (was `opus`)" in ch.send.call_args.args[0]
 
 
 @pytest.mark.asyncio
 async def test_handle_model_show_override(bot: DiscordConnector) -> None:
-    bot.core.runtime.set_agent_model("main", "opus")
+    bot.core.runtime.models.set_agent_model("main", "opus")
     ch = _channel(100)
     await bot._handle_model(ch, "", ch.send)
-    assert bot.core.runtime.agent_model("main") == "opus"
+    assert bot.core.runtime.models.agent_model("main") == "opus"
     reply = ch.send.call_args.args[0]
     assert "`opus`" in reply and "channel override" in reply
 
 
 @pytest.mark.asyncio
 async def test_handle_model_in_a_thread_is_the_conversations_own(bot: DiscordConnector) -> None:
-    bot.core.runtime.set_agent_model("main", "sonnet")
+    bot.core.runtime.models.set_agent_model("main", "sonnet")
     thread = _thread(300, parent_id=100)
     await bot._handle_model(thread, "", thread.send)
     assert thread.send.call_args.args[0] == "Model: `sonnet` (channel override)"
     await bot._handle_model(thread, "opus", thread.send)
     conversation = thread_conv(bot, 300)
     assert store(bot).conversations.get(conversation).model_override == "opus"
-    assert bot.core.runtime.agent_model("main") == "sonnet"
-    assert bot.core.runtime.effective_model("main", conversation) == "opus"
+    assert bot.core.runtime.models.agent_model("main") == "sonnet"
+    assert bot.core.runtime.models.effective_model("main", conversation) == "opus"
     await bot._handle_model(thread, "reset", thread.send)
     assert "reset to `sonnet` (was `opus`)" in thread.send.call_args.args[0]
-    assert bot.core.runtime.effective_model("main", conversation) == "sonnet"
+    assert bot.core.runtime.models.effective_model("main", conversation) == "sonnet"
 
 
 @pytest.mark.asyncio
@@ -483,7 +483,8 @@ async def test_handle_model_show_default(bot: DiscordConnector) -> None:
 async def test_handle_model_unknown_channel(bot: DiscordConnector) -> None:
     ch = _channel(999)
     await bot._handle_model(ch, "opus", ch.send)
-    assert bot.core.runtime.agent_model("main") is None and bot.core.runtime.agent_model("journalist") is None
+    models = bot.core.runtime.models
+    assert models.agent_model("main") is None and models.agent_model("journalist") is None
     ch.send.assert_not_called()
 
 
@@ -802,7 +803,7 @@ async def test_slash_compact_notice_answers_and_result_goes_to_channel(bot: Disc
 async def test_slash_model_passes_its_argument(bot: DiscordConnector) -> None:
     interaction = _interaction()
     await bot._tree.get_command("model").callback(interaction, name=" opus ")
-    assert bot.core.runtime.agent_model("main") == "opus"
+    assert bot.core.runtime.models.agent_model("main") == "opus"
     assert "`opus`" in interaction.edit_original_response.await_args.kwargs["content"]
 
 
@@ -818,8 +819,8 @@ async def test_slash_clear_resets_the_threads_conversation(bot: DiscordConnector
 async def test_slash_model_in_a_thread_sets_the_threads_model(bot: DiscordConnector) -> None:
     interaction = _interaction(channel=_thread(301, parent_id=200))
     await bot._tree.get_command("model").callback(interaction, name="opus")
-    assert bot.core.runtime.conversation_model(thread_conv(bot, 301, "journalist")) == "opus"
-    assert bot.core.runtime.agent_model("journalist") is None
+    assert bot.core.runtime.models.conversation_model(thread_conv(bot, 301, "journalist")) == "opus"
+    assert bot.core.runtime.models.agent_model("journalist") is None
     assert "this thread" in interaction.edit_original_response.await_args.kwargs["content"]
 
 
@@ -873,9 +874,9 @@ async def _webhook_username(bot: DiscordConnector) -> str:
 @pytest.mark.asyncio
 async def test_webhook_username_tags_session_override(tmp_path: Path) -> None:
     bot = _webhook_bot(tmp_path, agent_model="sonnet")
-    bot.core.runtime.set_agent_model("main", "opus")
+    bot.core.runtime.models.set_agent_model("main", "opus")
     assert await _webhook_username(bot) == "Journalist [opus]"
-    bot.core.runtime.set_conversation_model(thread_conv(bot, 300), "haiku")
+    bot.core.runtime.models.set_conversation_model(thread_conv(bot, 300), "haiku")
     assert await _webhook_username(bot) == "Journalist [haiku]"
 
 
@@ -1227,7 +1228,7 @@ def _voice_join(bot: DiscordConnector, start) -> Iterator[MagicMock]:
     with (
         patch.object(bot.core, "config", replace(bot.core.config, voice_channel_id="900")),
         patch.object(bot._client, "get_channel", return_value=channel),
-        patch("claude_assistant.agent_runtime.build_agent_process", return_value=MagicMock()),
+        patch("claude_assistant.process_builder.build_agent_process", return_value=MagicMock()),
         patch("claude_assistant.voice_calls.VoiceSession", FakeSession),
     ):
         yield thread
@@ -1682,7 +1683,7 @@ async def test_a_clear_during_the_attachment_download_drops_the_message(bot: Dis
     thread = _thread(300)
     with patch("claude_assistant.discord.connector.download_attachments", side_effect=download_then_clear), \
             patch.object(bot, "_deliver_result", new=AsyncMock()) as deliver, \
-            patch("claude_assistant.agent_runtime.build_agent_process") as build:
+            patch("claude_assistant.process_builder.build_agent_process") as build:
         await bot._handle_agent_message(_chat_msg(), "main", "look at this", channel=thread, conv=thread_conv(bot, 300))
     deliver.assert_not_awaited()
     thread.send.assert_not_called()
@@ -1839,7 +1840,7 @@ async def test_a_conversation_keeps_its_messages_when_it_gets_its_thread(real_se
     """Nothing moves when a scheduled conversation gets its thread: it only gains a link."""
     bot = real_sessions_bot
     conversation = bot.core.runtime.new_conversation("main", "schedule")
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_fake_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_fake_build):
         await bot.core.runtime.run_turn("main", "[scheduled] deals", conv=conversation, kind="schedule")
     archive = bot.core.runtime.archives.get("main")
     assert archive.conversation(conversation).message_count == 2
@@ -1914,7 +1915,7 @@ async def test_idle_compaction_notes_the_thread_silently(real_sessions_bot: Disc
     bot = real_sessions_bot
     bot._find_thread = AsyncMock(return_value=_thread(300))
     bot._send_response = AsyncMock()
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=_compacting_build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_compacting_build):
         await bot.core.runtime.run_turn("main", "hello", conv=thread_conv(bot, 300))
         idle = bot.core.runtime._idle_convs.pop(thread_conv(bot, 300))
         await bot.core._compact_and_note(thread_conv(bot, 300), idle)
@@ -2002,7 +2003,7 @@ async def test_two_threads_of_one_agent_run_at_once_each_with_its_own_progress(
     bot._send_response = send_response
     bot._deliver_result = AsyncMock()
     threads = {"a": _thread(300, parent_id=100), "b": _thread(301, parent_id=100)}
-    with patch("claude_assistant.agent_runtime.build_agent_process", side_effect=build):
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=build):
         turns = [
             asyncio.create_task(bot._handle_agent_message(
                 _chat_msg(), "main", content, channel=thread, conv=thread_conv(bot, thread.id),
