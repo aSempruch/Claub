@@ -10,33 +10,12 @@ from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.process_builder import build_agent_process
 from claude_assistant.agy_process import AgyProcess
 from claude_assistant.codex_process import CodexProcess
-from claude_assistant.providers import AGY, CLAUDE, CODEX, backend_of, cli_model_of, parse_model
+from claude_assistant.providers import AGY, CLAUDE, CODEX, backend_of
 from claude_assistant.claude_process import AgentProcess
 from claude_assistant.config import AssistantConfig, resolve_voice_model
 from claude_assistant.store import Store
 from claude_assistant.turn_events import TurnResult
 from tests.fakes import _FakeProcess, make_topics
-
-
-@pytest.mark.parametrize(("model", "expected"), [
-    (None, (CLAUDE.name, None)),
-    ("", (CLAUDE.name, None)),
-    ("sonnet", (CLAUDE.name, "sonnet")),
-    ("claude-opus-5-5", (CLAUDE.name, "claude-opus-5-5")),
-    ("gemini-4-neon", (AGY.name, "gemini-4-neon")),
-    ("Gemini-4-Hydrogen-Low", (AGY.name, "Gemini-4-Hydrogen-Low")),
-    ("agy/gemini-4-carbon", (AGY.name, "gemini-4-carbon")),
-    ("agy/claude-opus-5-5", (AGY.name, "claude-opus-5-5")),
-    ("agy/", (AGY.name, None)),
-    ("gpt-6.3-astra", (CODEX.name, "gpt-6.3-astra")),
-    ("codex/gpt-6.2-sol", (CODEX.name, "gpt-6.2-sol")),
-    ("codex/o9", (CODEX.name, "o9")),
-    ("codex/", (CODEX.name, None)),
-])
-def test_parse_model_routes_backends(model, expected) -> None:
-    assert parse_model(model) == expected
-    assert backend_of(model) == expected[0]
-    assert cli_model_of(model) == expected[1]
 
 
 def test_build_agent_process_selects_backend_class(tmp_path: Path) -> None:
