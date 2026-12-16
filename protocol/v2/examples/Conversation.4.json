@@ -66,13 +66,15 @@
       "id": "b7f3k2",
       "description": "npm run dev",
       "kind": "local_bash",
-      "started_at": 1794079500.0
+      "started_at": 1794079500.0,
+      "detail": "npm run dev"
     },
     {
       "id": "a91x",
       "description": "Watch the deploy log for RESULT",
       "kind": "monitor_mcp",
-      "started_at": 1794079620.5
+      "started_at": 1794079620.5,
+      "detail": null
     }
   ],
   "pinned_links": [

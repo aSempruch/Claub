@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 33
+    "minor": 34
   },
   "$defs": {
     "Step": {
@@ -599,7 +599,7 @@
           "type": "string"
         },
         "description": {
-          "description": "What it is, in the agent's words (a command, a subagent's task).",
+          "description": "What it is, in the agent's words (a command's or monitor's summary, a subagent's task); one short line.",
           "type": "string"
         },
         "kind": {
@@ -609,6 +609,13 @@
         "started_at": {
           "description": "When it started (Unix seconds).",
           "type": "number"
+        },
+        "detail": {
+          "description": "The whole of what it runs: a command's or monitor's full command line, a subagent's prompt (at most 4000 characters, cut with an ellipsis); null when Claub did not see it. Show it when the user opens the task. Added in 2.34 (an older server leaves it out: none).",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

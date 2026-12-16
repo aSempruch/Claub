@@ -160,12 +160,14 @@ def _task_event(line: bytes) -> dict | None:
     return None
 
 
-def _tool_descriptions(line: bytes) -> dict[str, str]:
-    """The ``description`` inputs of *line*'s main-chain tool calls, by tool use id, when it is an ``assistant`` event.
+def _tool_descriptions(line: bytes) -> dict[str, tuple[str | None, str | None]]:
+    """What *line*'s main-chain tool calls say they run, by tool use id, when it is an ``assistant`` event: the
+    ``description`` input the model gave the call (Bash's, Monitor's, Agent's) and its whole ``command`` (Bash,
+    Monitor) or ``prompt`` (Agent), each None when absent.
 
-    A backgrounded Bash's ``task_started`` describes it by its whole command; the summary the model gave its call
-    (Bash's and Monitor's ``description``) is what the app shows instead."""
-    if b'"tool_use"' not in line or b'"description"' not in line:
+    A backgrounded Bash's ``task_started`` describes it by its whole command; the summary is what the app lists, and
+    the command or prompt is what it shows when the user opens the task (``BackgroundTask.detail``)."""
+    if b'"tool_use"' not in line:
         return {}
     try:
         event = json.loads(line)
@@ -176,10 +178,27 @@ def _tool_descriptions(line: bytes) -> dict[str, str]:
     found = {}
     for block in (event.get("message") or {}).get("content") or []:
         if isinstance(block, dict) and block.get("type") == "tool_use" and isinstance(block.get("id"), str):
-            description = (block.get("input") or {}).get("description")
-            if isinstance(description, str) and description.strip():
-                found[block["id"]] = description.strip()
+            tool_input = block.get("input") or {}
+            description = tool_input.get("description")
+            description = description.strip() if isinstance(description, str) and description.strip() else None
+            detail = next((v for k in ("command", "prompt") if isinstance(v := tool_input.get(k), str) and v.strip()),
+                          None)
+            if description or detail:
+                found[block["id"]] = (description, _task_detail(detail))
     return found
+
+
+# The most of a task's whole command or prompt (``BackgroundTask.detail``) Claub keeps: a subagent's prompt can run to
+# pages, and it is stored on the conversation and sent with it on every change.
+TASK_DETAIL_CHARS = 4000
+
+
+def _task_detail(text: str | None) -> str | None:
+    """*text* trimmed to at most ``TASK_DETAIL_CHARS``, an ellipsis at the end when cut; None for nothing."""
+    if not text or not text.strip():
+        return None
+    text = text.strip()
+    return text if len(text) <= TASK_DETAIL_CHARS else text[:TASK_DETAIL_CHARS - 1].rstrip() + "\N{HORIZONTAL ELLIPSIS}"
 
 
 # The longest a task's own description (a backgrounded Bash's whole command, when its call had no ``description``)
@@ -563,9 +582,9 @@ class AgentProcess:
         self._background: dict[str, BackgroundTask] = {}
         self._foreground: dict[str, BackgroundTask] = {}
         self.on_background: Callable[[list[BackgroundTask]], None] | None = None
-        # The ``description`` the model gave its recent tool calls, by tool use id (``_tool_descriptions``): a task's
-        # ``task_started`` follows the call that started it. Only the last few are kept.
-        self._call_descriptions: dict[str, str] = {}
+        # The ``description`` and whole command or prompt of its recent tool calls, by tool use id
+        # (``_tool_descriptions``): a task's ``task_started`` follows the call that started it. Only the last few are kept.
+        self._call_descriptions: dict[str, tuple[str | None, str | None]] = {}
 
     @property
     def background(self) -> list[BackgroundTask]:
@@ -577,10 +596,10 @@ class AgentProcess:
         task_id, subtype = event["task_id"], event["subtype"]
         before = len(self._background)
         if subtype == "task_started":
-            described = (self._call_descriptions.pop(str(event.get("tool_use_id")), None)
-                         or _short_label(str(event.get("description") or event.get("task_type") or "task")))
-            task = BackgroundTask(task_id, described,
-                                  str(event.get("task_type") or "task"), time.time())
+            own = str(event.get("description") or "")
+            described, detail = self._call_descriptions.pop(str(event.get("tool_use_id")), (None, None))
+            task = BackgroundTask(task_id, described or _short_label(own or str(event.get("task_type") or "task")),
+                                  str(event.get("task_type") or "task"), time.time(), detail or _task_detail(own))
             (self._background if event.get("is_backgrounded") else self._foreground)[task_id] = task
         elif subtype == "task_notification" or (event.get("patch") or {}).get("status") in _TASK_ENDED:
             self._background.pop(task_id, None)

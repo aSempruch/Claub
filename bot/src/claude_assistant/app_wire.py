@@ -31,7 +31,7 @@ from claude_assistant.store.schedules import Firing, Schedule
 from claude_assistant.store.topics import PALETTE, Sourced, Topic, resolve_sourced
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 33}
+PROTOCOL = {"major": 2, "minor": 34}
 # Upload limits (the app connector enforces them).
 LIMITS = {"upload_bytes": 20 * 1024 * 1024, "message_files": 8, "message_bytes": 32 * 1024 * 1024}
 # Origins on the wire; the store's ``agent`` and ``api`` (old archives) show as chat.
@@ -225,7 +225,8 @@ class Wire:
             "run": run, "turn_id": turn_wire_id(facts.turn_id),
             "run_started_at": facts.turn_started_at if run != "idle" else None,
             "background_tasks": [{"id": str(t.get("id", "")), "description": str(t.get("description", "")),
-                                  "kind": str(t.get("kind", "task")), "started_at": float(t.get("started_at") or 0)}
+                                  "kind": str(t.get("kind", "task")), "started_at": float(t.get("started_at") or 0),
+                                  "detail": t.get("detail") if isinstance(t.get("detail"), str) else None}
                                  for t in c.background],
             "pinned_links": [{"url": str(link.get("url", "")), "title": str(link.get("title", "")),
                               "at": float(link.get("at") or 0)} for link in c.pinned_links],

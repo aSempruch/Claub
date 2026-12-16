@@ -29,3 +29,22 @@ test("a conversation running background tasks is in Recent and lists them", asyn
   await expect(strip).toHaveCount(0);
   await expect(runRow.locator(".background")).toHaveCount(0);
 });
+
+// 2.34: a task in the strip expands in place to its whole command or prompt; a long one scrolls in a box of at most
+// a third of the window, so it cannot push the conversation away. A second click folds it.
+test("a background task expands to show its whole command", async ({ page }) => {
+  const { plan } = await seedSmall();
+  const command = "cd bot && uv run pytest -q 2>&1 | tail -40\n" + "echo line\n".repeat(80);
+  await control.background(plan.id, [{ id: "b1", description: "Run the full test suite", kind: "local_bash",
+    started_at: Date.now() / 1000 - 90, detail: command }]);
+  await open(page);
+  await row(page, "home", "Plan the week").first().click();
+  const strip = page.getByRole("status", { name: "Running in the background" });
+  await expect(strip.locator(".bgfull")).toHaveCount(0);
+  await strip.locator(".bgtask").click();
+  await expect(strip.locator(".bgfull")).toHaveText(command.trim());
+  const box = await strip.locator(".bgfull").boundingBox();
+  expect(box!.height).toBeLessThanOrEqual(page.viewportSize()!.height / 3 + 1);
+  await strip.locator(".bgtask").click();
+  await expect(strip.locator(".bgfull")).toHaveCount(0);
+});

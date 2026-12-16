@@ -63,6 +63,49 @@ async def test_a_task_is_named_by_its_tool_calls_description_not_its_command(tmp
 
 
 @pytest.mark.asyncio
+async def test_a_task_keeps_its_whole_command_to_show_when_opened(tmp_path: Path) -> None:
+    proc, stdout, _told = _make_proc(tmp_path)
+    command = "ssh box 'cd x && ./run.sh 2>&1 | grep y'"
+    _feed(stdout, _tool_call("toolu_1", "Bash", {"command": command, "description": "Run the bake-off on the box",
+                                                "run_in_background": True}),
+          _started("b1", description=command))
+    await _settle()
+    assert [(t.description, t.detail) for t in proc.background] == [("Run the bake-off on the box", command)]
+
+
+@pytest.mark.asyncio
+async def test_a_subagents_detail_is_its_prompt(tmp_path: Path) -> None:
+    proc, stdout, _told = _make_proc(tmp_path)
+    _feed(stdout, _tool_call("toolu_1", "Agent", {"description": "Explore the repo", "prompt": "Find every caller.",
+                                                 "run_in_background": True}),
+          _started("b1", task_type="local_agent", description="Explore the repo"))
+    await _settle()
+    assert [(t.description, t.detail) for t in proc.background] == [("Explore the repo", "Find every caller.")]
+
+
+@pytest.mark.asyncio
+async def test_a_task_with_no_call_seen_keeps_the_clis_whole_description_as_detail(tmp_path: Path) -> None:
+    proc, stdout, _told = _make_proc(tmp_path)
+    command = "for i in $(seq 1 180); do adb shell dumpsys package x | grep versionCode; sleep 5; done"
+    _feed(stdout, _started("b1", description=command))
+    await _settle()
+    [task] = proc.background
+    assert task.description.endswith("\N{HORIZONTAL ELLIPSIS}") and task.detail == command
+
+
+@pytest.mark.asyncio
+async def test_a_huge_prompt_is_cut(tmp_path: Path) -> None:
+    from claude_assistant.claude_process import TASK_DETAIL_CHARS
+    proc, stdout, _told = _make_proc(tmp_path)
+    _feed(stdout, _tool_call("toolu_1", "Agent", {"description": "Read it all", "prompt": "x " * 5000,
+                                                 "run_in_background": True}),
+          _started("b1", task_type="local_agent", description="Read it all"))
+    await _settle()
+    [task] = proc.background
+    assert len(task.detail) == TASK_DETAIL_CHARS and task.detail.endswith("\N{HORIZONTAL ELLIPSIS}")
+
+
+@pytest.mark.asyncio
 async def test_a_task_whose_tool_call_has_no_description_keeps_the_clis(tmp_path: Path) -> None:
     proc, stdout, _told = _make_proc(tmp_path)
     _feed(stdout, _tool_call("toolu_1", "Bash", {"command": "npm run dev", "run_in_background": True}),
@@ -183,7 +226,7 @@ async def test_the_tasks_are_stored_for_the_clients_and_put_the_conversation_in_
     c = runtime.store.conversations.get(conv)
     assert c.state == "idle"
     assert c.background == ({"id": "b1", "description": "npm run dev", "kind": "local_bash",
-                             "started_at": 1764300000.0},)
+                             "started_at": 1764300000.0, "detail": None},)
     (_, derived), = runtime.store.conversations.derived([c]).values()
     assert derived.bucket == "running" and derived.live
     seq = c.seq

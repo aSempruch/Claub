@@ -135,6 +135,7 @@ class BackgroundTask:
     description: str
     kind: str  # the CLI's task type: local_bash, local_agent, monitor_mcp, ...
     started_at: float  # Unix seconds, when Claub saw it start
+    detail: str | None = None  # its whole command (a Bash, a Monitor) or prompt (a subagent), shown when opened
 
 
 def remote_command(remote: Remote, cwd: Path, env: Mapping[str, str], argv: Sequence[str],

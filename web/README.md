@@ -175,7 +175,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   tasks (`background_tasks`: a backgrounded command, a background subagent, a monitor) is in Recent even
   while no turn runs, and so is one that works while a reply there waits for Alan: its row has
   the needs-you mark and no reminder card until it stops (`isWorking` in `src/model/tree.ts`); its row says the one task and how long it has run (`npm run dev · 12m`) or how many
-  and the oldest's time (`2 in background · 2h 05m`), with every task in the tooltip; with a turn running
+  and the oldest's time (`2 in background · 2h 05m`), with every task in the tooltip; above the message box each task is a line that a click expands in place to its whole command or prompt (2.34 `detail`), in a box of at most a third of the window that scrolls; with a turn running
   too it adds `+N in background`. The tree marks it running. In the conversation, a strip above the
   message box lists each task's kind (command, agent, monitor, workflow, task), words and time. Rules:
   `src/model/background.ts`; tests `tests/background.test.ts`, `e2e/background.spec.ts` (fake:

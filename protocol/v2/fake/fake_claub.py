@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 33}
+PROTOCOL = {"major": 2, "minor": 34}
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
@@ -2946,10 +2946,12 @@ async def t_background(request: web.Request) -> web.Response:
     tasks = body.get("tasks")
     keys = ("id", "description", "kind", "started_at")
     if not isinstance(tasks, list) or not all(
-            isinstance(t, dict) and set(t) == set(keys) and all(isinstance(t[k], str) for k in keys[:3])
-            and isinstance(t["started_at"], (int, float)) and not isinstance(t["started_at"], bool) for t in tasks):
+            isinstance(t, dict) and set(keys) <= set(t) <= {*keys, "detail"} and all(isinstance(t[k], str) for k in keys[:3])
+            and isinstance(t["started_at"], (int, float)) and not isinstance(t["started_at"], bool)
+            and (t.get("detail") is None or isinstance(t["detail"], str)) for t in tasks):
         raise Refusal(400, "bad_request", "tasks is a list of BackgroundTask")
-    c["background_tasks"] = [{k: t[k] for k in keys} for t in tasks]
+    # Its whole command or prompt (2.34) goes out as the real server sends it: null when it has none.
+    c["background_tasks"] = [{**{k: t[k] for k in keys}, "detail": t.get("detail")} for t in tasks]
     s.stamp_conv(c)
     return ok({"ok": True})
 
