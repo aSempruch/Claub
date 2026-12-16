@@ -45,7 +45,7 @@ Core: ClaubCore  [runs in Docker container] — lifecycle and wiring; owns Voice
     │   └─ Fires any agent's schedules (including main) at their armed time (planned time + jitter)
     │   └─ Missed while down: one-shots up to 24 h late fire, older are missed and reported
     │
-    ├─ MCP Server (FastMCP, localhost:9400) — schedules at /mcp, voice tools at /voice/mcp, memory at /memory/mcp, topics at /topics/mcp, reach at /reach/mcp (app-enabled instances only), POST /secret/{conversation} (a tool asks the user for a secret, app instances), pages at /pages/mcp (instances whose app hosts pages); also GET /healthz and /status
+    ├─ MCP Server (FastMCP, localhost:9400) — schedules at /mcp, voice tools at /voice/mcp, memory at /memory/mcp, topics at /topics/mcp, reach at /reach/mcp (app-enabled instances only), POST /secret/{conversation} (a tool asks the user for a secret, app instances), pages at /pages/mcp (instances whose app hosts pages), subagents at /subagents/mcp; also GET /healthz and /status
     │   └─ The harness servers: Claub writes each process's entries itself, with X-Agent-Name and X-Claub-Conversation
     │   └─ Agents manage their own schedules via list/create/delete tools
     │   └─ Agents join the voice channel and hand voice-call work to their text self (embedded_mcp.py)
@@ -86,6 +86,8 @@ bot/                              # Python package (discord bot)
     layout.py                     # Where an instance's files are: the workspace, each topic's folder, the path variables
     topics.py                     # Admin command for the topic tree and its settings (python -m claude_assistant.topics)
     topics_server.py              # FastMCP `topics` server: an agent's topic, its chain and children; create/rename children
+    subagents.py                  # Subagents — background conversations an agent starts on any model, handed back to it
+    subagents_server.py           # FastMCP `subagents` server: start_subagent, message_subagent, stop_subagent, list_subagents
     grants.py                     # A process's granted connections, their filled-in secrets, its environment allowlist
     agent_runtime.py              # AgentRuntime — the process pool and queue, turns, steering, reaping, idle compaction
     process_builder.py            # ProcessBuilder — a process's configuration: grants, harness servers, start dir, remote
@@ -309,6 +311,18 @@ A conversation with a continuation set before the start gets that instead. Tests
 **Continuations.** `continue_here(message, within_minutes=30)` on the same server asks for one more turn in the calling conversation (same session, `--resume`), for an agent whose action restarts Claub (a deploy): it sets one, starts the action detached and ends its turn, since the deploy waits for the conversation to be idle. The row (`continuations` table, `store/continuations.py`; one pending per conversation, a new call replaces it; `cancel_continuation` drops it) fires exactly once, whichever comes first: at the next start once the connectors are ready (every row set before this process started), or when `within_minutes` (1-240) pass without a restart (`continuations.py`, a loop beside the due-loop). It is marked `done` before its turn runs. The turn is a `scheduled`-priority turn in that conversation, its text the message after one line saying when it was set and whether Claub restarted; the whole reply is posted there as a schedule's is (a conversation no connector shows gets a thread through `outreach`), and none runs for a conversation that is gone or closed or whose topic is. Before the turn a passing `wake` notice (protocol 2.19, Alan 2026-12-09: a woken conversation looked like any other) says why the agent is back: "Woke after Claub restarted · continuation set 1:04 AM", or "Woke after 30 min without a restart · …" (`continuations.continuation_wake`); a restart that ended background tasks posts one too (`restart_wake`). The apps draw it as a divider, Discord as subtext. While one is pending its conversation carries it (protocol 2.29 `Conversation.continuation`, `{set_at, due_at}`; setting, cancelling or firing one stamps the conversation, schema 20) and the web and Android apps show a "deploy queued" chip by its title in the lists and the conversation's top bar (Alan 2026-12-13: seeing that a conversation finished its change and queued the deploy should not take reading its reply). Failures report as `continuations`; `/status` counts the pending ones. Only with `schedules.enabled`, like the server.
 
 **After the usage limit** (2026-11-28, Alan: a long conversation stopped at his session limit and stayed stopped). When the subscription's limit stops a turn, Claub sets a one-shot schedule that resumes it (`schedules.resumes`, schema 13), so Alan sees it with his schedules and can delete it. `usage_limit.LimitWatch` (in `_Turn`) marks the `TurnResult` `limited` on any of the CLI's three signs (the assistant event's `error: "rate_limit"`, a `rate_limit_event` with status `rejected` that no model reply follows, or a last text that is the notice `You've hit your session limit · resets 6pm (America/New_York)`), with the reset from the event's `resetsAt` or the notice's time. `AgentRuntime._turn_on` calls `on_limited` (`ClaubCore.continue_after_limit`) for `chat`, `quick` and `schedule` turns (not calls, heartbeats or tidy-ups): the one-shot (prompt `usage_limit.RESUME_PROMPT`, in the conversation's topic) is planned a minute after the reset (30 minutes on when none is known) and armed with the scheduler's usual lognormal one-shot jitter; it replaces an earlier one for that conversation, and the reply gets a line saying about when it continues. A new message from the user in the conversation deletes it (`Schedules.resuming`). Its firing runs in that conversation, same session (`ScheduledTurns.handle_scheduled` → `turn_in_conversation`, shared with continuations), not a new one; a turn stopped again sets the next. Only with `schedules.enabled`. Tests: `test_usage_limit.py`.
+
+### Subagents
+
+An agent starts a **subagent** with the `subagents` harness server (`start_subagent`, `message_subagent`,
+`stop_subagent`, `list_subagents`; every process but a subagent's gets it, and a subagent gets no `schedules` or
+`reach` either): a hidden conversation (origin `subagent`, `parent_id` the caller's) in the caller's topic, running on
+the model asked for, so a Claude conversation can hand work to Gemini (`agy`) or Codex and back. It only runs in the
+background; when one of its turns ends, the result goes back to the parent as a `<subagent-notification>`, steered into
+the parent's running turn or run as a parent turn of kind `subagent` after a passing `wake` notice. The parent's
+`subagent` notice carries the subagent's card (protocol 2.35 `Message.subagent`), and its running subagents are among
+its background tasks. At most 4 run per conversation. Design and as-built notes:
+[`docs/superpowers/specs/2026-12-16-subagents-design.md`](docs/superpowers/specs/2026-12-16-subagents-design.md).
 
 ### MCP Servers
 
