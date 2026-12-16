@@ -27,10 +27,10 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from claude_assistant.agent_runtime import Cleared
-from claude_assistant.backends import authentication_message
 from claude_assistant.call_transcript import RECAP_HEADING, RECAP_INTRO, call_transcript
 from claude_assistant.claude_process import AuthenticationError
 from claude_assistant.connector import Notice
+from claude_assistant.providers import authentication_message
 from claude_assistant.store.topics import BadSetting, check_setting
 
 if TYPE_CHECKING:

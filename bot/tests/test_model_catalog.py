@@ -31,7 +31,8 @@ async def test_claude_lists_its_model_picker():
 
 async def test_list_models_asks_claude_code(monkeypatch):
     """Without a CLI: the listing queries `claude` and drops the CLI's own default."""
-    import claude_assistant.model_catalog as catalog
+    import claude_assistant.providers.claude as claude_provider
+    from claude_assistant.providers import AGY, CODEX
 
     async def fake_query(cmd, requests, pick, timeout):
         assert cmd[0] == "claude"
@@ -45,14 +46,14 @@ async def test_list_models_asks_claude_code(monkeypatch):
     async def no_agy(timeout):
         return []
 
-    monkeypatch.setattr(catalog, "_query", fake_query)
-    monkeypatch.setattr(catalog, "_agy_models_safe", no_agy)
-    monkeypatch.setattr(catalog, "_codex_models_safe", no_agy)
+    monkeypatch.setattr(claude_provider, "_query", fake_query)
+    monkeypatch.setattr(AGY, "list_models", no_agy)
+    monkeypatch.setattr(CODEX, "list_models", no_agy)
     assert [(o.value, o.label) for o in await list_models()] == [("sonnet", "Sonnet — Everyday")]
 
 
 async def test_parse_agy_models_deduplicates_efforts_and_prefixes_non_gemini():
-    from claude_assistant.model_catalog import parse_agy_models
+    from claude_assistant.providers.agy import parse_agy_models
 
     sample = (
         "\r⠋ Fetching available models...\r"
@@ -72,8 +73,7 @@ async def test_parse_agy_models_deduplicates_efforts_and_prefixes_non_gemini():
 
 
 async def test_list_models_merges_claude_and_agy(monkeypatch):
-    import claude_assistant.model_catalog as catalog
-    from claude_assistant.model_catalog import ModelOption
+    from claude_assistant.providers import AGY, CLAUDE, CODEX, ModelOption
 
     async def fake_claude(timeout):
         return [ModelOption("sonnet", "Sonnet")]
@@ -84,15 +84,15 @@ async def test_list_models_merges_claude_and_agy(monkeypatch):
     async def fake_codex(timeout):
         return [ModelOption("gpt-6.3-astra", "GPT-6.3 Astra"), ModelOption("sonnet", "duplicate")]
 
-    monkeypatch.setattr(catalog, "_claude_models", fake_claude)
-    monkeypatch.setattr(catalog, "_agy_models_safe", fake_agy)
-    monkeypatch.setattr(catalog, "_codex_models_safe", fake_codex)
+    monkeypatch.setattr(CLAUDE, "list_models", fake_claude)
+    monkeypatch.setattr(AGY, "list_models", fake_agy)
+    monkeypatch.setattr(CODEX, "list_models", fake_codex)
     assert [o.value for o in await list_models()] == ["sonnet", "gemini-4-neon", "agy/claude-opus-5-5", "gpt-6.3-astra"]
 
 
 async def test_codex_options_become_codex_models():
-    from claude_assistant.backends import BACKEND_CODEX
-    from claude_assistant.model_catalog import parse_codex_options
+    from claude_assistant.providers import CODEX
+    from claude_assistant.providers.codex import parse_codex_options
 
     response = {"configOptions": [
         {"id": "reasoning_effort", "options": [{"value": "low", "name": "Low"}]},
@@ -105,12 +105,12 @@ async def test_codex_options_become_codex_models():
     assert [(o.value, o.label) for o in options] == [
         ("gpt-6.3-astra", "GPT-6.3 Astra — Most capable."), ("codex/o9-mini", "o9 mini"),
     ]
-    assert {o.backend for o in options} == {BACKEND_CODEX}
+    assert {o.backend for o in options} == {CODEX.name}
 
 
 async def test_parse_agy_models_handles_tab_separated_piped_output():
     """Non-TTY `agy models` separates slug and display name with a single tab."""
-    from claude_assistant.model_catalog import parse_agy_models
+    from claude_assistant.providers.agy import parse_agy_models
 
     sample = (
         "Fetching available models...\n"
@@ -129,7 +129,7 @@ async def test_parse_agy_models_handles_tab_separated_piped_output():
 
 async def test_get_models_caches_and_invalidates_when_agy_auth_appears(monkeypatch):
     import claude_assistant.model_catalog as catalog
-    from claude_assistant.model_catalog import ModelOption
+    from claude_assistant.providers import ModelOption
 
     catalog.clear_cache()
     calls = 0
@@ -143,7 +143,7 @@ async def test_get_models_caches_and_invalidates_when_agy_auth_appears(monkeypat
         return [ModelOption("opus", "Opus"), ModelOption("gemini-4-neon", "Gemini 4 Neon")]
 
     monkeypatch.setattr(catalog, "list_models", fake_list)
-    monkeypatch.setattr(catalog, "_agy_token_mtime", lambda: token_mtime[0])
+    monkeypatch.setattr(catalog, "_sign_in_mtime", lambda: token_mtime[0])
 
     first = await catalog.get_models()
     second = await catalog.get_models()
@@ -161,7 +161,8 @@ async def test_get_models_caches_and_invalidates_when_agy_auth_appears(monkeypat
 
 async def test_with_pins_puts_the_pinned_models_first_in_their_order():
     """The pinned come first, in the setting's order, marked; the rest keep theirs; unknown pins are skipped."""
-    from claude_assistant.model_catalog import DEFAULT_PINNED_MODELS, ModelOption, with_pins
+    from claude_assistant.model_catalog import DEFAULT_PINNED_MODELS, with_pins
+    from claude_assistant.providers import ModelOption
 
     options = [ModelOption("claude-fable-5-1", "Fable 5.1"), ModelOption("haiku", "Haiku"), ModelOption("sonnet", "Sonnet"),
                ModelOption("opus", "Opus"), ModelOption("gemini-4-carbon", "Carbon"), ModelOption("gemini-4-neon", "Neon")]
@@ -174,7 +175,7 @@ async def test_with_pins_puts_the_pinned_models_first_in_their_order():
 
 async def test_get_models_persists_across_restarts(monkeypatch):
     import claude_assistant.model_catalog as catalog
-    from claude_assistant.model_catalog import ModelOption
+    from claude_assistant.providers import ModelOption
 
     catalog.clear_cache()
     saved: dict[str, str] = {}
@@ -186,7 +187,7 @@ async def test_get_models_persists_across_restarts(monkeypatch):
         return [ModelOption("opus", "Opus 5.5"), ModelOption("gemini-4-neon", "Gemini 4 Neon")]
 
     monkeypatch.setattr(catalog, "list_models", fake_list)
-    monkeypatch.setattr(catalog, "_agy_token_mtime", lambda: 100.0)
+    monkeypatch.setattr(catalog, "_sign_in_mtime", lambda: 100.0)
     catalog.configure_cache(read=lambda: saved.get("k"), write=lambda v: saved.__setitem__("k", v))
 
     first = await catalog.get_models()
@@ -207,7 +208,7 @@ async def test_get_models_stale_while_revalidate_returns_immediately(monkeypatch
     import time
 
     import claude_assistant.model_catalog as catalog
-    from claude_assistant.model_catalog import ModelOption
+    from claude_assistant.providers import ModelOption
 
     catalog.clear_cache()
     now = [10_000.0]
@@ -223,7 +224,7 @@ async def test_get_models_stale_while_revalidate_returns_immediately(monkeypatch
         return [ModelOption("opus", "Opus"), ModelOption("sonnet", "Sonnet")]
 
     monkeypatch.setattr(catalog, "list_models", fake_list)
-    monkeypatch.setattr(catalog, "_agy_token_mtime", lambda: None)
+    monkeypatch.setattr(catalog, "_sign_in_mtime", lambda: None)
     monkeypatch.setattr(time, "time", lambda: now[0])
 
     first = await catalog.get_models(ttl=60.0)
@@ -246,10 +247,10 @@ async def test_get_models_stale_while_revalidate_returns_immediately(monkeypatch
 
 async def test_get_models_keeps_last_good_cache_on_refresh_failure_or_agy_hiccup(monkeypatch):
     import claude_assistant.model_catalog as catalog
-    from claude_assistant.model_catalog import ModelOption
+    from claude_assistant.providers import AGY, ModelOption
 
     catalog.clear_cache()
-    monkeypatch.setattr(catalog, "_agy_token_mtime", lambda: 555.0)
+    monkeypatch.setattr(catalog, "_sign_in_mtime", lambda: 555.0)
 
     async def initial(timeout=30):
         return [ModelOption("opus", "Opus"), ModelOption("gemini-4-neon", "Gemini 4 Neon")]
@@ -268,7 +269,7 @@ async def test_get_models_keeps_last_good_cache_on_refresh_failure_or_agy_hiccup
     async def broken_agy(timeout):
         raise RuntimeError("agy transient failure")
 
-    monkeypatch.setattr(catalog, "_agy_models", broken_agy)
-    kept_agy = await catalog._agy_models_safe(5)
+    monkeypatch.setattr(AGY, "list_models", broken_agy)
+    kept_agy = await catalog._listed(AGY, 5)
     assert [m.value for m in kept_agy] == ["gemini-4-neon"]
     catalog.clear_cache()

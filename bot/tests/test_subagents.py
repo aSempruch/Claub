@@ -298,7 +298,7 @@ def test_the_server_tools(h) -> None:
 @pytest.mark.parametrize("model, backend", [("gemini-3-pro", "agy"), ("agy/gemini-3-flash", "agy"),
                                             ("gpt-5.6-luna", "codex"), ("sonnet", "claude")])
 def test_the_model_asked_for_picks_the_subagents_backend(h, model, backend) -> None:
-    from claude_assistant.backends import backend_of
+    from claude_assistant.providers import backend_of
 
     parent = _parent(h)
     h.scripts.set(None, [{"run_s": 30}])

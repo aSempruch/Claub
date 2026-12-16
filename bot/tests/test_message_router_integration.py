@@ -7,7 +7,7 @@ import os
 
 import pytest
 
-from claude_assistant.backends import DEFAULT_TRIAGE_MODEL
+from claude_assistant.providers.claude import TRIAGE_MODEL
 from claude_assistant.message_router import ClaudeRouter, TopicCandidate
 
 pytestmark = pytest.mark.skipif(os.environ.get("CLAUDE_INTEGRATION_TEST") != "1", reason="Set CLAUDE_INTEGRATION_TEST=1 to run")
@@ -16,6 +16,6 @@ pytestmark = pytest.mark.skipif(os.environ.get("CLAUDE_INTEGRATION_TEST") != "1"
 def test_the_real_router_picks_the_topic_that_fits() -> None:
     topics = [TopicCandidate("t_shop", "Shopping", "groceries, things to buy"),
               TopicCandidate("t_money", "Investing", "index funds, the Roth IRA")]
-    decision = asyncio.run(ClaudeRouter(DEFAULT_TRIAGE_MODEL, generated=True, timeout_s=30).decide(
+    decision = asyncio.run(ClaudeRouter(TRIAGE_MODEL, generated=True, timeout_s=30).decide(
         "Add paper towels and oat milk to the list", topics, []))
     assert decision.topic_id == "t_shop" and decision.conversation_id is None

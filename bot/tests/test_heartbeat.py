@@ -16,6 +16,7 @@ from claude_assistant.heartbeat import (
     render_state_bundle,
     run_triage,
 )
+from claude_assistant.providers import AGY, CLAUDE
 from claude_assistant.quiet_hours import QuietHours
 
 
@@ -322,7 +323,7 @@ async def test_run_triage_logs_stdout_when_stderr_is_empty(caplog) -> None:
     import logging
     notice = b"You've hit your session limit \xc2\xb7 resets 5pm (America/New_York)\n"
     with caplog.at_level(logging.WARNING), \
-         patch("claude_assistant.backends.agy_available", return_value=False), \
+         patch.object(AGY, "available", return_value=False), \
          patch("asyncio.create_subprocess_exec", AsyncMock(return_value=_fake_proc(notice, returncode=1))):
         assert await run_triage("prompt", model="claude-haiku-4-5-20251001") is None
     assert any("session limit" in r.message for r in caplog.records)
@@ -331,45 +332,42 @@ async def test_run_triage_logs_stdout_when_stderr_is_empty(caplog) -> None:
 @pytest.mark.asyncio
 async def test_run_triage_falls_back_to_agy_on_claude_usage_limit() -> None:
     """When Claude hits its session limit and agy is signed in, one-shots retry on Gemini."""
-    from claude_assistant.backends import DEFAULT_AGY_TRIAGE_MODEL
     notice = b"You've hit your session limit \xc2\xb7 resets 5pm (America/New_York)\n"
     procs = [_fake_proc(notice, returncode=1), _fake_proc(b"Model Switching\n", returncode=0)]
-    with patch("claude_assistant.backends.agy_available", return_value=True), \
+    with patch.object(AGY, "available", return_value=True), \
          patch("asyncio.create_subprocess_exec", AsyncMock(side_effect=procs)) as spawn:
         out = await run_triage("Name this", model="claude-haiku-4-5-20251001", extra_args=("--tools", ""))
     assert out == "Model Switching\n"
     assert spawn.call_count == 2
     assert spawn.call_args_list[0].args[0] == "claude"
     assert spawn.call_args_list[1].args == (
-        "agy", "--output-format", "text", "--disable-slash-commands", "--model", DEFAULT_AGY_TRIAGE_MODEL,
+        "agy", "--output-format", "text", "--disable-slash-commands", "--model", AGY.triage_model,
     )
 
 
 @pytest.mark.asyncio
 async def test_run_triage_falls_back_to_claude_on_agy_usage_limit() -> None:
     """Symmetrically, an agy quota notice falls back to Claude when available."""
-    from claude_assistant.backends import DEFAULT_TRIAGE_MODEL
     notice = b"RESOURCE_EXHAUSTED: quota exceeded\n"
     procs = [_fake_proc(b"", returncode=1, stderr=notice), _fake_proc(b"OK\n", returncode=0)]
-    with patch("claude_assistant.backends.shutil.which", return_value="/usr/bin/claude"), \
+    with patch("claude_assistant.providers.claude.shutil.which", return_value="/usr/bin/claude"), \
          patch("asyncio.create_subprocess_exec", AsyncMock(side_effect=procs)) as spawn:
         out = await run_triage("prompt", model="gemini-4-hydrogen-low")
     assert out == "OK\n"
     assert spawn.call_count == 2
     assert spawn.call_args_list[0].args[0] == "agy"
-    assert spawn.call_args_list[1].args == ("claude", "-p", "--model", DEFAULT_TRIAGE_MODEL, "--no-session-persistence")
+    assert spawn.call_args_list[1].args == ("claude", "-p", "--model", CLAUDE.triage_model, "--no-session-persistence")
 
 
 def test_triage_model_for_matches_conversation_backend() -> None:
-    from claude_assistant.backends import BACKEND_AGY, BACKEND_CLAUDE
-    from claude_assistant.backends import DEFAULT_AGY_TRIAGE_MODEL, DEFAULT_TRIAGE_MODEL, triage_model_for
-    with patch("claude_assistant.backends.agy_available", return_value=True):
-        assert triage_model_for(DEFAULT_TRIAGE_MODEL, BACKEND_AGY) == DEFAULT_AGY_TRIAGE_MODEL
-        assert triage_model_for(DEFAULT_TRIAGE_MODEL, BACKEND_CLAUDE) == DEFAULT_TRIAGE_MODEL
+    from claude_assistant.providers import triage_model_for
+    with patch.object(AGY, "available", return_value=True):
+        assert triage_model_for(CLAUDE.triage_model, AGY.name) == AGY.triage_model
+        assert triage_model_for(CLAUDE.triage_model, CLAUDE.name) == CLAUDE.triage_model
         # An explicit CLAUB_HEARTBEAT_MODEL override stays respected.
-        assert triage_model_for("my-custom-small", BACKEND_AGY) == "my-custom-small"
-    with patch("claude_assistant.backends.agy_available", return_value=False):
-        assert triage_model_for(DEFAULT_TRIAGE_MODEL, BACKEND_AGY) == DEFAULT_TRIAGE_MODEL
+        assert triage_model_for("my-custom-small", AGY.name) == "my-custom-small"
+    with patch.object(AGY, "available", return_value=False):
+        assert triage_model_for(CLAUDE.triage_model, AGY.name) == CLAUDE.triage_model
 
 
 from claude_assistant.firing_history import FiringHistory

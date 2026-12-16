@@ -55,7 +55,6 @@ from claude_assistant import speech
 from claude_assistant.access import AppAuth
 from claude_assistant.agent_process import AuthenticationError
 from claude_assistant.agent_runtime import Cleared
-from claude_assistant.backends import authentication_message
 from claude_assistant.app_activity import LiveTurn
 from claude_assistant.app_files import AppFiles
 from claude_assistant.app_v2 import AppV2
@@ -68,6 +67,7 @@ from claude_assistant.file_sender import extract_files
 from claude_assistant.idle_compaction import Compacted
 from claude_assistant.notifications import Notifications, failing_notice
 from claude_assistant.pages import FilePolicy, PageHost
+from claude_assistant.providers import authentication_message
 from claude_assistant.push import PushSender
 from claude_assistant.reach import ReachStore, Reminder
 from claude_assistant.reply_summary import split_summary

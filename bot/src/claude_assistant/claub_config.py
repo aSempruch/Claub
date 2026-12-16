@@ -12,7 +12,15 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from .config import check_app_auth, check_bind, check_directory, check_pass_env, check_permission_mode, load_config
+from .config import (
+    VOICE_MODEL_KEYS,
+    check_app_auth,
+    check_bind,
+    check_directory,
+    check_pass_env,
+    check_permission_mode,
+    load_config,
+)
 from .claude_process import GENERATED_MARKER
 from .embedded_mcp import HARNESS_SERVERS
 
@@ -172,7 +180,7 @@ def _common(raw, context):
         if key in raw:
             result[key] = _string(raw[key], f'{context}.{key}')
     if 'voice_models' in raw:
-        models = _object(raw['voice_models'], f'{context}.voice_models', {'claude', 'agy', 'gemini'})
+        models = _object(raw['voice_models'], f'{context}.voice_models', set(VOICE_MODEL_KEYS))
         result['voice_models'] = {key: _string(value, f'{context}.voice_models.{key}') for key, value in models.items()}
     if 'voice_name' in raw:
         result['voice_name'] = _string(raw['voice_name'], f'{context}.voice_name')

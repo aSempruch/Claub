@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from claude_assistant.backends import authentication_message
+from claude_assistant.providers import authentication_message
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.claude_process import AuthenticationError

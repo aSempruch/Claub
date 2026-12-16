@@ -29,10 +29,10 @@ from pathlib import Path
 
 
 from claude_assistant.archive import ConversationArchive
-from claude_assistant.backends import backend_of, triage_argv, triage_fallback_model
 from claude_assistant.firing_history import FiringHistory
 from claude_assistant.health import Health
 from claude_assistant.memory_tidy import tidy_due
+from claude_assistant.providers import backend_of, triage_argv, triage_fallback_model
 from claude_assistant.quiet_hours import QuietHours
 from claude_assistant.schedule_store import ScheduleStore
 from claude_assistant.usage_limit import is_notice

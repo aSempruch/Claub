@@ -37,7 +37,6 @@ from pathlib import Path
 import uvicorn
 
 from claude_assistant.agent_runtime import AGENT_DIED, AgentRuntime, Cleared
-from claude_assistant.backends import DEFAULT_TRIAGE_MODEL, authentication_message, backend_of, triage_model_for
 from claude_assistant.bridge_links import BridgeLinks
 from claude_assistant.browser import BrowserLeases
 from claude_assistant.claude_process import AuthenticationError
@@ -46,6 +45,7 @@ from claude_assistant.connector import Connector, Notice, TurnOutcome
 from claude_assistant.continuations import ContinuationLane
 from claude_assistant.cron_compat import zone as cron_zone
 from claude_assistant.daily_backup import DailyBackup
+from claude_assistant.providers import FALLBACK, authentication_message, backend_of, triage_model_for
 from claude_assistant.usage_limit import LIMIT_RETRY_S, RESUME_PROMPT
 from claude_assistant.embedded_mcp import combine_mcp_apps, create_voice_server, secret_endpoint
 from claude_assistant.file_sender import extract_files
@@ -142,8 +142,8 @@ class ClaubCore:
         self.reach_engine = ReachEngine(self, reach)
         runtime.models.model_efforts = self.reach_engine.model_efforts
         # The one-shot calls' model (thread titles, the message router, heartbeat triage): CLAUB_HEARTBEAT_MODEL,
-        # else the CLI's ``haiku`` alias (its newest Haiku).
-        self.small_model = validate_model(os.environ.get("CLAUB_HEARTBEAT_MODEL") or DEFAULT_TRIAGE_MODEL)
+        # else the fallback provider's (Claude Code's ``haiku`` alias, its newest Haiku).
+        self.small_model = validate_model(os.environ.get("CLAUB_HEARTBEAT_MODEL") or FALLBACK.triage_model)
 
         self._connectors: list[Connector] = []
         self._started = False
@@ -174,7 +174,8 @@ class ClaubCore:
         self.secrets: SecretRequests | None = None
 
     def small_model_for(self, agent: str | None = None, conv: str | None = None) -> str | None:
-        """One-shot model for *agent* / *conv*: matches ``agy`` conversations to a fast Gemini model when available."""
+        """One-shot model for *agent* / *conv*: a conversation on a provider with its own one-shot model (``agy``'s
+        fast Gemini model) uses that one when available."""
         if agent is None:
             return self.small_model
         return triage_model_for(self.small_model, backend_of(self.runtime.models.effective_model(agent, conv)))

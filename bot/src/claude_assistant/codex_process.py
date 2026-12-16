@@ -22,8 +22,8 @@ from typing import Any
 from .acp_client import AcpClient, AcpError, AcpUpdate
 from .acp_process import AcpAgentProcess
 from .agent_process import ConfigurationError
-from .backends import BACKEND_CODEX, cli_model_of
-from .subscription_usage import codex_quota_reset
+from .providers import cli_model_of
+from .providers.codex import FAMILY, NAME, PREFIX, USAGE_EVENT, codex_quota_reset
 from .turn_events import TurnResult
 
 log = logging.getLogger(__name__)
@@ -84,7 +84,7 @@ def _effort_option_id(options: dict[str, dict[str, Any]]) -> str | None:
 class CodexProcess(AcpAgentProcess):
     """Persistent ``codex-acp`` process for one Claub conversation."""
 
-    backend: str = BACKEND_CODEX
+    backend: str = NAME
     supports_idle_compaction: bool = False
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -152,7 +152,7 @@ class CodexProcess(AcpAgentProcess):
                 except AcpError as exc:
                     log.debug("Codex could not set %s=%r for %s: %s", oid, effort, self.agent_name, exc.error_message)
         if isinstance(current, str) and current:
-            self._turn_model = f"{BACKEND_CODEX}/{current}" if not current.startswith("gpt-") else current
+            self._turn_model = f"{PREFIX}{current}" if not current.startswith(FAMILY) else current
 
     def _decide_permission(self, params: dict[str, Any]) -> dict[str, Any]:
         """Codex asks only to leave its sandbox: full access never asks; otherwise refuse (unattended)."""
@@ -176,7 +176,7 @@ class CodexProcess(AcpAgentProcess):
         if self.on_rate_limit is None or not isinstance(snapshot, dict):
             return
         try:
-            self.on_rate_limit({"type": "codex_quota", "payload": snapshot})
+            self.on_rate_limit({"type": USAGE_EVENT, "payload": snapshot})
         except Exception:
             log.exception("Recording Codex quota failed")
 

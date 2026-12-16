@@ -15,27 +15,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .providers import PROVIDERS
+
 # The longest ``ToolInfo.detail``.
 DETAIL_CHARS = 90
-# The argument that best says what a call is about, per built-in tool (Claude Code & Antigravity CLI).
-_DETAIL_KEYS = {
-    "Read": "file_path", "Write": "file_path", "Edit": "file_path",
-    "MultiEdit": "file_path", "NotebookEdit": "notebook_path",
-    "Glob": "pattern", "Grep": "pattern", "WebSearch": "query", "WebFetch": "url",
-    "Bash": "command", "Skill": "skill", "Task": "description", "Agent": "description",
-    # Antigravity CLI (agy) built-ins
-    "read_file": "Path", "view_file": "AbsolutePath", "write_file": "Path", "write_to_file": "TargetFile",
-    "edit_file": "Path", "replace_file_content": "TargetFile", "multi_replace_file_content": "TargetFile",
-    "list_dir": "DirectoryPath", "find_by_name": "Pattern", "grep_search": "Query",
-    "run_command": "CommandLine", "search_web": "query", "read_url": "Url", "read_url_content": "Url",
-    "invoke_subagent": "Role",
-}
-_PATH_KEYS = {"file_path", "notebook_path", "path", "Path", "AbsolutePath", "TargetFile", "DirectoryPath"}
+# The argument that best says what a call is about, per built-in tool of every provider.
+_DETAIL_KEYS = {tool: key for provider in PROVIDERS for tool, key in provider.tool_detail_keys.items()}
+# Arguments that name a file (``path``: any other tool's).
+_PATH_KEYS = {"path", *(key for provider in PROVIDERS for key in provider.tool_path_keys)}
 # Tools that change a file.
-_CHANGING_TOOLS = {
-    "Write", "Edit", "MultiEdit", "NotebookEdit",
-    "write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content",
-}
+_CHANGING_TOOLS = {tool for provider in PROVIDERS for tool in provider.changing_tools}
 # The remote-workspace MCP server's tools mirror the built-in ones on another host, so a call of one
 # is drawn as that built-in tool on its workspace: tool -> (the built-in it mirrors, its detail key).
 # A server by another name, or none at all, is an ordinary MCP server.

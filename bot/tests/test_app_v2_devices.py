@@ -173,9 +173,10 @@ def test_patch_settings_sets_quiet_hours_and_escalation_and_announces_it(h) -> N
 def test_patch_settings_chooses_the_pinned_models_which_models_lists_first(h, monkeypatch) -> None:
     """``pinned_models`` (2.24): Opus, Sonnet and Gemini 4 Neon until changed; ``GET /models`` follows it."""
     from claude_assistant import model_catalog
+    from claude_assistant.providers import ModelOption
 
     async def fake_get_models(*, force: bool = False):
-        return [model_catalog.ModelOption(v, v) for v in ("opus", "claude-fable-5-1", "haiku", "sonnet", "gemini-4-neon")]
+        return [ModelOption(v, v) for v in ("opus", "claude-fable-5-1", "haiku", "sonnet", "gemini-4-neon")]
 
     monkeypatch.setattr(model_catalog, "get_models", fake_get_models)
     assert h.get("/settings").json()["pinned_models"] == ["opus", "sonnet", "gemini-4-neon"]

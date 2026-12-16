@@ -15,11 +15,11 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from claude_assistant.agent_runtime import Cleared
-from claude_assistant.backends import authentication_message
 from claude_assistant.claude_process import AuthenticationError
 from claude_assistant.connector import Connector, Notice
 from claude_assistant.continuations import continuation_wake, restart_wake, restart_wake_prompt
 from claude_assistant.memory_tidy import tidy_prompt, tidy_since
+from claude_assistant.providers import authentication_message
 from claude_assistant.store import Continuation
 
 if TYPE_CHECKING:

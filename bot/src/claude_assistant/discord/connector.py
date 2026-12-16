@@ -14,7 +14,6 @@ import aiohttp
 import discord
 from discord import app_commands
 
-from claude_assistant.backends import authentication_message
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.claude_process import AuthenticationError
 from claude_assistant.config import validate_model
@@ -25,7 +24,8 @@ from claude_assistant.discord.chunker import chunk_message
 from claude_assistant.discord.router import Router
 from claude_assistant.discord.voice import DiscordVoiceEndpoint
 from claude_assistant.file_sender import extract_files
-from claude_assistant.model_catalog import ModelOption, list_models, with_pins
+from claude_assistant.model_catalog import list_models, with_pins
+from claude_assistant.providers import ModelOption, authentication_message
 from claude_assistant.reach import Reminder
 from claude_assistant.reply_summary import flatten
 from claude_assistant.thread_titles import generate_title, provisional_title

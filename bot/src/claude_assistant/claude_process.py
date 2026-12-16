@@ -48,10 +48,10 @@ from .agent_process import (
     tool_silence,
 )
 from . import browser
-from .backends import BACKEND_CLAUDE
 from .embedded_mcp import HARNESS_SERVERS
 from .grants import process_env, tool_server
 from .instructions import ChainTopic
+from .providers.claude import NAME
 from .remote import (
     Remote,
     redact_secrets,
@@ -432,7 +432,7 @@ class AgentProcess:
     its own persistent process that stays alive between messages.
     """
 
-    backend: str = BACKEND_CLAUDE
+    backend: str = NAME
     supports_idle_compaction: bool = True
 
     def __init__(

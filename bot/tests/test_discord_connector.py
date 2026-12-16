@@ -15,7 +15,7 @@ from claude_assistant.voice_calls import VOICE_DEBRIEF_EMPTY, VOICE_DEBRIEF_FAIL
 from claude_assistant.connector import Connector, Request, TurnOutcome
 from claude_assistant.discord.connector import DiscordConnector, _Progress
 from claude_assistant.config import AssistantConfig
-from claude_assistant.model_catalog import ModelOption
+from claude_assistant.providers import ModelOption
 from claude_assistant.store import Store
 from tests.fakes import Said, _FakeProcess, _compacting_build, _fake_build, _live_process, _ticks, make_topics, place
 

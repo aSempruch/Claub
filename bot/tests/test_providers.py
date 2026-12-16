@@ -1,0 +1,100 @@
+"""The providers: the routing table and looking a provider up by model or by name."""
+from __future__ import annotations
+
+from unittest.mock import patch
+
+import pytest
+
+from claude_assistant.agy_process import AgyProcess
+from claude_assistant.claude_process import AgentProcess
+from claude_assistant.codex_process import CodexProcess
+from claude_assistant.config import AssistantConfig, resolve_voice_model
+from claude_assistant.providers import (
+    AGY,
+    CLAUDE,
+    CODEX,
+    FALLBACK,
+    PROVIDERS,
+    authentication_message,
+    listing_order,
+    named,
+    provider_for,
+    route,
+    triage_argv,
+    triage_fallback_model,
+)
+
+
+@pytest.mark.parametrize(("model", "provider", "cli_model"), [
+    # No model, or a blank one: the fallback with the CLI's own default.
+    (None, CLAUDE, None),
+    ("", CLAUDE, None),
+    ("   ", CLAUDE, None),
+    # agy's prefix: the rest is the CLI model, stripped; the prefix alone is agy's default.
+    ("agy/gemini-4-carbon", AGY, "gemini-4-carbon"),
+    ("AGY/ claude-opus-5-5 ", AGY, "claude-opus-5-5"),
+    ("agy/", AGY, None),
+    # agy's family: passed on as it is (case kept).
+    ("gemini-4-neon", AGY, "gemini-4-neon"),
+    ("Gemini-4-Hydrogen-Low", AGY, "Gemini-4-Hydrogen-Low"),
+    # Codex's prefix and family.
+    ("codex/o9", CODEX, "o9"),
+    ("Codex/gpt-6.2-sol", CODEX, "gpt-6.2-sol"),
+    ("codex/", CODEX, None),
+    ("gpt-6.3-astra", CODEX, "gpt-6.3-astra"),
+    ("GPT-6.3-astra", CODEX, "GPT-6.3-astra"),
+    # Anything else is Claude's, stripped.
+    ("opus", CLAUDE, "opus"),
+    (" claude-opus-5-5 ", CLAUDE, "claude-opus-5-5"),
+    ("gemini", CLAUDE, "gemini"),
+    ("gpt", CLAUDE, "gpt"),
+    ("my-agy/x", CLAUDE, "my-agy/x"),
+])
+def test_routing_table(model, provider, cli_model) -> None:
+    assert route(model) == (provider, cli_model)
+    assert provider_for(model) is provider
+
+
+def test_claude_is_last_and_the_fallback() -> None:
+    assert PROVIDERS[-1] is CLAUDE is FALLBACK
+    assert CLAUDE.prefix is None and CLAUDE.families == ()
+    assert listing_order() == (CLAUDE, AGY, CODEX)
+    assert len({p.name for p in PROVIDERS}) == len(PROVIDERS)
+
+
+def test_named_looks_up_the_stored_backend() -> None:
+    assert [named(name) for name in ("claude", "agy", "codex")] == [CLAUDE, AGY, CODEX]
+    assert named("gemini") is None and named(None) is None
+
+
+def test_each_provider_names_its_process_class() -> None:
+    assert CLAUDE.process_class() is AgentProcess
+    assert AGY.process_class() is AgyProcess
+    assert CODEX.process_class() is CodexProcess
+    for provider in PROVIDERS:
+        assert provider.process_class().backend == provider.name
+
+
+def test_credential_messages_by_name_with_the_fallback_for_any_other() -> None:
+    assert "agy acp --login" in authentication_message("agy")
+    assert "codex login --device-auth" in authentication_message("codex")
+    assert authentication_message("claude") == authentication_message() == authentication_message("other")
+    assert "claude auth status" in authentication_message()
+
+
+def test_codex_one_shots_run_on_claude_and_fall_back_nowhere() -> None:
+    assert triage_argv("gpt-6.3-astra", "p", ()) == [
+        "claude", "-p", "--model", "gpt-6.3-astra", "--no-session-persistence",
+    ]
+    assert triage_argv("agy/x", " ", ()) is None
+    with patch.object(AGY, "available", return_value=True):
+        assert triage_fallback_model("gpt-6.3-astra") is None
+        assert triage_fallback_model("haiku") == AGY.triage_model
+
+
+def test_voice_models_by_provider_keys() -> None:
+    cfg = AssistantConfig(voice_models={"claude": "haiku", "agy": "gemini-4-carbon", "gemini": "gemini-4-hydrogen"})
+    assert resolve_voice_model(cfg, None, backend="agy") == "gemini-4-carbon"
+    assert resolve_voice_model(cfg, None, backend="codex") == "haiku"
+    assert resolve_voice_model(cfg, None, backend=None) == "haiku"
+    assert resolve_voice_model(AssistantConfig(voice_models={"claude": "haiku"}), None, backend="agy") is None

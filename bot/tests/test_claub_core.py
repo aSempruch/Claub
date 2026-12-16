@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from claude_assistant.backends import authentication_message
+from claude_assistant.providers import authentication_message
 from claude_assistant.turn_events import ToolUse, TurnResult
 from claude_assistant import (
     bridge_links, browser, claub_core, connector, daily_backup, reach_engine, scheduled_turns, voice_calls,

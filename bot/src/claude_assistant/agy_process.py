@@ -16,7 +16,8 @@ from typing import Any
 from .acp_client import AcpClient, AcpError
 from .acp_process import AcpAgentProcess
 from .agy_policy import POLICY_ENV_VAR, build_policy, evaluate_tool_call
-from .backends import BACKEND_AGY, cli_model_of
+from .providers import cli_model_of
+from .providers.agy import NAME, USAGE_EVENT, agy_quota_reset
 from .turn_events import TurnResult
 
 log = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ def _pick_option(options: Sequence[dict[str, Any]], kinds: tuple[str, ...]) -> d
 class AgyProcess(AcpAgentProcess):
     """Persistent Antigravity CLI (``agy acp``) process for one Claub conversation."""
 
-    backend: str = BACKEND_AGY
+    backend: str = NAME
     supports_idle_compaction: bool = False
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -218,14 +219,12 @@ class AgyProcess(AcpAgentProcess):
             return None
 
     async def _quota_reset_after_limit(self) -> float | None:
-        from .subscription_usage import agy_quota_reset  # noqa: PLC0415
-
         payload = await self._query_agy_usage()
         if payload is None:
             return None
         if self.on_rate_limit is not None:
             try:
-                self.on_rate_limit({"type": "agy_usage", "payload": payload})
+                self.on_rate_limit({"type": USAGE_EVENT, "payload": payload})
             except Exception:
                 log.exception("Recording agy usage failed")
         return agy_quota_reset(payload)
@@ -244,7 +243,7 @@ class AgyProcess(AcpAgentProcess):
             payload = await self._query_agy_usage()
             if payload is not None and self.on_rate_limit is not None:
                 try:
-                    self.on_rate_limit({"type": "agy_usage", "payload": payload})
+                    self.on_rate_limit({"type": USAGE_EVENT, "payload": payload})
                 except Exception:
                     log.exception("Recording agy subscription usage failed")
 

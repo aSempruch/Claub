@@ -9,7 +9,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from claude_assistant.claude_process import AgentProcess
-from claude_assistant.subscription_usage import UsageTracker, Window, from_event
+from claude_assistant.providers import Window
+from claude_assistant.providers.claude import from_event
+from claude_assistant.subscription_usage import SubscriptionUsage, UsageTracker
 from tests.fakes import V2Harness, v2_valid
 
 # As CLI 2.1.332 wrote it on a setup-token credential.
@@ -30,7 +32,7 @@ def test_a_rate_limit_event_gives_both_windows() -> None:
     usage = from_event(EVENT, 100.0)
     assert usage is not None and usage.observed_at == 100.0
     assert usage.windows == {"five_hour": Window(0.16, 1795870200.0), "seven_day": Window(0.58, 1796025600.0)}
-    frame = usage.to_json()
+    frame = SubscriptionUsage(usage.windows, usage.observed_at).to_json()
     v2_valid("ServerFrame", frame)
     assert frame == {"type": "usage", "observed_at": 100.0,
                      "five_hour": {"utilization": 0.16, "resets_at": 1795870200.0},
@@ -52,7 +54,8 @@ def test_other_events_and_bad_windows_give_none(event) -> None:
 def test_one_window_alone_leaves_the_other_null() -> None:
     event = {"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": {
         "seven_day": {"utilization": 0.5, "resetsAt": 10}}}}
-    frame = from_event(event, 1.0).to_json()
+    usage = from_event(event, 1.0)
+    frame = SubscriptionUsage(usage.windows, usage.observed_at).to_json()
     v2_valid("ServerFrame", frame)
     assert frame["five_hour"] is None and frame["seven_day"] == {"utilization": 0.5, "resets_at": 10.0}
 
@@ -144,7 +147,7 @@ AGY_USAGE_PAYLOAD = {
 
 
 def test_agy_usage_parsing_and_multi_provider_tracker(tmp_path: Path) -> None:
-    from claude_assistant.subscription_usage import agy_quota_reset, from_agy_usage
+    from claude_assistant.providers.agy import agy_quota_reset, from_agy_usage
 
     prov = from_agy_usage(AGY_USAGE_PAYLOAD, 200.0)
     assert prov is not None and prov.label == "Gemini"

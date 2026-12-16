@@ -18,11 +18,8 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from claude_assistant import browser
-from claude_assistant.agy_process import AgyProcess
-from claude_assistant.backends import BACKEND_AGY, BACKEND_CODEX, backend_of
 from claude_assistant.call_transcript import RECAP_HEADING, RECAP_INTRO, call_transcript
 from claude_assistant.claude_process import AgentProcess, ConfigurationError, generated_config
-from claude_assistant.codex_process import CodexProcess
 from claude_assistant.config import AssistantConfig, resolve_voice_model
 from claude_assistant.embedded_mcp import HARNESS_SERVERS, HarnessAuth, harness_mcp_config
 from claude_assistant.grants import Granted, granted, reference_env, without_stdio
@@ -30,6 +27,7 @@ from claude_assistant.instructions import ChainTopic
 from claude_assistant.layout import KEEP_WHOLE, Layout
 from claude_assistant.machines import MissingMachine, host_of, reset_run_dir, run_dir
 from claude_assistant.model_choice import ModelChoice, resolve_effort, resolve_model
+from claude_assistant.providers import backend_of, provider_for
 from claude_assistant.remote import REMOTE_PERMISSION_MODE, REMOTE_PORTS, Remote
 from claude_assistant.secret_requests import secret_env
 from claude_assistant.store import Store
@@ -113,7 +111,7 @@ def build_agent_process(
     )
     compact_pct = None if default_compaction else (
         (settings.compact_pct if settings else None) or config.compact_pct)
-    process_cls = {BACKEND_AGY: AgyProcess, BACKEND_CODEX: CodexProcess}.get(backend_of(model), AgentProcess)
+    process_cls = provider_for(model).process_class()
     return process_cls(
         config_dir=config_dir,
         host_config=remote is not None or not generated_config(config_dir),

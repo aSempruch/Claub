@@ -22,7 +22,6 @@ from typing import Any
 
 from claude_assistant import browser
 from claude_assistant.archive import ArchiveRegistry
-from claude_assistant.backends import BACKEND_CLAUDE, backend_of
 from claude_assistant.claude_process import (
     AgentProcess, AuthenticationError, BackgroundTask, ConfigurationError,
     OwnTurnFailed, ResumeFailed, TurnTimedOut,
@@ -37,6 +36,7 @@ from claude_assistant.idle_compaction import IDLE_S, LATEST_S, MIN_CONTEXT_PCT, 
 from claude_assistant.layout import Layout
 from claude_assistant.model_choice import ModelChoice
 from claude_assistant.process_builder import Fingerprint, ProcessBuilder
+from claude_assistant.providers import FALLBACK, backend_of
 from claude_assistant.reply_summary import flatten
 from claude_assistant.store import Store
 from claude_assistant.store.ids import new_id
@@ -1353,7 +1353,7 @@ class AgentRuntime:
     def _keep_session(self, conv: str, process: AgentProcess, generation: int) -> None:
         """Store the session *process* ran *conv*'s turn in, for the *generation* the turn began in."""
         if process.session_id:
-            backend = getattr(process, "backend", BACKEND_CLAUDE)
+            backend = getattr(process, "backend", FALLBACK.name)
             self.store.sessions.set(conv, process.session_id, str(process.cwd), generation=generation, backend=backend)
 
     def _turn_done(self, slot: _Slot, process: AgentProcess, generation: int) -> None:
@@ -1521,7 +1521,7 @@ class AgentRuntime:
                 return None
             self.health.ok(f"idle_compaction:{agent_name}")
             if process.session_id:
-                backend = getattr(process, "backend", BACKEND_CLAUDE)
+                backend = getattr(process, "backend", FALLBACK.name)
                 self.store.sessions.set(conv, process.session_id, str(process.cwd), backend=backend)
         if result.strip():
             log.info("Idle compaction of %s did nothing: %s", conv, result.strip())

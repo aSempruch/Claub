@@ -25,6 +25,8 @@ import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .providers import listing_order
+
 # A resume one-shot's prompt (the user sees it in the schedules list).
 RESUME_PROMPT = (
     "Continue after the usage limit: your last turn in this conversation stopped at the subscription's limit "
@@ -34,10 +36,9 @@ RESUME_PROMPT = (
 # When the turn is tried again if the limit named no reset.
 LIMIT_RETRY_S = 30 * 60
 
-# "You've hit your session limit · resets 6pm (America/New_York)"; also weekly ("resets Dec 2, 5pm (…)"),
-# plus Antigravity/Gemini quota exhaustion notices.
+# Any provider's notice (``Provider.limit_notices``), then the rest of its line.
 _NOTICE = re.compile(
-    r"^(?:You[’']ve hit your [^\n]*?limit\b|(?:quota|rate limit) exceeded\b|RESOURCE_EXHAUSTED\b)(?P<rest>[^\n]*)",
+    r"^(?:" + "|".join(n for provider in listing_order() for n in provider.limit_notices) + r")(?P<rest>[^\n]*)",
     re.IGNORECASE,
 )
 _RESETS = re.compile(

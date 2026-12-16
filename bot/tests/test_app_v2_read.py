@@ -119,12 +119,13 @@ def test_sync_names_the_protocol_and_the_capabilities(h) -> None:
 
 def test_models_returns_catalog(h, monkeypatch) -> None:
     from claude_assistant import model_catalog
+    from claude_assistant.providers import ModelOption
 
     async def fake_get_models(*, force: bool = False):
         return [
-            model_catalog.ModelOption("opus", "Opus 5.5"),
-            model_catalog.ModelOption("gemini-4-neon", "Gemini 4 Neon"),
-            model_catalog.ModelOption("haiku", "Haiku"),
+            ModelOption("opus", "Opus 5.5"),
+            ModelOption("gemini-4-neon", "Gemini 4 Neon"),
+            ModelOption("haiku", "Haiku"),
         ]
 
     monkeypatch.setattr(model_catalog, "get_models", fake_get_models)

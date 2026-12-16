@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from claude_assistant.backends import authentication_message
+from claude_assistant.providers import authentication_message
 from claude_assistant.idle_compaction import Compacted
 from claude_assistant.turn_events import Narration, TurnResult
 from claude_assistant.agent_runtime import AgentRuntime

@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import yaml
 
 from claude_assistant.instructions import skill_metadata
+from claude_assistant.providers import FALLBACK, listing_order, named
 from claude_assistant.quiet_hours import QuietHours
 
 log = logging.getLogger(__name__)
@@ -199,13 +200,15 @@ class AssistantConfig:
     router_enabled: bool = True
 
 
-VOICE_MODEL_BACKENDS = frozenset({"claude", "agy", "gemini"})
+# ``voice_models``' keys: each provider's (``Provider.voice_model_keys``).
+VOICE_MODEL_KEYS = tuple(key for provider in listing_order() for key in provider.voice_model_keys)
 
 
 def _voice_models(raw: dict, context: str) -> dict[str, str]:
     models = raw["voice_models"] if "voice_models" in raw else {}
-    if not isinstance(models, dict) or set(models) - VOICE_MODEL_BACKENDS:
-        raise ValueError(f"{context}.voice_models must map claude, agy or gemini to a model name")
+    if not isinstance(models, dict) or set(models) - set(VOICE_MODEL_KEYS):
+        raise ValueError(f"{context}.voice_models must map {', '.join(VOICE_MODEL_KEYS[:-1])} or "
+                         f"{VOICE_MODEL_KEYS[-1]} to a model name")
     return {key: validate_model(model) for key, model in models.items()}
 
 
@@ -213,14 +216,13 @@ def resolve_voice_model(
     config: AssistantConfig, settings: Any, conversation: str | None = None, *, backend: str | None = None,
 ) -> str | None:
     """The voice copy's model: the conversation's own (*conversation*), else its topic's (inherited)
-    ``voice.model``, else the instance's ``voice_models`` for *backend* (falling back to ``claude``);
-    None leaves it to the chat model's resolution."""
+    ``voice.model``, else the instance's ``voice_models`` under *backend*'s keys (a provider without
+    any: the fallback provider's, ``claude``); None leaves it to the chat model's resolution."""
     voice = getattr(settings, "voice", None) or {}
     if conversation or voice.get("model"):
         return conversation or voice.get("model")
-    if backend == "agy":
-        return config.voice_models.get("agy") or config.voice_models.get("gemini")
-    return config.voice_models.get("claude")
+    keys = (named(backend) or FALLBACK).voice_model_keys or FALLBACK.voice_model_keys
+    return next((model for key in keys if (model := config.voice_models.get(key))), None)
 
 
 def resolve_voice_name(config: AssistantConfig, settings: Any, default: str | None = None) -> str | None:
