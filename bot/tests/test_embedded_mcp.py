@@ -108,11 +108,12 @@ def test_the_harness_entries_name_the_agent_and_its_conversation(auth) -> None:
         "voice": {"type": "http", "url": "http://127.0.0.1:9400/voice/mcp", "headers": headers},
         "topics": {"type": "http", "url": "http://127.0.0.1:9400/topics/mcp", "headers": headers},
         "reach": {"type": "http", "url": "http://127.0.0.1:9400/reach/mcp", "headers": headers},
+        "subagents": {"type": "http", "url": "http://127.0.0.1:9400/subagents/mcp", "headers": headers},
     }}
     assert "reach" not in harness_mcp_config(9400, auth, "main", "c_1", reach=False)["mcpServers"]
     # schedules.enabled: false
     assert list(harness_mcp_config(9400, auth, "main", "c_1", reach=False, schedules=False)["mcpServers"]) == [
-        "memory", "voice", "topics"]
+        "memory", "voice", "topics", "subagents"]
 
 
 def _request(headers: dict):

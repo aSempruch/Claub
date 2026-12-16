@@ -81,7 +81,7 @@ def test_the_admin_command_makes_top_level_topics_and_edits_topic_md(tmp_path) -
 def test_v2_capabilities_and_topic_md(tmp_path, monkeypatch) -> None:
     v2 = V2Harness(tmp_path, monkeypatch)
     try:
-        assert v2.get("/sync").json()["server"]["capabilities"] == ["instructions", "prepare", "route", "top_level"]
+        assert v2.get("/sync").json()["server"]["capabilities"] == ["instructions", "prepare", "route", "subagents", "top_level"]
         main = v2.topic("main")
         got = v2.get(f"/topics/{main}/instructions")
         assert got.status_code == 200 and got.text == "" and got.headers["etag"]
