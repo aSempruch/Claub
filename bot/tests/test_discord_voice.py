@@ -4,8 +4,8 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from claude_assistant import discord_voice
-from claude_assistant.discord_voice import DiscordVoiceEndpoint, _DiscordFrames
+from claude_assistant.discord import voice as discord_voice
+from claude_assistant.discord.voice import DiscordVoiceEndpoint, _DiscordFrames
 
 
 def _voice_channel(members):

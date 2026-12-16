@@ -19,7 +19,7 @@ from claude_assistant.claub_core import ClaubCore
 from claude_assistant.config import discover_skills, load_config
 from claude_assistant import model_catalog
 from claude_assistant.machines import ensure_machines, reset_run_dir
-from claude_assistant.discord_connector import DiscordConnector
+from claude_assistant.discord.connector import DiscordConnector
 from claude_assistant.firing_history import FiringHistory
 from claude_assistant.integrity import check_databases, claub_databases
 from claude_assistant.instance_lock import Locked, hold

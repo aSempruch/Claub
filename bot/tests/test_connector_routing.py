@@ -22,7 +22,7 @@ from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.app_connector import AppConnector
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.config import AssistantConfig
-from claude_assistant.discord_connector import DiscordConnector
+from claude_assistant.discord.connector import DiscordConnector
 from claude_assistant.idle_compaction import IdleConversation
 from claude_assistant.store import Store
 from tests.fakes import FakeConnector, linked, make_topics

@@ -1,4 +1,4 @@
-from claude_assistant.router import Router
+from claude_assistant.discord.router import Router
 from claude_assistant.store import Store
 from tests.fakes import make_topics
 

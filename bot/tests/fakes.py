@@ -367,7 +367,7 @@ class V2Harness:
         from claude_assistant.app_connector import AppConnector
         from claude_assistant.claub_core import ClaubCore
         from claude_assistant.config import AssistantConfig
-        from claude_assistant.discord_connector import DiscordConnector
+        from claude_assistant.discord.connector import DiscordConnector
         from claude_assistant.reach import ReachStore
         from claude_assistant.scripted import ScriptedProcess, ScriptedRouter, Scripts
         from claude_assistant.store import Store

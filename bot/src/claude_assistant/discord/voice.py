@@ -8,8 +8,8 @@ from typing import Any
 import discord
 from discord.ext import voice_recv
 
-from .discord_activity import ToolProgress
-from .voice import FrameSource
+from claude_assistant.discord.activity import ToolProgress
+from claude_assistant.voice import FrameSource
 
 
 class _DiscordFrames(discord.AudioSource):

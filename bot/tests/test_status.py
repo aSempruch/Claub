@@ -10,7 +10,7 @@ import pytest
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.config import AssistantConfig
-from claude_assistant.discord_connector import DiscordConnector
+from claude_assistant.discord.connector import DiscordConnector
 from claude_assistant.embedded_mcp import combine_mcp_apps, status_response
 from claude_assistant.integrity import check_databases, claub_databases
 from claude_assistant.store import Store

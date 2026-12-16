@@ -33,8 +33,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from .chunker import chunk_message
-from .turn_events import Narration, ToolInfo, ToolUse, TurnEvent, tool_info
+from claude_assistant.discord.chunker import chunk_message
+from claude_assistant.turn_events import Narration, ToolInfo, ToolUse, TurnEvent, tool_info
 
 log = logging.getLogger(__name__)
 

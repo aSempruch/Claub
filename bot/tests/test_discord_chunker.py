@@ -1,4 +1,4 @@
-from claude_assistant.chunker import chunk_message
+from claude_assistant.discord.chunker import chunk_message
 
 LIMIT = 2000
 

@@ -18,7 +18,7 @@ from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.app_connector import AppConnector
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.config import AssistantConfig
-from claude_assistant.discord_connector import DiscordConnector
+from claude_assistant.discord.connector import DiscordConnector
 from claude_assistant.reach import QuietHours, ReachStore, Step
 from claude_assistant.store import Store
 from tests.fakes import FakeConnector, _ticks, harness_auth, harness_request, linked, make_topics

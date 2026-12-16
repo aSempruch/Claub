@@ -21,7 +21,7 @@ All logs follow: `TIMESTAMP LOGGER_NAME LEVEL MESSAGE`
 
 ```
 claude_assistant INFO Starting claude-assistant (Discord and the app)  # main.py — bot process begins, naming its connectors
-claude_assistant INFO Discord connected as BotName#1234  # discord_connector.py — Discord ready (instances with DISCORD_BOT_TOKEN)
+claude_assistant INFO Discord connected as BotName#1234  # discord/connector.py — Discord ready (instances with DISCORD_BOT_TOKEN)
 claude_assistant INFO App connector ready on 0.0.0.0:9420  # app_connector.py — app API serving (app instances)
 claude_assistant INFO Starting MCP server on 127.0.0.1:9400  # claub_core.py — schedule MCP up
 claude_assistant INFO Scheduler started with 3 schedules      # scheduler.py — due-loop armed
@@ -189,9 +189,9 @@ Clean shutdown sequence. All three lines should appear together.
 
 These modules operate silently — failures surface in calling code:
 - `config.py` — YAML parsing (errors bubble to main.py)
-- `router.py` — channel routing (misroutes cause no log, just no response)
+- `discord/router.py` — channel routing (misroutes cause no log, just no response)
 - `session.py` / `schedule_store.py` — atomic JSON persistence
-- `chunker.py` — message splitting
+- `discord/chunker.py` — message splitting
 
 ## Talking to an Agent Directly
 

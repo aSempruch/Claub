@@ -3,8 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from claude_assistant import discord_activity, turn_events
-from claude_assistant.discord_activity import ToolProgress, describe_tool_call
+from claude_assistant import turn_events
+from claude_assistant.discord import activity as discord_activity
+from claude_assistant.discord.activity import ToolProgress, describe_tool_call
 
 
 def test_describe_built_in_tool_shows_workspace_relative_path() -> None:

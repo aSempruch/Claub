@@ -100,7 +100,7 @@ def test_only_discord_uses_its_activity_formatting() -> None:
 
     for module in (claub_core, connector, agent_runtime, claude_process, turn_events, voice, app_activity, app_v2,
                    app_wire, app_connector, app_voice):
-        assert "discord_activity" not in Path(module.__file__).read_text(), module.__name__
+        assert "claude_assistant.discord.activity" not in Path(module.__file__).read_text(), module.__name__
 
 
 @pytest.mark.asyncio

@@ -12,7 +12,7 @@ from claude_assistant.turn_events import Narration, ToolUse, TurnResult
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.claub_core import VOICE_DEBRIEF_EMPTY, VOICE_DEBRIEF_FAILED, ClaubCore
 from claude_assistant.connector import Connector, Request, TurnOutcome
-from claude_assistant.discord_connector import DiscordConnector, _Progress
+from claude_assistant.discord.connector import DiscordConnector, _Progress
 from claude_assistant.config import AssistantConfig
 from claude_assistant.model_catalog import ModelOption
 from claude_assistant.store import Store
@@ -53,7 +53,7 @@ def _voice_server(monkeypatch):
 @pytest.fixture(autouse=True)
 def _no_title_model():
     """Thread titles come from a real model call; tests never make one."""
-    with patch("claude_assistant.discord_connector.generate_title", new=AsyncMock(return_value=None)):
+    with patch("claude_assistant.discord.connector.generate_title", new=AsyncMock(return_value=None)):
         yield
 
 
@@ -65,7 +65,7 @@ def _no_model_listing():
     Python 3.12: closing the test's event loop cancelled asyncio's own pipe-connect
     task for that subprocess, after which the transport's cleanup never finishes.
     """
-    with patch("claude_assistant.discord_connector.list_models", new=AsyncMock(return_value=[])):
+    with patch("claude_assistant.discord.connector.list_models", new=AsyncMock(return_value=[])):
         yield
 
 
@@ -536,7 +536,7 @@ async def test_with_titles_off_threads_keep_the_name_cut_from_the_message(tmp_pa
     """``titles.enabled: false``: no one-shot model call names a thread, here or for a turn Claub started."""
     bot = make_discord(AssistantConfig(titles_enabled=False), tmp_path)
     thread = _thread(400)
-    with patch("claude_assistant.discord_connector.generate_title", new=AsyncMock(return_value="Lisbon Trip")) as title:
+    with patch("claude_assistant.discord.connector.generate_title", new=AsyncMock(return_value="Lisbon Trip")) as title:
         await bot._retitle(thread, "plan a trip to Lisbon")
         assert await bot._title("plan a trip to Lisbon") == "plan a trip to Lisbon"
     title.assert_not_awaited()
@@ -655,7 +655,7 @@ async def test_thread_open_failure_is_reported_in_the_channel(bot: DiscordConnec
 async def test_retitle_renames_the_thread_with_the_short_title(bot: DiscordConnector) -> None:
     thread = _thread()
     thread.edit = AsyncMock()
-    with patch("claude_assistant.discord_connector.generate_title", new=AsyncMock(return_value="Lisbon Trip")):
+    with patch("claude_assistant.discord.connector.generate_title", new=AsyncMock(return_value="Lisbon Trip")):
         await bot._retitle(thread, "plan a trip to Lisbon")
     thread.edit.assert_awaited_once_with(name="Lisbon Trip")
 
@@ -840,7 +840,7 @@ def test_model_choices_respect_discord_limit(bot: DiscordConnector) -> None:
 
 @pytest.mark.asyncio
 async def test_model_options_load_failure_leaves_reset_only(bot: DiscordConnector) -> None:
-    with patch("claude_assistant.discord_connector.list_models", new=AsyncMock(side_effect=RuntimeError("no cli"))):
+    with patch("claude_assistant.discord.connector.list_models", new=AsyncMock(side_effect=RuntimeError("no cli"))):
         await bot._load_model_options()
     assert [o.value for o in bot._model_choices("")] == ["reset"]
 
@@ -1428,7 +1428,7 @@ async def test_request_long_text_continues_inside_the_thread(bot: DiscordConnect
 @pytest.mark.asyncio
 async def test_voice_channel_chat_routes_text_and_files_only_to_voice_copy(bot: DiscordConnector) -> None:
     from types import SimpleNamespace
-    from claude_assistant.discord_voice import DiscordVoiceEndpoint
+    from claude_assistant.discord.voice import DiscordVoiceEndpoint
 
     session = SimpleNamespace(
         agent_name="main", queue_chat_message=MagicMock(return_value=True),
@@ -1444,7 +1444,7 @@ async def test_voice_channel_chat_routes_text_and_files_only_to_voice_copy(bot: 
     message.attachments = [object()]
     base = bot.core.runtime.layout.attachments_dir
     footer = f"\n- {base}/main/555/screen.png (image/png)"
-    with patch("claude_assistant.discord_connector.download_attachments", new=AsyncMock(
+    with patch("claude_assistant.discord.connector.download_attachments", new=AsyncMock(
         return_value=footer,
     )) as download:
         await bot._handle_message(message)
@@ -1516,7 +1516,7 @@ async def test_post_in_new_thread_links_the_conversation_to_the_thread(real_sess
     channel.get_partial_message.return_value.create_thread = AsyncMock(return_value=thread)
     bot._send_response = AsyncMock(return_value=starter)
     bot._deliver_result = AsyncMock()
-    with patch("claude_assistant.discord_connector.generate_title", new=AsyncMock(return_value="Market Check")), \
+    with patch("claude_assistant.discord.connector.generate_title", new=AsyncMock(return_value="Market Check")), \
             patch.object(bot._client, "get_channel", return_value=channel):
         assert await bot.post_new_conversation(
             "main", conversation, "Up 2%.", kind="schedule", title_source="src",
@@ -1641,7 +1641,7 @@ async def test_a_chat_steer_does_not_wait_for_the_typing_call(bot: DiscordConnec
     place(bot.core.runtime, thread_conv(bot, 300), process, running="chat" if process.busy is True else None)
     msg = _chat_msg()
     thread = _hung_typing_thread()
-    with patch("claude_assistant.discord_connector._TYPING_TIMEOUT", 60):
+    with patch("claude_assistant.discord.connector._TYPING_TIMEOUT", 60):
         await asyncio.wait_for(
             bot._handle_agent_message(msg, "main", "also this", channel=thread, conv=thread_conv(bot, 300)),
             timeout=1,
@@ -1658,7 +1658,7 @@ async def test_a_request_steer_does_not_wait_for_the_typing_call(bot: DiscordCon
     place(bot.core.runtime, thread_conv(bot, 300), process, running="chat" if process.busy is True else None)
     shown = MagicMock()
     shown.add_reaction = AsyncMock()
-    with patch("claude_assistant.discord_connector._TYPING_TIMEOUT", 60):
+    with patch("claude_assistant.discord.connector._TYPING_TIMEOUT", 60):
         result = await asyncio.wait_for(
             bot._run_request_turn(
                 _hung_typing_thread(), thread_conv(bot, 300), "main", shown, prompt="also this",
@@ -1679,7 +1679,7 @@ async def test_a_clear_during_the_attachment_download_drops_the_message(bot: Dis
         return "\n\n[attachments: /tmp/a.png]"
 
     thread = _thread(300)
-    with patch("claude_assistant.discord_connector.download_attachments", side_effect=download_then_clear), \
+    with patch("claude_assistant.discord.connector.download_attachments", side_effect=download_then_clear), \
             patch.object(bot, "_deliver_result", new=AsyncMock()) as deliver, \
             patch("claude_assistant.agent_runtime.build_agent_process") as build:
         await bot._handle_agent_message(_chat_msg(), "main", "look at this", channel=thread, conv=thread_conv(bot, 300))
@@ -2164,7 +2164,7 @@ async def test_a_reply_that_timed_out_resumes_after_its_sent_chunks(bot: Discord
 async def test_finish_voice_tasks_are_kept_and_their_failures_logged(
     bot: DiscordConnector, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from claude_assistant.discord_voice import DiscordVoiceEndpoint
+    from claude_assistant.discord.voice import DiscordVoiceEndpoint
     from types import SimpleNamespace
 
     voice_channel = SimpleNamespace(id=999, members=[])
@@ -2180,7 +2180,7 @@ async def test_finish_voice_tasks_are_kept_and_their_failures_logged(
     member = SimpleNamespace(id=7)
     await bot._client.on_voice_state_update(member, SimpleNamespace(channel=voice_channel), SimpleNamespace(channel=None))
     assert len(bot._tasks) == 1
-    with caplog.at_level(logging.ERROR, logger="claude_assistant.discord_connector"):
+    with caplog.at_level(logging.ERROR, logger="claude_assistant.discord.connector"):
         gate.set()
         await asyncio.gather(*bot._tasks, return_exceptions=True)
         await asyncio.sleep(0)

@@ -5,7 +5,7 @@ import asyncio
 import aiohttp
 import pytest
 
-from claude_assistant.discord_connector import _safe_typing
+from claude_assistant.discord.connector import _safe_typing
 
 
 class _Typing:

@@ -204,7 +204,7 @@ def test_a_remote_workspace_call_is_drawn_as_the_builtin_it_mirrors_on_its_works
 
 
 def test_discord_names_the_workspace_of_a_remote_call() -> None:
-    from claude_assistant.discord_activity import describe_tool_call
+    from claude_assistant.discord.activity import describe_tool_call
 
     call = describe_tool_call("mcp__remote-workspace__exec", {"workspace": "deploy", "command": "ls"})
     assert call.head == "-# \N{PERSONAL COMPUTER} Bash on deploy" and call.preview == "ls"

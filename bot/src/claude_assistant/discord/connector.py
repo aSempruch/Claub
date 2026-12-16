@@ -14,20 +14,20 @@ import aiohttp
 import discord
 from discord import app_commands
 
-from claude_assistant.attachments import download_attachments
-from claude_assistant.chunker import chunk_message
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.claude_process import AuthenticationError
 from claude_assistant.config import validate_model
 from claude_assistant.connector import Notice, Request, VoiceCall
-from claude_assistant.discord_voice import DiscordVoiceEndpoint
+from claude_assistant.discord.activity import ToolProgress
+from claude_assistant.discord.attachments import download_attachments
+from claude_assistant.discord.chunker import chunk_message
+from claude_assistant.discord.router import Router
+from claude_assistant.discord.voice import DiscordVoiceEndpoint
 from claude_assistant.file_sender import extract_files
 from claude_assistant.model_catalog import ModelOption, list_models, with_pins
 from claude_assistant.reach import Reminder
 from claude_assistant.reply_summary import flatten
-from claude_assistant.router import Router
-from claude_assistant.thread_titles import MAX_THREAD_NAME, generate_title, provisional_title
-from claude_assistant.discord_activity import ToolProgress
+from claude_assistant.thread_titles import generate_title, provisional_title
 from claude_assistant.turn_events import Narration, ToolUse, TurnEvent
 from claude_assistant.voice import VoiceSession
 
@@ -46,6 +46,8 @@ _TYPING_TIMEOUT = 5.0
 # Threads drop out of the channel's list after a week without activity,
 # Discord's longest setting; a message in an archived thread reopens it.
 THREAD_ARCHIVE_MINUTES = 10080
+# Discord rejects thread names over 100 characters.
+MAX_THREAD_NAME = 100
 # Starter messages in the agent's channel for threads Claub opens itself.
 SCHEDULED_ICON = "\N{ALARM CLOCK}"
 HEARTBEAT_ICON = "\N{BELL}"
