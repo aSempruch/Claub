@@ -25,7 +25,8 @@ Press Space and wait: the menu shows what can follow. `Space f h` lists every ke
 **Machines (2.15; system mode since 2.8).** When a top-level topic is a machine's (`Topic.machine`, from the server's `claub.yaml`), a tab strip
 above the panes splits Home into Agents and system mode (the system topic's title, in its own teal
 accent and monospace; on a Home narrower than 420px it wraps onto a second line before it ends in an ellipsis).
-The usage meter is the strip's leftmost item, before the tabs (Alan, 2026-12-13: no room taken from Home's header); on a
+The usage meter sits in the strip, so it takes no room from Home's header: at its right end on a wide window (Alan,
+2026-12-15), at its left end, before the tabs, on a phone (Alan, 2026-12-13); on a
 phone too narrow for both, the tabs scroll sideways and the meter stays whole. Each Home lists only its half; in system mode the tree starts at the system
 topic's children, its own conversations follow, and New/Ask starts a conversation in the system
 topic (never routed). The tab not open shows a count of what needs you there, or a dot for unread.

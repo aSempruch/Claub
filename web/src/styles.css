@@ -763,13 +763,15 @@ button.subagentcard:hover { border-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .callbar.ringing, .callicon.ring { animation: none; } }
 
 /* System mode (2.8): the top tabs, and the system half's own accent and monospace titles. */
-/* The tab strip: the usage meter at the far left, then the tabs (Alan, 2026-12-13). On a phone too narrow for
-   both, the tabs scroll sideways and the meter stays whole. */
+/* The tab strip: the tabs, then the usage meter. Wide: the meter at the strip's right end (Alan, 2026-12-15);
+   narrow: at its left end (Alan, 2026-12-13). On a phone too narrow for both, the tabs scroll sideways and the
+   meter stays whole. */
 .modetabs { display: flex; align-items: center; gap: 16px; padding: 0 12px; border-bottom: 1px solid var(--hairline); background: var(--bg); flex: none; }
 .modetablist { display: flex; gap: 2px; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; align-self: stretch; }
 .modetablist::-webkit-scrollbar { display: none; }
-.modetabs > .usage { margin-left: 0; }
+.modetabs > .usage { margin-left: auto; flex: none; }
 .shell.narrow .modetabs { gap: 8px; padding: 0 8px; }
+.shell.narrow .modetabs > .usage { order: -1; margin-left: 0; }
 /* On a phone the tabs drop their icons and the meter its gaps, so two tabs and two providers fit at 390px. */
 .shell.narrow .modetab { padding: 0 9px; }
 .shell.narrow .modetab > svg { display: none; }

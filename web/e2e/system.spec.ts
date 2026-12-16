@@ -132,7 +132,7 @@ test("a long machine title is shown whole: above the meter on a phone, on two li
 });
 
 // 2026-12-09: switching tabs does not move Home's header. 2026-12-13: the usage meter is in the tab strip, not
-// the header, each provider's windows stacked as in the Android app.
+// the header, each provider's windows stacked as in the Android app; 2026-12-15: at its right end on a wide window.
 test("with tabs the meter is in the tab strip, stacked, and every tab's header is the same height", async ({ page }) => {
   await seedSmall();
   await control.machine("smedia-faculty", "sMedia Faculty");
@@ -156,8 +156,16 @@ test("with tabs the meter is in the tab strip, stacked, and every tab's header i
     expect(b2.y, `windows stacked at ${width}px`).toBeGreaterThanOrEqual(b1.y + b1.height - 0.5);
     const strip = (await page.locator("nav.modetabs").boundingBox())!;
     const m = (await meter.boundingBox())!;
-    const firstTab = (await page.getByRole("tab", { name: "Agents" }).boundingBox())!;
-    expect(m.x + m.width, `meter left of the tabs at ${width}px`).toBeLessThanOrEqual(firstTab.x + 0.5);
+    if (width > 1000) {
+      // 2026-12-15: on a wide window the meter sits at the strip's right end, the tabs at its left.
+      const lastTab = (await page.getByRole("tab", { name: "sMedia Faculty" }).boundingBox())!;
+      expect(m.x, `meter right of the tabs at ${width}px`).toBeGreaterThanOrEqual(lastTab.x + lastTab.width - 0.5);
+      expect(strip.x + strip.width - (m.x + m.width), `meter at the strip's right end at ${width}px`).toBeLessThanOrEqual(16);
+      expect((await page.getByRole("tab", { name: "Agents" }).boundingBox())!.x - strip.x, `tabs at the left at ${width}px`).toBeLessThanOrEqual(16);
+    } else {
+      const firstTab = (await page.getByRole("tab", { name: "Agents" }).boundingBox())!;
+      expect(m.x + m.width, `meter left of the tabs at ${width}px`).toBeLessThanOrEqual(firstTab.x + 0.5);
+    }
     expect(m.y >= strip.y - 0.5 && m.y + m.height <= strip.y + strip.height + 0.5, `meter inside the strip at ${width}px`).toBe(true);
     const heads: Record<string, number> = {};
     for (const tab of ["Agents", "sMedia Faculty"]) {
