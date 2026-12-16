@@ -3,7 +3,7 @@
 Both ``ClaudeProcess`` (``claude_process.py``) and ACP-backed processes (``acp_process.py``,
 ``agy_process.py``) implement the same ``AgentProcessProtocol`` surface consumed by
 ``AgentRuntime``, ``VoiceSession``, and ``debug_agent``. Shared plumbing — exceptions,
-remote SSH command wrapping, timeout capping, prompt assembly helpers, and idle timing —
+timeout capping, prompt assembly helpers, and idle timing —
 lives here so backends never duplicate it.
 """
 from __future__ import annotations
@@ -12,9 +12,7 @@ import asyncio
 import contextlib
 import logging
 import random
-import re
-import shlex
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -70,12 +68,6 @@ def generated_config(config_dir: Path | None) -> bool:
     return config_dir is not None and (config_dir / GENERATED_MARKER).is_file()
 
 
-# Remote topics (machine topics): the conversation's CLI runs on another machine over SSH, on
-# that machine's own config and login, always in this mode.
-REMOTE_PERMISSION_MODE = "auto"
-# The remote ends of the processes' reverse forwards to the embedded MCP server: one port each, as two SSH clients
-# cannot hold the same remote forward.
-REMOTE_PORTS = range(19400, 19500)
 # The cap on a local process's whole turn (``send_message``); a remote process's turn has none, only the
 # inactivity timeout.
 TURN_TIMEOUT = 3600
@@ -110,23 +102,6 @@ def tool_silence(env: Mapping[str, str]) -> float:
     return max(mcp_ms / 1000, BASH_TIMEOUT_S) + TOOL_SILENCE_MARGIN_S
 
 
-# In front of the remote CLI: SIGTERM when the ssh session that started it ends (``remote_command``).
-REMOTE_DIES_WITH_SSH = ("setpriv", "--pdeathsig", "TERM")
-# What the local ``ssh`` child gets of the bot's environment.
-SSH_ENV = ("PATH", "HOME", "USER", "LOGNAME")
-
-
-@dataclass(frozen=True)
-class Remote:
-    """Where a remote process runs: the SSH *host* alias of ``ssh_config``, and the reverse forward from the remote
-    machine's 127.0.0.1:*port* to the embedded MCP server's 127.0.0.1:*mcp_port* here."""
-
-    host: str
-    ssh_config: Path
-    port: int
-    mcp_port: int
-
-
 @dataclass(frozen=True)
 class BackgroundTask:
     """A live background task of a process, as the app shows it under Running."""
@@ -136,38 +111,6 @@ class BackgroundTask:
     kind: str  # the CLI's task type: local_bash, local_agent, monitor_mcp, ...
     started_at: float  # Unix seconds, when Claub saw it start
     detail: str | None = None  # its whole command (a Bash, a Monitor) or prompt (a subagent), shown when opened
-
-
-def remote_command(remote: Remote, cwd: Path, env: Mapping[str, str], argv: Sequence[str],
-                   forward: bool = True) -> list[str]:
-    """The local ``ssh`` that runs *argv* in *cwd* on *remote* with exactly *env* added.
-
-    ssh joins its arguments into one string the remote shell parses again, so the whole remote command goes as one
-    quoted string. No tty: stdio is the pipe, so nothing signals the remote command when this ssh dies,
-    and a CLI in the middle of a turn may not stop at its stdin's EOF. ``setpriv --pdeathsig`` (util-linux; the
-    remote machine is Linux) has the kernel send it SIGTERM when its parent, sshd's process for this session,
-    exits, which it does as soon as the connection is gone.
-
-    *forward* False leaves out the remote forward to Claub's MCP port, for a short command run beside the
-    conversation's live process (``agy usage``): that process's ssh already holds the port, and with
-    ``ExitOnForwardFailure`` a second forward on it would end this ssh before the command runs."""
-    assignments = [f"{key}={shlex.quote(value)}" for key, value in sorted(env.items())]
-    script = " ".join(["cd", shlex.quote(str(cwd)), "&&", "exec", "env", *assignments,
-                       *REMOTE_DIES_WITH_SSH, shlex.join(argv)])
-    forwarding = ["-o", "ExitOnForwardFailure=yes", "-R", f"{remote.port}:127.0.0.1:{remote.mcp_port}"]
-    return [
-        "ssh", "-F", str(remote.ssh_config), "-o", "BatchMode=yes", *(forwarding[:2] if forward else ()),
-        "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", *(forwarding[2:] if forward else ()),
-        remote.host, "--", script,
-    ]
-
-
-_SECRET_ASSIGNMENT = re.compile(r"(CLAUB_SECRET_TOKEN=)\S+")
-
-
-def redact_secrets(text: str) -> str:
-    """*text* (a logged command line) without the secret request token a remote process gets on it."""
-    return _SECRET_ASSIGNMENT.sub(r"\1<redacted>", text)
 
 
 async def _capped(coro, timeout: float | None, paused: Callable[[], bool], step: float = 30.0):
@@ -193,11 +136,6 @@ async def _capped(coro, timeout: float | None, paused: Callable[[], bool], step:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
-
-
-def ssh_env(environ: Mapping[str, str]) -> dict[str, str]:
-    """The local ``ssh`` child's environment: only what ssh itself needs (``SSH_ENV``)."""
-    return {key: environ[key] for key in SSH_ENV if key in environ}
 
 
 REPLY_SENTINEL = "[REPLY]"

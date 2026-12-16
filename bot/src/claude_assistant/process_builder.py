@@ -21,9 +21,7 @@ from claude_assistant import browser
 from claude_assistant.agy_process import AgyProcess
 from claude_assistant.backends import BACKEND_AGY, BACKEND_CODEX, backend_of
 from claude_assistant.call_transcript import RECAP_HEADING, RECAP_INTRO, call_transcript
-from claude_assistant.claude_process import (
-    REMOTE_PERMISSION_MODE, REMOTE_PORTS, AgentProcess, ConfigurationError, Remote, generated_config,
-)
+from claude_assistant.claude_process import AgentProcess, ConfigurationError, generated_config
 from claude_assistant.codex_process import CodexProcess
 from claude_assistant.config import AssistantConfig, resolve_voice_model
 from claude_assistant.embedded_mcp import HARNESS_SERVERS, HarnessAuth, harness_mcp_config
@@ -32,6 +30,7 @@ from claude_assistant.instructions import ChainTopic
 from claude_assistant.layout import KEEP_WHOLE, Layout
 from claude_assistant.machines import MissingMachine, host_of, reset_run_dir, run_dir
 from claude_assistant.model_choice import ModelChoice, resolve_effort, resolve_model
+from claude_assistant.remote import REMOTE_PERMISSION_MODE, REMOTE_PORTS, Remote
 from claude_assistant.secret_requests import secret_env
 from claude_assistant.store import Store
 from claude_assistant.store.topics import ResolvedSettings

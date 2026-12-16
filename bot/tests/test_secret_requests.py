@@ -197,7 +197,7 @@ def test_the_prompt_says_how_to_get_a_password(tmp_path) -> None:
 
 
 def test_the_token_is_not_logged() -> None:
-    from claude_assistant.claude_process import redact_secrets
+    from claude_assistant.remote import redact_secrets
     line = "exec env CLAUB_SECRET_TOKEN=abc123 CLAUB_SECRET_URL=http://127.0.0.1:19400/secret/c_1 claude"
     assert redact_secrets(line) == ("exec env CLAUB_SECRET_TOKEN=<redacted> "
                                     "CLAUB_SECRET_URL=http://127.0.0.1:19400/secret/c_1 claude")

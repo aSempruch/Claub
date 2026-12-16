@@ -27,12 +27,8 @@ from .agent_process import (
     GENERATED_MARKER,
     INACTIVITY_TIMEOUT,
     MCP_TOOL_TIMEOUT_MS,
-    REMOTE_DIES_WITH_SSH,
-    REMOTE_PERMISSION_MODE,
-    REMOTE_PORTS,
     REPLY_SENTINEL,
     SECRET_INSTRUCTIONS,
-    SSH_ENV,
     SUMMARY_INSTRUCTIONS,
     TOOL_SILENCE_MARGIN_S,
     TURN_TIMEOUT,
@@ -40,7 +36,6 @@ from .agent_process import (
     BackgroundTask,
     ConfigurationError,
     OwnTurnFailed,
-    Remote,
     ResumeFailed,
     TurnTimedOut,
     _apply_reply_sentinel,
@@ -49,9 +44,6 @@ from .agent_process import (
     base_instructions,
     generated_config,
     idle_threshold,
-    redact_secrets,
-    remote_command,
-    ssh_env,
     tool_limits,
     tool_silence,
 )
@@ -60,6 +52,12 @@ from .backends import BACKEND_CLAUDE
 from .embedded_mcp import HARNESS_SERVERS
 from .grants import process_env, tool_server
 from .instructions import ChainTopic
+from .remote import (
+    Remote,
+    redact_secrets,
+    remote_command,
+    ssh_env,
+)
 from .secret_requests import waiting as secret_waiting
 from .turn_events import Narration, OnEvent, TextDelta, ToolUse, TurnEvent, TurnResult
 from .usage_limit import LimitWatch

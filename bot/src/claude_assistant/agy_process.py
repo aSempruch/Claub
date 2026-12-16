@@ -189,7 +189,7 @@ class AgyProcess(AcpAgentProcess):
         """Run ``agy usage --json`` (locally or on remote) without ever raising."""
         argv = ["agy", "usage", "--json"]
         if self.remote is not None:
-            from .agent_process import remote_command, ssh_env  # noqa: PLC0415
+            from .remote import remote_command, ssh_env  # noqa: PLC0415
 
             cmd = remote_command(self.remote, self.cwd, {}, argv, forward=False)
             cwd = self.workspace

@@ -27,7 +27,6 @@ from .agent_process import (
     TURN_TIMEOUT,
     AuthenticationError,
     BackgroundTask,
-    Remote,
     ResumeFailed,
     TurnTimedOut,
     _apply_reply_sentinel,
@@ -35,14 +34,12 @@ from .agent_process import (
     _emit,
     base_instructions,
     idle_threshold,
-    redact_secrets,
-    remote_command,
-    ssh_env,
     tool_limits,
     tool_silence,
 )
 from .grants import process_env, tool_server
 from .instructions import ChainTopic
+from .remote import Remote, redact_secrets, remote_command, ssh_env
 from .secret_requests import waiting as secret_waiting
 from .turn_events import Narration, OnEvent, TextDelta, ToolUse, TurnResult
 

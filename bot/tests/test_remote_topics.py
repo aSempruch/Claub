@@ -18,9 +18,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from claude_assistant.claude_process import (
-    REMOTE_PORTS, AgentProcess, ConfigurationError, Remote, remote_command, ssh_env,
-)
+from claude_assistant.claude_process import AgentProcess, ConfigurationError
+from claude_assistant.remote import REMOTE_PORTS, Remote, remote_command, ssh_env
 from claude_assistant import browser
 from claude_assistant.machines import reset_run_dir, run_dir
 from tests.test_claub_runtime import CLAUB_ADDS, HOME, HOST, USER_ENV, WORK, _instance, _shape, _user_env

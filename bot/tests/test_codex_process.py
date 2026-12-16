@@ -8,7 +8,8 @@ from typing import Any
 
 import pytest
 
-from claude_assistant.agent_process import ConfigurationError, Remote
+from claude_assistant.agent_process import ConfigurationError
+from claude_assistant.remote import Remote
 from claude_assistant.codex_process import CodexProcess
 from claude_assistant.subscription_usage import UsageTracker, codex_quota_reset, from_codex_quota
 

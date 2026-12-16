@@ -15,7 +15,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from claude_assistant.acp_process import acp_mcp_servers, normalize_acp_tool_call
-from claude_assistant.agent_process import AuthenticationError, Remote, ResumeFailed, TurnTimedOut
+from claude_assistant.agent_process import AuthenticationError, ResumeFailed, TurnTimedOut
+from claude_assistant.remote import Remote
 from claude_assistant.agy_process import AgyProcess
 from claude_assistant.turn_events import Narration, TextDelta, ToolUse, tool_info
 
