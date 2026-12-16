@@ -7,7 +7,8 @@ import uuid
 
 import pytest
 
-from claude_assistant import app_v2, message_router
+from claude_assistant import message_router
+from claude_assistant.app_v2 import messages as app_v2_messages
 from claude_assistant.message_router import ConversationCandidate, Decision, TopicCandidate, parse, prompt
 from tests.fakes import V2Harness, v2_valid
 
@@ -57,7 +58,7 @@ def test_with_the_router_off_a_message_goes_to_the_default_topic_without_a_model
     monkeypatch.setattr(message_router, "run_triage", no_call)
     h = V2Harness(tmp_path, monkeypatch, config={"router_enabled": False})
     try:
-        assert isinstance(h.app.v2.router, message_router.NoRouter)
+        assert isinstance(h.app.v2.messages.router, message_router.NoRouter)
         r = _route(h)
         assert r.status_code == 201, r.text
         assert r.json()["routed"] == {"topic_id": h.topic("main"), "conversation_id": r.json()["conversation"]["id"],
@@ -77,7 +78,7 @@ def test_no_fit_or_a_failure_goes_to_a_new_conversation_in_the_default_topic(h, 
 
 
 def test_a_router_that_hangs_times_out_and_the_message_still_goes(h, monkeypatch) -> None:
-    monkeypatch.setattr(app_v2, "ROUTE_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(app_v2_messages, "ROUTE_TIMEOUT_S", 0.2)
 
     async def never(*args):
         await asyncio.sleep(60)
@@ -178,7 +179,7 @@ def _concurrently(h: V2Harness, first, then):
 
 def test_a_topic_closed_while_routing_gets_nothing_and_the_message_goes_to_the_default_topic(h) -> None:
     child = h.post("/topics", {"parent_id": h.topic(), "title": "Trips"}).json()["id"]
-    h.app.v2.router = SlowRouter(Decision(child, None, "trips"))
+    h.app.v2.messages.router = SlowRouter(Decision(child, None, "trips"))
     routed, closed = _concurrently(
         h, lambda c: c.post("/app/v2/route", json={"client_id": str(uuid.uuid4()), "text": "book it"}),
         lambda c: c.post(f"/app/v2/topics/{child}/close", json={}))
@@ -196,7 +197,7 @@ def test_a_conversation_moved_while_routing_is_not_continued_under_the_old_agent
     while h.get(f"/conversations/{cid}").json()["run"] != "idle":
         assert time.monotonic() < deadline
         time.sleep(0.02)
-    h.app.v2.router = SlowRouter(Decision(h.topic(), cid, "continues"))
+    h.app.v2.messages.router = SlowRouter(Decision(h.topic(), cid, "continues"))
     routed, moved = _concurrently(
         h, lambda c: c.post("/app/v2/route", json={"client_id": str(uuid.uuid4()), "text": "and then?"}),
         lambda c: c.post(f"/app/v2/conversations/{cid}/move", json={"topic_id": h.topic("research")}))
@@ -263,14 +264,14 @@ def test_at_most_a_few_router_calls_run_at_once_and_the_rest_fall_back(tmp_path,
 def test_a_routed_send_that_meets_its_stored_message_answers_it_not_500(h, monkeypatch) -> None:
     client_id = str(uuid.uuid4())
     first = _route(h, "once", client_id=client_id).json()
-    real = h.app.v2._settled
+    real = h.app.v2.messages._settled
     calls = []
 
     async def blind_once(cid):  # as if the first send's message were not yet visible
         calls.append(cid)
         return None if len(calls) == 1 else await real(cid)
 
-    monkeypatch.setattr(h.app.v2, "_settled", blind_once)
+    monkeypatch.setattr(h.app.v2.messages, "_settled", blind_once)
     conversations = h.store.db.one("SELECT count(*) FROM conversations")[0]
     again = _route(h, "once", client_id=client_id)
     assert again.status_code == 200, again.text

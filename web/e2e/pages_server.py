@@ -25,7 +25,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from claude_assistant.app_v2 import Refusal, refuse_foreign_origin
+from claude_assistant.app_v2.request import Refusal, refuse_foreign_origin
 from claude_assistant.layout import Layout
 from claude_assistant.pages import PageError, PageHost
 from claude_assistant.store import Store

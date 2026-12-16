@@ -55,7 +55,7 @@ from starlette.responses import FileResponse, HTMLResponse, Response
 from starlette.routing import BaseRoute, Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from claude_assistant.app_v2 import Refusal
+from claude_assistant.app_v2.request import Refusal
 from claude_assistant.app_wire import error
 from claude_assistant.file_sender import _confined
 from claude_assistant.store import Store

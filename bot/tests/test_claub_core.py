@@ -100,10 +100,15 @@ def test_only_discord_uses_its_activity_formatting() -> None:
         agent_runtime, app_activity, app_connector, app_v2, app_voice, app_wire, claude_process, model_choice,
         process_builder, turn_events, voice,
     )
+    from claude_assistant.app_v2 import (
+        conversations, devices, messages, reminders, request, schedules, search, settings, sync, topics,
+        voice as v2_voice,
+    )
 
     for module in (claub_core, voice_calls, reach_engine, scheduled_turns, connector, agent_runtime, process_builder,
-                   model_choice, claude_process, turn_events, voice, app_activity, app_v2, app_wire, app_connector,
-                   app_voice):
+                   model_choice, claude_process, turn_events, voice, app_activity, app_v2, conversations, devices,
+                   messages, reminders, request, schedules, search, settings, sync, topics, v2_voice, app_wire,
+                   app_connector, app_voice):
         assert "claude_assistant.discord.activity" not in Path(module.__file__).read_text(), module.__name__
 
 

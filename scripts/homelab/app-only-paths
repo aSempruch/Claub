@@ -12,6 +12,7 @@
 
 # The app: its connector, the web client it serves and the protocol both speak.
 bot/src/claude_assistant/app_*.py
+bot/src/claude_assistant/app_v2/**
 bot/src/claude_assistant/dictation.py
 bot/src/claude_assistant/web_files.py
 bot/src/claude_assistant/webpush.py

@@ -211,4 +211,4 @@ class EventsSocket:
         self.v2.connector.notifications.presence.update(
             key, conversation_id, device_id=device_id, visible=frame.get("visible") is True,
             active=frame.get("active") is True, at=now)
-        self.v2.device_seen(device_id, now)
+        self.v2.devices.seen(device_id, now)

@@ -42,7 +42,8 @@ def test_the_root_markdown_line_spares_the_prompts_in_the_image() -> None:
 
 def _listed_modules() -> set[str]:
     listed = {path for pattern in _patterns() for path in _git_selects(pattern)}
-    return {PurePosixPath(p).stem for p in listed if p.startswith("bot/src/claude_assistant/") and p.endswith(".py")}
+    return {PurePosixPath(p).relative_to("bot/src/claude_assistant").with_suffix("").parts[0]
+            for p in listed if p.startswith("bot/src/claude_assistant/") and p.endswith(".py")}
 
 
 def _imports(source: Path) -> set[str]:

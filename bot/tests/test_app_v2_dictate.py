@@ -179,7 +179,7 @@ def test_closing_an_unnamed_dictation_drops_it(h, stt) -> None:
         _send(ws, _phone_speech(10))
     assert _dictate(h, _phone_speech(10))[-1] == {"type": "final", "text": "segment 1"}
     assert len(stt.requests) == 1
-    assert len(h.app.v2._dictations) == 0
+    assert len(h.app.v2.voice._dictations) == 0
 
 
 def test_a_named_dictation_carries_on_on_a_new_socket(h, stt, monkeypatch) -> None:
@@ -213,7 +213,7 @@ def test_a_named_dictation_expires(h, stt, monkeypatch) -> None:
     monkeypatch.setattr(dictation, "RESUME_SECONDS", 0.05)
     with h.client.websocket_connect("/app/v2/dictate?dictation=d-3", headers=h.headers) as ws:
         _send(ws, _phone_speech(10))
-    _wait(lambda: len(h.app.v2._dictations) == 0)
+    _wait(lambda: len(h.app.v2.voice._dictations) == 0)
     assert _dictate(h, query="?dictation=d-3") == [{"type": "ended", "reason": "no_speech"}]
     assert stt.requests == []
 
