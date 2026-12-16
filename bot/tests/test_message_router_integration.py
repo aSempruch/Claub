@@ -7,7 +7,7 @@ import os
 
 import pytest
 
-from claude_assistant.heartbeat import DEFAULT_TRIAGE_MODEL
+from claude_assistant.backends import DEFAULT_TRIAGE_MODEL
 from claude_assistant.message_router import ClaudeRouter, TopicCandidate
 
 pytestmark = pytest.mark.skipif(os.environ.get("CLAUDE_INTEGRATION_TEST") != "1", reason="Set CLAUDE_INTEGRATION_TEST=1 to run")

@@ -22,7 +22,7 @@ from typing import Any
 
 from claude_assistant import browser
 from claude_assistant.archive import ArchiveRegistry
-from claude_assistant.backends import BACKEND_AGY, BACKEND_CLAUDE, BACKEND_CODEX, backend_of
+from claude_assistant.backends import BACKEND_CLAUDE, backend_of
 from claude_assistant.claude_process import (
     AgentProcess, AuthenticationError, BackgroundTask, ConfigurationError,
     OwnTurnFailed, ResumeFailed, TurnTimedOut,
@@ -344,16 +344,6 @@ class AgentRuntime:
             if settings is not None and settings.description is not None:
                 out[name] = settings.description
         return out
-
-    def authentication_message(self, backend: str | None = None) -> str:
-        if backend == BACKEND_AGY:
-            return ("Antigravity (Gemini) rejected this server's credentials (`agy acp --login` on the server). "
-                    "Renew them and retry.")
-        if backend == BACKEND_CODEX:
-            return ("Codex rejected the machine's credentials (`codex login status` there says which; "
-                    "`codex login --device-auth` signs in again). Renew them and retry.")
-        return ("Claude rejected this server's credentials (`claude auth status` on the server says which). "
-                "Renew them and restart Claub.")
 
     # --- Process lifecycle ---
 

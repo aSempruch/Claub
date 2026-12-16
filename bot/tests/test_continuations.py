@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from claude_assistant.backends import authentication_message
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.claude_process import AuthenticationError
@@ -377,7 +378,7 @@ async def test_an_authentication_failure_is_noted_in_the_conversation(core) -> N
     core.runtime.run_turn = AsyncMock(side_effect=AuthenticationError("logged out"))
     with pytest.raises(AuthenticationError):
         await core.scheduled_turns.handle_continuation(_pending(core, conv), "go")
-    fake.note.assert_awaited_with("main", conv, Notice("failure", core.runtime.authentication_message()))
+    fake.note.assert_awaited_with("main", conv, Notice("failure", authentication_message()))
 
 
 @pytest.mark.asyncio

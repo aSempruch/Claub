@@ -27,7 +27,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from .backends import BACKEND_CODEX, backend_of
+from .backends import BACKEND_AGY, BACKEND_CODEX, backend_of
 
 log = logging.getLogger(__name__)
 
@@ -374,7 +374,7 @@ async def _agy_models_safe(timeout: float) -> list[ModelOption]:
     except Exception:
         token_mtime = _agy_token_mtime()
         if token_mtime is not None and _cache is not None and _cache[1] == token_mtime:
-            kept = [o for o in _cache[2] if o.backend == "agy"]
+            kept = [o for o in _cache[2] if o.backend == BACKEND_AGY]
             if kept:
                 log.warning("Could not refresh models from agy; keeping %d cached model(s)", len(kept), exc_info=True)
                 return kept

@@ -55,6 +55,7 @@ from claude_assistant import speech
 from claude_assistant.access import AppAuth
 from claude_assistant.agent_process import AuthenticationError
 from claude_assistant.agent_runtime import Cleared
+from claude_assistant.backends import authentication_message
 from claude_assistant.app_activity import LiveTurn
 from claude_assistant.app_files import AppFiles
 from claude_assistant.app_v2 import AppV2
@@ -1010,7 +1011,7 @@ class AppConnector:
         except Cleared:
             return
         except AuthenticationError as exc:
-            result = runtime.authentication_message(exc.backend)
+            result = authentication_message(exc.backend)
         except Exception as exc:
             log.exception("App compaction in %s failed", conversation_id)
             result = f"Compaction failed: {exc}"

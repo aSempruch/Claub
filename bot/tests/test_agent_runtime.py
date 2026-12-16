@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from claude_assistant.backends import authentication_message
 from claude_assistant.idle_compaction import Compacted
 from claude_assistant.turn_events import Narration, TurnResult
 from claude_assistant.agent_runtime import AgentRuntime
@@ -1142,7 +1143,7 @@ async def test_auth_and_configuration_failures_are_not_retried_and_keep_resume_s
 
 
 def test_claude_auth_message_names_no_container_or_variable(runtime: AgentRuntime) -> None:
-    message = runtime.authentication_message()
+    message = authentication_message()
     assert "claude auth status" in message and "restart Claub" in message
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in message and "container" not in message
 

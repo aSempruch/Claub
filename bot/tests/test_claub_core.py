@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from claude_assistant.backends import authentication_message
 from claude_assistant.turn_events import ToolUse, TurnResult
 from claude_assistant import (
     bridge_links, browser, claub_core, connector, daily_backup, reach_engine, scheduled_turns, voice_calls,
@@ -244,7 +245,7 @@ async def test_turn_outcome_failed_on_authentication(core, conv) -> None:
     core.runtime.run_turn = AsyncMock(side_effect=AuthenticationError("logged out"))
     outcome = await core.run_conversation_turn("main", conv, "hi", kind="chat", steerable=True)
     assert outcome.status == "failed"
-    assert outcome.text == core.runtime.authentication_message()
+    assert outcome.text == authentication_message()
 
 
 @pytest.mark.asyncio

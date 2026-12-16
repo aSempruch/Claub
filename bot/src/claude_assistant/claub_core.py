@@ -37,7 +37,7 @@ from pathlib import Path
 import uvicorn
 
 from claude_assistant.agent_runtime import AGENT_DIED, AgentRuntime, Cleared
-from claude_assistant.backends import backend_of
+from claude_assistant.backends import DEFAULT_TRIAGE_MODEL, authentication_message, backend_of, triage_model_for
 from claude_assistant.bridge_links import BridgeLinks
 from claude_assistant.browser import BrowserLeases
 from claude_assistant.claude_process import AuthenticationError
@@ -51,7 +51,7 @@ from claude_assistant.embedded_mcp import combine_mcp_apps, create_voice_server,
 from claude_assistant.file_sender import extract_files
 from claude_assistant.firing_history import FiringHistory
 from claude_assistant.health import Health
-from claude_assistant.heartbeat import DEFAULT_TRIAGE_MODEL, HeartbeatLoop, missed_one_shots_text, triage_model_for
+from claude_assistant.heartbeat import HeartbeatLoop, missed_one_shots_text
 from claude_assistant.idle_compaction import IdleConversation
 from claude_assistant.integrity import summary as integrity_summary
 from claude_assistant.mcp_server import create_mcp_server
@@ -630,7 +630,7 @@ class ClaubCore:
             return TurnOutcome(status="dropped")
         except AuthenticationError as exc:
             log.error("Backend %s authentication failed for %s", exc.backend, agent)
-            return TurnOutcome(status="failed", text=self.runtime.authentication_message(exc.backend))
+            return TurnOutcome(status="failed", text=authentication_message(exc.backend))
         except RuntimeError as e:
             if label is not None:
                 log.exception("%s for %s failed after restart-and-retry", label, agent)

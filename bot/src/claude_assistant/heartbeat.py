@@ -21,7 +21,6 @@ import math
 import os
 import random
 import re
-import shutil
 import tempfile
 import time
 from collections.abc import Awaitable, Callable
@@ -30,7 +29,7 @@ from pathlib import Path
 
 
 from claude_assistant.archive import ConversationArchive
-from claude_assistant.backends import BACKEND_AGY, BACKEND_CLAUDE, parse_model
+from claude_assistant.backends import backend_of, triage_argv, triage_fallback_model
 from claude_assistant.firing_history import FiringHistory
 from claude_assistant.health import Health
 from claude_assistant.memory_tidy import tidy_due
@@ -46,29 +45,6 @@ HEARTBEAT_SIGMA = 0.5
 HEARTBEAT_SKIP_PROB = 0.20
 MAX_HEARTBEAT_ESCALATIONS_PER_DAY = 4
 TRIAGE_TIMEOUT_S = 60.0
-
-# The CLI's alias, so the one-shot calls follow the newest Haiku that Claude Code knows.
-DEFAULT_TRIAGE_MODEL = "haiku"
-DEFAULT_AGY_TRIAGE_MODEL = "gemini-4-hydrogen-low"
-
-
-def agy_available() -> bool:
-    """Whether the Antigravity CLI is installed and signed in on this server."""
-    if shutil.which("agy") is None:
-        return False
-    return (Path.home() / ".gemini" / "antigravity-cli" / "antigravity-oauth-token").is_file()
-
-
-def triage_model_for(default_model: str | None, backend: str | None) -> str | None:
-    """Small one-shot model for a conversation on *backend*.
-
-    When no custom ``CLAUB_HEARTBEAT_MODEL`` overrides the default and ``agy`` is signed in,
-    conversations running on ``agy`` use a fast Gemini model directly instead of consuming
-    Claude quota (or failing when Claude's session limit is exhausted).
-    """
-    if backend == BACKEND_AGY and default_model == DEFAULT_TRIAGE_MODEL and agy_available():
-        return DEFAULT_AGY_TRIAGE_MODEL
-    return default_model
 
 # After an agent's schedule chain ends, it is asked to rebuild it once, between
 # these many hours after the last firing.
@@ -201,18 +177,10 @@ async def _run_triage_once(
     own_group: bool,
 ) -> tuple[str | None, bool]:
     """Run one triage subprocess. Returns ``(stdout_or_none, hit_usage_limit)``."""
-    backend, cli_model = parse_model(model)
-    if backend == BACKEND_AGY:
-        if not prompt.strip():
-            return None, False
-        # ``agy -p`` takes a prompt string as its flag argument; piping stdin without ``-p``
-        # runs non-interactively in print mode while keeping the prompt out of argv.
-        argv = [
-            "agy", "--output-format", "text", "--disable-slash-commands",
-            *(("--model", cli_model) if cli_model else ()),
-        ]
-    else:
-        argv = ["claude", "-p", *(("--model", cli_model) if cli_model else ()), "--no-session-persistence", *extra_args]
+    backend = backend_of(model)
+    argv = triage_argv(model, prompt, extra_args)
+    if argv is None:
+        return None, False
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv,
@@ -278,18 +246,13 @@ async def run_triage(
     )
     if out is not None or not limited:
         return out
-    backend, _ = parse_model(model)
-    fallback: str | None = None
-    if backend == BACKEND_CLAUDE and agy_available():
-        fallback = DEFAULT_AGY_TRIAGE_MODEL
-    elif backend == BACKEND_AGY and shutil.which("claude") is not None:
-        fallback = DEFAULT_TRIAGE_MODEL
+    fallback = triage_fallback_model(model)
     if fallback is None:
         return None
     remaining = deadline - time.monotonic()
     if remaining <= 0.5:
         return None
-    log.info("One-shot triage (%s) hit usage limit; retrying with %s", model or backend, fallback)
+    log.info("One-shot triage (%s) hit usage limit; retrying with %s", model or backend_of(model), fallback)
     out, _ = await _run_triage_once(
         prompt, fallback, timeout_s=remaining, workdir=workdir, extra_args=extra_args, own_group=own_group,
     )

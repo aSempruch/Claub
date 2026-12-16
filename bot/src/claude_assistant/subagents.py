@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from claude_assistant.agent_runtime import Cleared
+from claude_assistant.backends import authentication_message
 from claude_assistant.call_transcript import RECAP_HEADING, RECAP_INTRO, call_transcript
 from claude_assistant.claude_process import AuthenticationError
 from claude_assistant.connector import Notice
@@ -276,7 +277,7 @@ class Subagents:
         except Cleared:
             status = "stopped"
         except AuthenticationError as exc:
-            status, text = "failed", runtime.authentication_message(exc.backend)
+            status, text = "failed", authentication_message(exc.backend)
         except asyncio.CancelledError:
             if runtime.stopping:
                 return

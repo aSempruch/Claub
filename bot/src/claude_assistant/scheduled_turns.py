@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from claude_assistant.agent_runtime import Cleared
+from claude_assistant.backends import authentication_message
 from claude_assistant.claude_process import AuthenticationError
 from claude_assistant.connector import Connector, Notice
 from claude_assistant.continuations import continuation_wake, restart_wake, restart_wake_prompt
@@ -72,7 +73,7 @@ class ScheduledTurns:
             return "dropped"
         except AuthenticationError as exc:
             log.error("Backend %s authentication failed for scheduled agent %s", exc.backend, agent_name)
-            await self._core.notify(agent_name, self._core.runtime.authentication_message(exc.backend))
+            await self._core.notify(agent_name, authentication_message(exc.backend))
             return "failed"
         except RuntimeError as e:
             log.exception("Scheduled task failed for %s", agent_name)
@@ -161,7 +162,7 @@ class ScheduledTurns:
             return "dropped"
         except AuthenticationError as exc:
             log.error("Backend %s authentication failed for the %s turn in %s", exc.backend, what, conv.id)
-            await self._note_failure(connector, agent, conv.id, self._core.runtime.authentication_message(exc.backend))
+            await self._note_failure(connector, agent, conv.id, authentication_message(exc.backend))
             raise
         except RuntimeError as e:
             await self._note_failure(connector, agent, conv.id, f"{what.split()[0]} failed: {e}")

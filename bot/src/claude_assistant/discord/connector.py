@@ -15,6 +15,7 @@ import discord
 from discord import app_commands
 
 from claude_assistant.claub_core import ClaubCore
+from claude_assistant.backends import authentication_message
 from claude_assistant.claude_process import AuthenticationError
 from claude_assistant.config import validate_model
 from claude_assistant.connector import Notice, Request, VoiceCall
@@ -808,7 +809,7 @@ class DiscordConnector:
                 result = (await self.core.runtime.run_turn(agent_name, "/compact", raw=True, conv=conv)).text
             except AuthenticationError as exc:
                 log.error("Backend %s authentication failed for %s", exc.backend, agent_name)
-                await channel.send(self.core.runtime.authentication_message(exc.backend))
+                await channel.send(authentication_message(exc.backend))
                 return
             except RuntimeError as e:
                 log.exception("Compaction failed for %s", agent_name)
