@@ -1,0 +1,152 @@
+// App Settings dialog: connection, appearance, Web Push notifications, models, efforts and devices.
+import { useEffect, useState } from "preact/hooks";
+import type { Device } from "@protocol";
+import { ApiError, NetworkError } from "../data/api.ts";
+import { deviceId, disablePush, enablePush, pushState } from "../push.ts";
+import { useApp } from "./hooks.ts";
+import { EffortChoices, ModelLabel } from "./ModelChoices.tsx";
+
+const CONNECTION: Record<string, string> = {
+  starting: "Starting", connecting: "Connecting", online: "Connected", offline: "Offline: showing what is stored on this device",
+  signed_out: "Signed out", too_old: "This build is too old for the server",
+};
+
+/**
+ * Settings' pinned models (2.24): every model, the pinned first; a tap pins one (last) or unpins it.
+ * Every picker shows the pinned ones and puts the rest behind "More".
+ */
+function PinnedModels() {
+  const app = useApp();
+  const [error, setError] = useState("");
+  useEffect(() => { void app.loadModels(); }, []);
+  const pins = app.store.settings?.pinned_models;
+  if (!pins) return <div class="kv"><span class="meta">This server does not pin models.</span></div>;
+  const list = app.models;
+  const byValue = new Map(list.map((m) => [m.value, m]));
+  const ordered = [...pins.map((v) => byValue.get(v) ?? { value: v, label: v, backend: "" }), ...list.filter((m) => !pins.includes(m.value))];
+  const save = (next: string[] | null) => {
+    setError("");
+    app.sync.patchSettings({ pinned_models: next })
+      .then(() => app.loadModels({ force: true }))
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  };
+  return (
+    <>
+      <div class="kv pinned-models"><span>Pinned</span><span class="choices">
+        {ordered.map((m) => {
+          const on = pins.includes(m.value);
+          return (
+            <button key={m.value} class={"pill small" + (on ? " primary" : "")} aria-pressed={on} title={`${m.label} (${m.value})`}
+              onClick={() => save(on ? pins.filter((v) => v !== m.value) : [...pins, m.value])}>
+              <ModelLabel option={m} />
+            </button>
+          );
+        })}
+        <button class="pill small model-more" onClick={() => save(null)}>Default</button>
+      </span></div>
+      {error && <div class="kv"><span class="meta">{error}</span></div>}
+    </>
+  );
+}
+
+/**
+ * Settings' default effort per model (2.27): shows pinned models plus any model with a default set
+ * (the rest behind "More"); tapping an effort pill assigns it, tapping the active one clears it.
+ */
+function ModelEfforts() {
+  const app = useApp();
+  const [expanded, setExpanded] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { void app.loadModels(); }, []);
+  const efforts = app.store.settings?.model_efforts;
+  if (!efforts) return null;
+  const pins = app.store.settings?.pinned_models ?? [];
+  const list = app.models;
+  const byValue = new Map(list.map((m) => [m.value, m]));
+  const extras = Object.keys(efforts).filter((v) => !byValue.has(v)).map((v) => ({ value: v, label: v, backend: "", pinned: false }));
+  const all = [...list, ...extras];
+  const primary = all.filter((m) => m.pinned || pins.includes(m.value) || m.value in efforts);
+  const rest = all.filter((m) => !primary.includes(m));
+  const shown = expanded || !primary.length ? all : primary;
+  const setEffort = (model: string, level: string | null) => {
+    setError("");
+    app.sync.patchSettings({ model_efforts: { [model]: level } })
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  };
+  return (
+    <>
+      {shown.map((m) => {
+        const cur = efforts[m.value] ?? null;
+        return (
+          <div class="kv model-effort-row" key={m.value} data-model={m.value}>
+            <span title={`${m.label} (${m.value})`}><ModelLabel option={m} /></span>
+            <EffortChoices current={cur} onPick={(level) => setEffort(m.value, cur === level ? null : level)} />
+          </div>
+        );
+      })}
+      {primary.length > 0 && (rest.length > 0 || expanded) && (
+        <div class="kv"><span /><button class="pill small model-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Fewer models" : `More models (${rest.length})`}
+        </button></div>
+      )}
+      {error && <div class="kv"><span class="meta">{error}</span></div>}
+    </>
+  );
+}
+
+export function Settings() {
+  const app = useApp();
+  const [devices, setDevices] = useState<Device[] | null>(null);
+  const s = app.store.settings, server = app.store.server;
+  const [push, setPush] = useState(pushState(server?.capabilities));
+  const [pushError, setPushError] = useState("");
+  const load = () => app.sync.api.get("/devices", "DevicesResponse").then((r) => setDevices(r.devices)).catch(() => setDevices([]));
+  useEffect(() => void load(), []);
+  // Turning notifications on or off here, or removing a device: then the row and the list say what is so now.
+  const change = (work: () => Promise<unknown>) => {
+    setPushError("");
+    void work()
+      .catch((e) => setPushError(e instanceof ApiError || e instanceof NetworkError ? e.message : "The browser refused: " + (e instanceof Error ? e.message : String(e))))
+      .then(() => { setPush(pushState(app.store.server?.capabilities)); return load(); });
+  };
+  const mine = deviceId();
+  return (
+    <div class="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) app.closeOverlay(); }}>
+      <div class="dialog settings" role="dialog" aria-label="Settings">
+        <div class="pickertitle">Settings</div>
+        <div class="settingslist">
+          <div class="section">Connection</div>
+          <div class="kv"><span>State</span><span>{CONNECTION[app.store.conn]}</span></div>
+          <div class="kv"><span>Instance</span><span>{server ? `${server.instance} · protocol ${server.protocol.major}.${server.protocol.minor}` : "unknown"}</span></div>
+          <div class="kv"><span>Waiting to send</span><span>{app.store.outbox.filter((o) => o.state === "pending").length}</span></div>
+          <div class="section">Look</div>
+          <div class="kv"><span>Theme</span><span class="choices">
+            {(["system", "dark", "light"] as const).map((t) => <button class={"pill small" + (app.saved.theme === t ? " primary" : "")} onClick={() => { app.saved.theme = t; app.save(); app.applyTheme(); }}>{t}</button>)}
+          </span></div>
+          <div class="kv"><span>Relative row numbers</span><span class="choices">
+            <button class={"pill small" + (app.saved.numbers ? " primary" : "")} onClick={() => app.act("numbers")}>{app.saved.numbers ? "on" : "off"}</button>
+          </span></div>
+          <div class="section">Notifications</div>
+          <div class="kv" data-push={push.on ? "on" : "off"}><span>This browser</span><span>{push.text}{" "}
+            {push.canEnable && <button class="pill small" onClick={() => change(() => enablePush(app.sync.api))}>Turn on</button>}
+            {push.on && <button class="pill small" onClick={() => change(() => disablePush(app.sync.api))}>Turn off</button>}
+          </span></div>
+          {pushError && <div class="kv"><span class="meta">{pushError}</span></div>}
+          <div class="kv"><span>Quiet hours</span><span>{s?.quiet_hours ? `${s.quiet_hours.start} to ${s.quiet_hours.end}, at most ${s.quiet_hours.ceiling}` : "none"}</span></div>
+          <div class="kv"><span>Escalation</span><span>{s ? `bubble to nag ${Math.round(s.escalation.bubble_to_nag_s / 60)} min · nag to call ${Math.round(s.escalation.nag_to_call_s / 60)} min · snooze ${Math.round(s.escalation.snooze_s / 60)} min` : ""}</span></div>
+          <div class="kv"><span>Loudest step</span><span>{s?.default_ceiling ?? ""}</span></div>
+          <div class="section">Models</div>
+          <PinnedModels />
+          <div class="section">Default effort by model</div>
+          <ModelEfforts />
+          <div class="section">Devices</div>
+          {devices === null ? <div class="kv"><span class="meta">Loading…</span></div>
+            : devices.length === 0 ? <div class="kv"><span class="meta">No device is registered for notifications.</span></div>
+            : devices.map((d) => <div class="kv device" key={d.id}><span>{d.name || "Unnamed"}{d.id === mine ? " (this browser)" : ""}</span><span class="meta">{d.kind === "webpush" ? "browser" : "phone"} · {d.client ?? "unknown client"} · push {d.push}{" "}
+              <button class="pill small" aria-label={`Remove ${d.name}`} onClick={() => { if (window.confirm(d.kind === "webpush" ? `Stop notifications in ${d.name || "this browser"}?` : `Remove ${d.name || "this phone"}? It gets no notifications, reminders or calls until its app registers again.`)) change(() => d.id === mine ? disablePush(app.sync.api) : app.sync.api.request("DELETE", `/devices/${d.id}`, null)); }}>Remove</button></span></div>)}
+        </div>
+        <div class="dialogfoot"><span class="meta">Space f h lists every key</span><span class="grow" /><button class="pill" onClick={() => app.closeOverlay()}>Close</button></div>
+      </div>
+    </div>
+  );
+}

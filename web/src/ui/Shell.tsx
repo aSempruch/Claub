@@ -14,9 +14,10 @@ import { useApp } from "./hooks.ts";
 import { Home, UsageMeter, topicMenu } from "./Home.tsx";
 import { Agents, Keyboard, Terminal } from "./icons.tsx";
 import { modeBadge, type Mode } from "../model/tree.ts";
-import { Overlays, WhichKey } from "./Overlays.tsx";
+import { Overlays } from "./Overlays.tsx";
 import { Picker } from "./Picker.tsx";
 import { TopicPane } from "./TopicPane.tsx";
+import { WhichKey } from "./WhichKey.tsx";
 
 const WIDE = "(min-width: 980px)";
 

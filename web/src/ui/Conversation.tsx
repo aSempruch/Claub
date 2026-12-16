@@ -13,7 +13,7 @@ import { pastesFiles, sizeText } from "../model/attaching.ts";
 import { DictatingRow, DictationBar, MicButton } from "./Dictation.tsx";
 import { LiveThrottle, renderMarkdown } from "./markdown.ts";
 import { SecretDock, SecretLine } from "./Secret.tsx";
-import { EFFORT_LABELS, EffortChoices, ModelChoices } from "./Overlays.tsx";
+import { EFFORT_LABELS, EffortChoices, ModelChoices } from "./ModelChoices.tsx";
 import { inlineSteers, liveTurnShown, stepsSpanSeconds, toolCategory, turnSteers, withSteers } from "../model/steps.ts";
 import { DeployChip, FilterLine, IconButton, PathText, RowShell, numbering, type Numbering } from "./parts.tsx";
 

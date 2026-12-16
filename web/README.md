@@ -61,7 +61,9 @@ src/keys/     engine.ts   sequences, counts, the which-key pause; no DOM
 src/model/    tree.ts     children, colours, the strongest mark below a topic, the rows of Home and Topic
               fmt.ts      times, schedules in words, the fuzzy matcher
 src/ui/       app.ts      which pane has the keys, the cursors, every action by id
-              Shell, Home, TopicPane, Conversation, Picker, Overlays, parts
+              Shell, Home, TopicPane, Conversation, Picker, CallBar, Dictation, Secret, parts
+              Overlays    dispatcher for Prompt, Menu, ModelEffort, TopicSettings, TopicLog,
+                          Instructions, Settings, NotSent, ImageViewer (plus WhichKey, ModelChoices)
 src/call/     pcm.ts      the call's frames: 16 kHz s16le, 20 ms; resampling, framing, the playback queue
               worklet.ts  the AudioWorklet: microphone to frames, frames to the loudspeaker
               audio.ts    getUserMedia (echo cancellation, noise suppression) and the worklet
@@ -193,7 +195,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   effort override or the default effort its own model brought, and how full its context window was
   (`context_pct`, amber from 75 %, red from 90 %); the tooltip has the model's id. Before a first turn it
   names the model it will run on. Clicking it opens **Model and effort** (also the conversation menu's entry; `ModelEffort` in
-  `src/ui/Overlays.tsx`): the new conversation's model and effort pills, each click applied at once, the
+  `src/ui/ModelEffort.tsx`): the new conversation's model and effort pills, each click applied at once, the
   default's pill (the topic's model, the effort it falls back to; dashed `.pill.topic`, also on a draft's pills)
   back to the topic's (a chosen one clicked again stays: `pickOrFollow`), and a model with a default effort in Settings clearing the
   conversation's own effort in the same PATCH; "Other model…" opens the typed Model prompt (`<leader>co`). Every model
