@@ -235,6 +235,9 @@ async def test_concurrent_sends_refresh_expired_credentials_once(creds_file: Pat
 
 async def test_checked_token_strips_and_rejects_invalid() -> None:
     assert checked_token("  tok-1  ") == "tok-1"
-    for bad in (None, 123, "", "   ", "x" * (MAX_TOKEN_LEN + 1)):
-        with pytest.raises(ValueError, match="FCM token"):
+    for wrong_type in (None, 123, True, []):
+        with pytest.raises(ValueError, match=r"^token has the wrong type$"):
+            checked_token(wrong_type)
+    for bad in ("", "   ", "x" * (MAX_TOKEN_LEN + 1)):
+        with pytest.raises(ValueError, match=r"^token must be the device's FCM token$"):
             checked_token(bad)

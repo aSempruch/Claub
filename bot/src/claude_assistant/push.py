@@ -45,9 +45,9 @@ MAX_TOKEN_LEN = 4096
 
 
 def checked_token(token: object) -> str:
-    """A device's FCM registration token, stripped; ``ValueError`` when missing, blank or oversized."""
+    """A device's FCM registration token, stripped; ``ValueError`` when wrong-typed, blank or oversized."""
     if not isinstance(token, str):
-        raise ValueError("token must be the device's FCM token")
+        raise ValueError("token has the wrong type")
     cleaned = token.strip()
     if not cleaned or len(cleaned) > MAX_TOKEN_LEN:
         raise ValueError("token must be the device's FCM token")

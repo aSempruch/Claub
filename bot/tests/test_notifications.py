@@ -10,8 +10,8 @@ import pytest
 from claude_assistant import push as push_module
 from claude_assistant.health import Health
 from claude_assistant.notifications import (
-    PUSH_FAILING_NOTICE, WEBPUSH_FAILING_NOTICE, build_senders, failing_notice, plan_cancel, plan_message,
-    plan_reminder, pushable,
+    PUSH_FAILING_NOTICE, WEBPUSH_FAILING_NOTICE, Notifications, PushUnavailable, build_senders, failing_notice,
+    plan_cancel, plan_message, plan_reminder, pushable,
 )
 from claude_assistant.push import NoPush, Where, cancel_push, message_push, reminder_push
 from claude_assistant.webpush import KEY_DIR, KEY_FILE, WebPushSender
@@ -152,3 +152,19 @@ def test_build_senders_respects_enabled_and_preserves_startup_failure_rules(tmp_
     monkeypatch.setattr(push_module, "build_sender", lambda http: (_ for _ in ()).throw(ValueError("bad creds")))
     with pytest.raises(ValueError, match="bad creds"):
         build_senders(None, tmp_path, enabled=True, health=health)  # type: ignore[arg-type]
+
+
+def test_check_registration_distinguishes_missing_wrong_type_and_blank_fcm_tokens() -> None:
+    notifications = Notifications(None, None, None, {})
+    assert notifications.check_registration("fcm", {"token": "  tok-1  "}, {}) == "tok-1"
+    with pytest.raises(ValueError, match=r"^token is required$"):
+        notifications.check_registration("fcm", {}, {})
+    for wrong_type in (None, 123, True):
+        with pytest.raises(ValueError, match=r"^token has the wrong type$"):
+            notifications.check_registration("fcm", {"token": wrong_type}, {})
+    with pytest.raises(ValueError, match=r"^token must be the device's FCM token$"):
+        notifications.check_registration("fcm", {"token": "   "}, {})
+    with pytest.raises(PushUnavailable, match=r"^This server has no Web Push\.$"):
+        notifications.check_registration("webpush", {}, {})
+    with pytest.raises(ValueError, match=r"^kind is fcm or webpush$"):
+        notifications.check_registration("apns", {}, {})

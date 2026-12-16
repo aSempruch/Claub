@@ -114,6 +114,7 @@ class Layout:
     def read_roots(self, label: str, *, remote: bool = False) -> list[Path]:
         """What a process of *label* may read outside the workspace: its attachments and (locally) the browser's output."""
         if remote:
+            # Only its attachments are mounted there; the browser's output stays here.
             return [self.attachments_dir / label]
         return [self.attachments_dir / label, browser.OUTPUT_DIR]
 

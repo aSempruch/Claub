@@ -211,7 +211,9 @@ class Notifications:
         or ``ValueError`` when *kind* or the payload cannot be pushed to.
         """
         if kind == "fcm":
-            return push_module.checked_token(body.get("token"))
+            if "token" not in body:
+                raise ValueError("token is required")
+            return push_module.checked_token(body["token"])
         if kind == "webpush":
             if self.senders.get("webpush") is None:
                 raise PushUnavailable("This server has no Web Push.")

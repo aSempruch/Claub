@@ -76,6 +76,21 @@ def test_a_registration_that_cannot_be_pushed_to_is_400(h, body) -> None:
     assert h.store.devices.all() == []
 
 
+@pytest.mark.parametrize("body, message", [
+    ({"kind": "fcm", "name": "x", "capabilities": []}, "token is required."),
+    ({"kind": "fcm", "token": None, "name": "x", "capabilities": []}, "token has the wrong type."),
+    ({"kind": "fcm", "token": 123, "name": "x", "capabilities": []}, "token has the wrong type."),
+    ({"kind": "fcm", "token": True, "name": "x", "capabilities": []}, "token has the wrong type."),
+    ({"kind": "fcm", "token": "   ", "name": "x", "capabilities": []}, "token must be the device's FCM token."),
+    ({"kind": "fcm", "token": "x" * 4097, "name": "x", "capabilities": []}, "token must be the device's FCM token."),
+])
+def test_fcm_registration_token_errors_keep_their_exact_messages(h, body, message) -> None:
+    r = put(h, "d-1", body)
+    assert r.status_code == 400, r.text
+    assert r.json() == {"error": "bad_request", "message": message}
+    assert h.store.devices.all() == []
+
+
 def test_deleting_is_204_whether_or_not_it_was_there(h) -> None:
     put(h, "d-1", FCM)
     assert h.client.delete("/app/v2/devices/d-1", headers=h.headers).status_code == 204
