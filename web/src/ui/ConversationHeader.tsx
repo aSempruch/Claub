@@ -56,7 +56,7 @@ export function ConversationHeader(props: { app: App; id: string; conv: Conversa
       <span class="grow" />
       {conv && <ModelInfo app={app} conv={conv} topicModel={topicModel} />}
       {conv && app.canCall({ conversationId: conv.id }) && (
-        <IconButton label="Call (Space v v)" onClick={() => app.act("call", null, { convId: conv.id })}><Phone size={16} /></IconButton>
+        <IconButton label="Call (Space v v) · hold to pick its model" onClick={() => app.act("call", null, { convId: conv.id })} onHold={() => app.act("call-voice-model", null, { convId: conv.id })}><Phone size={16} /></IconButton>
       )}
       {conv && <IconButton label="Conversation menu" onClick={(e) => conversationMenu(app, e, conv.id)}><More size={16} /></IconButton>}
     </header>

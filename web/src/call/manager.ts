@@ -44,7 +44,7 @@ export class CallBusy extends Error {
 }
 
 export interface CallApi {
-  start(body: { conversation_id?: string; topic_id?: string }): Promise<Call>;
+  start(body: { conversation_id?: string; topic_id?: string; voice_model?: string }): Promise<Call>;
   decline(callId: string): Promise<void>;
   current(): Promise<Call | null>;
 }
@@ -138,8 +138,11 @@ export class CallManager {
 
   // ------------------------------------------------------------ calling out
 
-  /** Calls the agent in a conversation, or in a new voice conversation of a topic. Throws `CallBusy`, a `MicError` or Claub's refusal. */
-  async start(target: { conversationId: string } | { topicId: string }): Promise<CallView> {
+  /**
+   * Calls the agent in a conversation, or in a new voice conversation of a topic; with `voiceModel` (2.36) the call
+   * runs on that model, which stays the conversation's voice model. Throws `CallBusy`, a `MicError` or Claub's refusal.
+   */
+  async start(target: { conversationId: string } | { topicId: string }, voiceModel?: string): Promise<CallView> {
     if (this.busy) throw new CallBusy();
     this.dialing = true;
     this.changed();
@@ -147,7 +150,10 @@ export class CallManager {
     let call: Call;
     try {
       await audio.open();
-      call = await this.env.api.start("conversationId" in target ? { conversation_id: target.conversationId } : { topic_id: target.topicId });
+      call = await this.env.api.start({
+        ...("conversationId" in target ? { conversation_id: target.conversationId } : { topic_id: target.topicId }),
+        ...(voiceModel ? { voice_model: voiceModel } : {}),
+      });
     } catch (e) {
       audio.close();
       this.dialing = false;

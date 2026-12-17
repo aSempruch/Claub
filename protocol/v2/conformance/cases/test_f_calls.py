@@ -184,6 +184,22 @@ def test_a_call_continues_a_conversation_and_what_cannot_be_called_is_refused(cl
     wait_no_call(client)
 
 
+@pytest.mark.needs("calls")
+def test_a_calls_voice_model_becomes_its_conversations(client: Client) -> None:
+    _, child = child_topic(client)
+    cid = client.start("hello", child["id"])["conversation"]["id"]
+    client.wait_idle(cid)
+    assert client.post("/calls", {"conversation_id": cid, "voice_model": " "}, expect=400)["error"] == "bad_request"
+    call = client.post("/calls", {"conversation_id": cid, "voice_model": "sonnet"}, expect=201)["call"]
+    assert client.conversation(cid)["voice_model_override"] == "sonnet"
+    client.post(f"/calls/{call['id']}/decline", expect=204)
+    wait_no_call(client)
+    made = client.post("/calls", {"topic_id": child["id"], "voice_model": "haiku"}, expect=201)["call"]
+    assert client.conversation(made["conversation_id"])["voice_model_override"] == "haiku"
+    client.post(f"/calls/{made['id']}/decline", expect=204)
+    wait_no_call(client)
+
+
 @pytest.mark.needs("calls", "devices", "pushes", "events")
 def test_an_incoming_call_rings_the_devices_that_carry_calls_until_one_answers(client: Client) -> None:
     client.put("/devices/phone", PHONE, expect=200)

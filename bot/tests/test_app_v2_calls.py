@@ -130,6 +130,32 @@ def test_a_call_continues_the_conversation_given_and_checks_what_it_is_asked(h) 
             pass
 
 
+def test_a_calls_voice_model_is_kept_on_its_conversation_before_the_call_starts(h, monkeypatch) -> None:
+    """2.36: ``voice_model`` (the long-pressed call button's picker) is the conversation's voice model from then on,
+    already set when the voice copy is built, for a conversation and for a topic's new one."""
+    built: list[str | None] = []
+    monkeypatch.setattr(h.core.runtime.builder, "build_voice_process", lambda agent, conv: (
+        built.append(h.store.conversations.get(conv).voice_model_override), MagicMock())[1])
+    child = h.store.topics.create_child(h.topic(), "Trips", actor="test")
+    cid = _conversation(h, child.id)
+    blank = h.post("/calls", {"conversation_id": cid, "voice_model": " "})
+    assert blank.status_code == 400 and blank.json()["error"] == "bad_request"
+    assert h.get("/calls/current").json() == {"call": None}
+    call = h.post("/calls", {"conversation_id": cid, "voice_model": "sonnet"}).json()["call"]
+    assert h.get(f"/conversations/{cid}").json()["voice_model_override"] == "sonnet"
+    with _audio(h, call["id"]) as ws:
+        assert ws.receive_json() == {"type": "connected"}
+        eventually(lambda: built == ["sonnet"])
+        ws.send_text(json.dumps({"type": "hangup"}))
+        assert ws.receive_json() == {"type": "ended", "reason": "hangup"}
+    eventually(lambda: h.core.voice.voice_session is None)
+    made = h.post("/calls", {"topic_id": child.id, "voice_model": "haiku"}).json()["call"]
+    assert made["conversation_id"] != cid
+    assert h.get(f"/conversations/{made['conversation_id']}").json()["voice_model_override"] == "haiku"
+    assert h.get(f"/conversations/{cid}").json()["voice_model_override"] == "sonnet"
+    assert h.post(f"/calls/{made['id']}/decline").status_code == 204
+
+
 def test_a_reminders_call_rings_the_devices_that_can_carry_calls_in_its_conversation(h) -> None:
     _put(h, "phone", PHONE)
     _put(h, "tablet", TABLET)

@@ -1280,6 +1280,8 @@ export interface StartCallRequest {
   topic_id?: string;
   /** The calling device; one without `calls` is refused. */
   device_id?: string;
+  /** Since 2.36: the model the call runs on, kept as the conversation's `voice_model_override` (set before the call starts, as `PATCH /conversations/{id}` would; for a topic, on the new conversation). A model name or alias; `400` `bad_request` for one that is not. */
+  voice_model?: string;
 }
 
 /** `POST /calls`. */
@@ -1901,7 +1903,7 @@ const DEFS: Record<string, D> = {
   WebPushKeyResponse: {"k":"o","p":{"key":{"t":"s"}},"r":["key"]},
   AndroidRelease: {"k":"o","p":{"version_code":{"t":"i"},"version_name":{"t":"s"},"sha256":{"t":"s"},"size":{"t":"i"},"published_at":{"t":"n"},"published_by":{"t":"s"},"label":{"t":"s"},"app_id":{"t":"s"}},"r":["version_code","version_name","sha256","size","published_at","published_by"]},
   AndroidReleaseList: {"k":"o","p":{"releases":{"t":"l","i":{"t":"r","r":"AndroidRelease"}}},"r":["releases"]},
-  StartCallRequest: {"k":"o","p":{"conversation_id":{"t":"s"},"topic_id":{"t":"s"},"device_id":{"t":"s"}},"r":[]},
+  StartCallRequest: {"k":"o","p":{"conversation_id":{"t":"s"},"topic_id":{"t":"s"},"device_id":{"t":"s"},"voice_model":{"t":"s"}},"r":[]},
   CallResponse: {"k":"o","p":{"call":{"t":"r","r":"Call"}},"r":["call"]},
   CurrentCallResponse: {"k":"o","p":{"call":{"t":"r","n":1,"r":"Call"}},"r":["call"]},
   TestResetRequest: {"k":"o","p":{"process_slots":{"t":"i"}},"r":[]},

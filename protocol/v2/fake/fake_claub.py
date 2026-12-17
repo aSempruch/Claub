@@ -2335,6 +2335,9 @@ async def start_call(request: web.Request) -> web.Response:
     s = S(request)
     body = await body_of(request)
     device_id = want(body, "device_id", str, optional=True)
+    voice_model = want(body, "voice_model", str, optional=True)
+    if voice_model is not None and not voice_model.strip():
+        raise Refusal(400, "bad_request", "voice_model must be a nonempty string")
     if device_id is not None and device_id in s.devices and "calls" not in s.devices[device_id]["capabilities"]:
         raise Refusal(403, "no_calls", "this device cannot carry calls")
     running = s.active_call()
@@ -2357,6 +2360,9 @@ async def start_call(request: web.Request) -> web.Response:
         if topic["state"] == "closed":
             raise Refusal(409, "topic_closed", "the topic is closed")
         conv = s.new_conversation(topic["id"], "Call", "voice")
+    if voice_model is not None:
+        conv["voice_model_override"] = voice_model
+        s.stamp_conv(conv)
     call = s.begin_call(conv, "outgoing", device_id=device_id)
     return ok({"call": s.call_json(call)}, 201)
 

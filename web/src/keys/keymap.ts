@@ -130,6 +130,7 @@ export const KEYMAP: KeyDef[] = [
 
   // Call (not in section 8, which has no calls on the web; `v` for voice, as `c` is the conversation)
   { id: "call", keys: ["<leader>vv"], label: "Call (a ringing call: answer)", section: "Call" },
+  { id: "call-voice-model", keys: ["<leader>vc"], label: "Call on a model you pick (or hold the call button)", section: "Call" },
   { id: "call-mute", keys: ["<leader>vm"], label: "Mute or unmute", section: "Call" },
   { id: "call-hangup", keys: ["<leader>vh"], label: "Hang up (a ringing call: decline)", section: "Call" },
   { id: "call-decline", keys: ["<leader>vd"], label: "Decline the ringing call", section: "Call" },

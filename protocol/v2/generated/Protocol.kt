@@ -1589,6 +1589,8 @@ data class StartCallRequest(
     @SerialName("topic_id") val topicId: String? = null,
     /** The calling device; one without `calls` is refused. */
     @SerialName("device_id") val deviceId: String? = null,
+    /** Since 2.36: the model the call runs on, kept as the conversation's `voice_model_override` (set before the call starts, as `PATCH /conversations/{id}` would; for a topic, on the new conversation). A model name or alias; `400` `bad_request` for one that is not. */
+    @SerialName("voice_model") val voiceModel: String? = null,
 )
 
 /** `POST /calls`. */

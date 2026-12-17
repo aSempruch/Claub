@@ -15,6 +15,7 @@ from starlette.websockets import WebSocket
 from claude_assistant.app_v2.request import Refusal, read_body, want
 from claude_assistant.app_wire import parse_message_id
 from claude_assistant.store.devices import CALLS
+from claude_assistant.store.topics import BadSetting, check_setting
 
 if TYPE_CHECKING:
     from claude_assistant.app_v2 import AppV2
@@ -47,6 +48,8 @@ class VoiceRoutes:
     async def start_call(self, request: Request) -> Response:
         """``POST /calls``: the user calls, in a conversation or in a new ``voice`` conversation of a topic.
 
+        ``voice_model`` (2.36) becomes the conversation's voice model before the call starts.
+
         201 with the call once it exists (the client then opens its audio
         socket); ``409 call_in_progress`` while the one call slot is taken
         (with the running app call in ``details.call``), except by this
@@ -58,6 +61,12 @@ class VoiceRoutes:
         """
         body = await read_body(request)
         device_id = want(body, "device_id", str, optional=True)
+        voice_model = want(body, "voice_model", str, optional=True)
+        if voice_model is not None:
+            try:
+                check_setting("model", voice_model)
+            except BadSetting as exc:
+                raise Refusal(400, "bad_request", str(exc)) from None
         device = self.store.devices.get(device_id) if device_id else None
         if device is not None and not device.can(CALLS):
             raise Refusal(403, "no_calls", "This device cannot carry calls.")
@@ -83,6 +92,9 @@ class VoiceRoutes:
             self.v2.take_message(conversation)
         if conversation is None:
             made = self.connector._new_conversation(agent, "voice", "Call", topic_id=topic.id, title="Call")
+        if voice_model is not None:
+            # Kept as the conversation's voice model, as PATCH would: the call starts on it, and so do later ones.
+            self.core.runtime.models.set_conversation_voice_model(made or conversation.id, voice_model)
         placed = await self.connector.place_call(agent, made or conversation.id, device_id)
         if isinstance(placed, str):
             if made is not None:

@@ -4205,6 +4205,10 @@
         "device_id": {
           "description": "The calling device; one without `calls` is refused.",
           "type": "string"
+        },
+        "voice_model": {
+          "description": "Since 2.36: the model the call runs on, kept as the conversation's `voice_model_override` (set before the call starts, as `PATCH /conversations/{id}` would; for a topic, on the new conversation). A model name or alias; `400` `bad_request` for one that is not.",
+          "type": "string"
         }
       },
       "required": [],
