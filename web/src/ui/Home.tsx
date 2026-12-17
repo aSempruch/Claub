@@ -279,7 +279,8 @@ export function HomeRow(props: { app: App; row: Row; n: Numbering }) {
 }
 
 /** The subscription's usage (2.10; multi-provider in 2.20): in the tab strip when there is one (Shell.tsx), else
- * beside Home's title. Providers side by side, each one's windows stacked, as in the Android app. */
+ * beside Home's title. Providers side by side, each one's windows stacked behind its mark (even when it is the only
+ * one, Alan 2026-12-16), as in the Android app. */
 export function UsageMeter({ app }: { app: App }) {
   const now = app.store.serverNow();
   const providers = providerUsageViews(app.store.usage, now);
@@ -296,9 +297,9 @@ export function UsageMeter({ app }: { app: App }) {
     <span class={"usage" + (multi ? " multi" : "")} role="img" aria-label={title} title={title}>
       {providers.map((p) => (
         <span key={p.key} class="usagegroup">
-          {multi && (hasProviderMark(p.key)
+          {hasProviderMark(p.key)
             ? <span class="usagebadge" aria-hidden="true"><ProviderMark provider={p.key} /></span>
-            : <span class="usagebadge" aria-hidden="true">{p.badge}</span>)}
+            : <span class="usagebadge" aria-hidden="true">{p.badge}</span>}
           <span class="usagewins">
             {p.windows.map((w) => (
               <span key={w.short} class={"usagewin " + w.level}>

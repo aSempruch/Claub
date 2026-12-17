@@ -7,6 +7,7 @@ test("the usage meter shows both windows and follows the server's frames", async
   await open(page);
   const meter = page.locator('[data-pane="home"] .panehead .usage');
   await expect(meter.locator(".usagewin")).toHaveText([/^(2h00m|1h59m)16%$/, /^(3d0h|2d23h)58%$/]);
+  await expect(meter.locator(".usagebadge svg.providermark")).toHaveCount(1); // the only provider keeps its mark
   await expect(meter).toHaveAttribute("title", /5-hour window: 16% used, resets .* \(in 2h 00m\)\nWeek: 58% used/);
   const now = Date.now() / 1000;
   await control.usage({ utilization: 0.97, resets_at: now + 1800 }, { utilization: 0.81, resets_at: now + 86400 });
