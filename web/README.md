@@ -330,6 +330,13 @@ Back button. Above it nothing changes. The task that made it phone-worthy (2026-
 an iPhone, instead of an iOS app) asked for about 700 px; the one-pane switch was already at 980 px, so
 that stayed, and everything below is under `.shell.narrow`.
 
+**Look at it on a phone before it ships** (Alan, 2026-12-17, after a day-old timestamp squeezed replies into half
+the screen and nobody had looked): a change to what the app shows is not done until it has been seen at phone
+width. Run `npm run screenshots` (`SHOTS_DIR` says where) and look at the phone and iPhone shots of the screens it
+touches, in dark and light; add a screen to `e2e/*.shots.ts` when the change has none. Real phones are less kind
+than the seed: older messages carry long stamps, paths are deep, titles long, and Alan's Android has large text, so
+try those too. A layout bug found this way gets a test in `e2e/phone.spec.ts`.
+
 - **Back.** A pane over Home is a history entry of its own (`history.state.claubPane`, Shell), so the
   iOS edge swipe, Android's back and the browser's Back return to Home as the Back button does; Home's
   address is then `#/`. The Back button and a return by other means take the entry off again.

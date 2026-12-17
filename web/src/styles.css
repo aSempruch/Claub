@@ -633,6 +633,7 @@ button.subagentcard:hover { border-color: var(--accent); }
    on its own line under the message, at the reply's left or under the bubble at the right (Alan, 2026-12-17). */
 .shell.narrow .row.msg .when { order: 3; flex-basis: 100%; margin-left: 0; padding: 2px 0 0 var(--gutter); }
 .shell.narrow .row.msg.user .when { text-align: right; padding-right: 8px; }
+.shell.narrow .row.msg.notice .when { text-align: center; padding-left: 0; }
 .shell.narrow .row.msg.user:has(> .when) .bubblewrap { margin-left: auto; }
 .shell.narrow .boxwrap { padding: 6px 12px max(10px, env(safe-area-inset-bottom)) 12px; }
 .shell.narrow .liveturn, .shell.narrow .attachments { margin-left: var(--gutter); }
