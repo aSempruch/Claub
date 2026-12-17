@@ -31,14 +31,16 @@ def test_provisional_title_falls_back_when_empty() -> None:
     ('"Trip Planning."\n', "Trip Planning"),
     ("Title: Tax Questions", "Tax Questions"),
     ("**Garden Layout**\nextra commentary", "Garden Layout"),
-    # Longer than asked for (2 to 4 words), still kept: refusing it left the provisional title.
+    # Longer than asked for (2 to 4 words): kept, cut to its first seven words; refusing it left the provisional title.
     ("Migrate Claub to Mac Mini STT", "Migrate Claub to Mac Mini STT"),
+    ("This is far too long to be a thread title at all", "This is far too long to be"),
+    ("Plan the trip to Lisbon, then book flights home", "Plan the trip to Lisbon, then book"),
 ])
 def test_clean_title_normalizes(raw: str, expected: str) -> None:
     assert clean_title(raw) == expected
 
 
-@pytest.mark.parametrize("raw", ["", "   \n", "This is far too long to be a thread title at all"])
+@pytest.mark.parametrize("raw", ["", "   \n"])
 def test_clean_title_rejects_unusable(raw: str) -> None:
     assert clean_title(raw) is None
 

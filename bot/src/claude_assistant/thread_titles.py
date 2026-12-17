@@ -22,8 +22,8 @@ log = logging.getLogger(__name__)
 # The longest title kept (as long as a Discord thread name may be).
 MAX_TITLE_CHARS = 100
 PROVISIONAL_CHARS = 40
-# The model is asked for 2 to 4 words but now and then gives a few more ("Migrate Claub to Mac Mini STT"); such a
-# title is still far better than the provisional cut, so only an answer this long is refused (prose, not a title).
+# The model is asked for 2 to 4 words but now and then gives more ("Migrate Claub to Mac Mini STT"); a longer
+# answer is cut to its first words, which still name the conversation better than the provisional cut does.
 MAX_TITLE_WORDS = 7
 TITLE_TIMEOUT_S = 60.0
 # Enough of the conversation to name it; the model needs the gist, not all of it.
@@ -56,16 +56,16 @@ def provisional_title(text: str) -> str:
 
 
 def clean_title(raw: str) -> str | None:
-    """Normalize the model's answer into a title, or None when unusable."""
+    """Normalize the model's answer into a title (its first ``MAX_TITLE_WORDS`` words), or None when it is empty."""
     lines = [line.strip() for line in raw.strip().splitlines() if line.strip()]
     if not lines:
         return None
     title = re.sub(r"^(title|thread)\s*:\s*", "", lines[0], flags=re.IGNORECASE)
     title = title.strip("\"'`*_#").rstrip(".!?:;,").strip()
     words = title.split()
-    if not words or len(words) > MAX_TITLE_WORDS:
+    if not words:
         return None
-    return " ".join(words)[:MAX_TITLE_CHARS]
+    return " ".join(words[:MAX_TITLE_WORDS]).rstrip(".!?:;,")[:MAX_TITLE_CHARS]
 
 
 async def generate_title(source: str, model: str | None, providers: Sequence[Provider] = PROVIDERS) -> str | None:
