@@ -134,7 +134,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   (Download, Close, Esc or a click outside closes it; overlay `image`). A picture the browser cannot draw falls back to
   its link. Markdown images stay dropped (below): only Claub's own files are shown. `Attachments` in `src/ui/MessageList.tsx`.
   Rules: `src/model/attaching.ts`; tests `tests/attaching.test.ts`, `e2e/attach.spec.ts`.
-- **Send now** (2.36, Alan 2026-12-16): while a message he sent waits for the running turn (`Conversation.waiting`:
+- **Send now** (2.37, Alan 2026-12-16): while a message he sent waits for the running turn (`Conversation.waiting`:
   steered and not taken in yet, or queued behind it), the empty box keeps Send beside Stop, as an accent ring
   (`.sendbtn.now`). A click (action `send-now`) is `POST /conversations/{id}/send-now`: the running turn is interrupted
   so the message is answered at once; unlike Stop (Ctrl-c) nothing is dropped. `src/ui/MessageBox.tsx`; test

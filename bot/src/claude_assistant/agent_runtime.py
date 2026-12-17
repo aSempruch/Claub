@@ -259,7 +259,7 @@ class AgentRuntime:
         # its lock.
         self._stop_counts: dict[str, int] = {}
         # Conversation -> the user's turns waiting behind the one that holds its lock, and the count of waiting
-        # messages last stored for it (``_refresh_waiting``; protocol 2.36 ``Conversation.waiting``).
+        # messages last stored for it (``_refresh_waiting``; protocol 2.37 ``Conversation.waiting``).
         self._behind: dict[str, int] = {}
         self._waiting_shown: dict[str, int] = {}
         # The runs of turns the processes began on their own (``_own_turn``).

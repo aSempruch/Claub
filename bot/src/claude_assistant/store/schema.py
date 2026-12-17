@@ -649,7 +649,7 @@ _V22 = ("ALTER TABLE conversations ADD COLUMN parent_id TEXT REFERENCES conversa
         "CREATE INDEX messages_subagent_cards ON messages(conversation_id) WHERE subagent IS NOT NULL;")
 
 # 23 (2026-12-16): how many of the user's messages wait for the conversation's running turn to take them in
-# (protocol 2.36 ``Conversation.waiting``; ``AgentRuntime`` writes it, ``reset_states`` zeroes it at start): the apps
+# (protocol 2.37 ``Conversation.waiting``; ``AgentRuntime`` writes it, ``reset_states`` zeroes it at start): the apps
 # show Send now while one waits. Clients see it, so the update trigger watches it.
 _V23 = ("ALTER TABLE conversations ADD COLUMN waiting INTEGER NOT NULL DEFAULT 0;\n"
         "DROP TRIGGER v3_conversations_update;\n"

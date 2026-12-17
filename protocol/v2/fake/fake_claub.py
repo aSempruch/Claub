@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 36}
+PROTOCOL = {"major": 2, "minor": 37}
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
@@ -198,7 +198,7 @@ class Turn:
     def __init__(self, tid: str, conv_id: str, inputs: list[str], listener: Any = None) -> None:
         self.id, self.conv_id, self.inputs, self.listener = tid, conv_id, inputs, listener
         self.state = "queued"
-        # Steered messages not taken in yet (2.36 ``waiting``): until the reply is written.
+        # Steered messages not taken in yet (2.37 ``waiting``): until the reply is written.
         self.steered: list[str] = []
         self.items: list[dict] = []
         self.task: asyncio.Task | None = None
@@ -802,7 +802,7 @@ class State:
             self.start(self.waiting.pop(0))
 
     def send_now(self, conv: dict) -> bool:
-        """2.36: the running turn is interrupted and, as the Claude CLI does, goes on with just its steered messages."""
+        """2.37: the running turn is interrupted and, as the Claude CLI does, goes on with just its steered messages."""
         turn = self.turns.get(conv["id"])
         if turn is None or turn.state != "running" or not turn.steered:
             return False

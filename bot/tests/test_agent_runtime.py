@@ -1013,7 +1013,7 @@ async def test_stop_drops_the_conversations_waiting_turns(runtime: AgentRuntime)
 
 @pytest.mark.asyncio
 async def test_send_now_interrupts_the_running_turn_and_runs_the_waiting_one(runtime: AgentRuntime) -> None:
-    """2.36: a chat turn queued behind the running one (an ACP backend takes no steers) counts as waiting; Send now
+    """2.37: a chat turn queued behind the running one (an ACP backend takes no steers) counts as waiting; Send now
     interrupts the running turn and, unlike Stop, the waiting one runs next."""
     conv = thread(runtime, 1)
     with patch("claude_assistant.process_builder.build_agent_process", side_effect=_interruptible_build):

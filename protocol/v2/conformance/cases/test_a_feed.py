@@ -193,7 +193,7 @@ def test_interrupt_stops_the_turn_with_no_failure_notice(client: Client) -> None
 
 @pytest.mark.needs("send_now", "send.dispositions", "run")
 def test_send_now_answers_the_waiting_message_at_once(client: Client) -> None:
-    """2.36: a message steered into a running turn waits (`waiting` 1) until taken in; Send now interrupts the turn,
+    """2.37: a message steered into a running turn waits (`waiting` 1) until taken in; Send now interrupts the turn,
     which answers just that message, at once; with nothing waiting it does nothing."""
     topic = open_topic(client.sync())
     client.test("POST", "/script", {"conversation_id": None, "turns": [{"outcome": "reply", "run_s": 5.0}]}, expect=200)

@@ -50,7 +50,7 @@ export function MessageBox(props: { app: App; convId: string }) {
   // Files a dictation sends (picked before its Stop and send) still show, but are not this box's to send.
   const own = picked.filter((p) => p.owner === undefined).length;
   const stop = running && !text.trim() && own === 0;
-  // A message sent during the turn waits for it (2.36): Send stays, as Send now, which interrupts the turn so it is
+  // A message sent during the turn waits for it (2.37): Send stays, as Send now, which interrupts the turn so it is
   // answered at once (Alan, 2026-12-16). Stop stays beside it.
   const sendNow = stop && conv?.run === "running" && (conv.waiting ?? 0) > 0;
   const listening = app.dictations.of(convId)?.state.phase === "listening";

@@ -141,7 +141,7 @@ class Conversation:
     # Schema 21: ephemeral (protocol 2.32): its topic's ``ephemeral`` setting was on when it was made; the apps
     # leave it out of Recent and ``expired`` finds it a day after it went quiet, unless ``set_ephemeral`` kept it.
     ephemeral: bool = False
-    # Schema 23 (protocol 2.36): the user's messages its running turn has not taken in yet (``set_waiting``).
+    # Schema 23 (protocol 2.37): the user's messages its running turn has not taken in yet (``set_waiting``).
     waiting: int = 0
     # Schema 22: a subagent's parent, the conversation whose agent started it (``subagents``); None for the rest.
     parent_id: str | None = None
