@@ -860,14 +860,12 @@ button.subagentcard:hover { border-color: var(--accent); }
 .dictdot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); flex: none; animation: dictpulse 1.4s ease-in-out infinite; }
 @keyframes dictpulse { 50% { opacity: 0.35; } }
 .dictwave { flex: 1; min-width: 40px; height: 18px; color: var(--danger); }
-.dicttext { font-size: 14.5px; line-height: 20px; color: var(--text); max-height: 80px; overflow: hidden; display: flex; flex-direction: column-reverse; overflow-wrap: anywhere; }
 .dictation .sendbtn { align-self: center; }
 .prompt-dialog .dictation { margin: 4px 0; }
 .dictating .sendstate { align-items: center; gap: 6px; }
 .spinner { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--text-3); border-top-color: transparent; animation: spin 0.8s linear infinite; display: inline-block; }
 .shell.narrow .dictation { padding: 4px; border-radius: 26px; }
 .shell.narrow .dictcancel { width: 44px; height: 44px; }
-.shell.narrow .dicttext { font-size: 16px; line-height: 22px; max-height: 110px; }
 @media (prefers-reduced-motion: reduce) { .dictdot, .spinner { animation: none !important; } }
 /* A model pill's provider mark (ModelMark): full color, small enough not to grow the pill, the same chosen or not. */
 .modelmark { display: inline-flex; align-items: center; vertical-align: -2px; margin-right: 5px; }

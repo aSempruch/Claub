@@ -50,13 +50,13 @@ test("dictating in a conversation: the words as Claub hears them, then Stop and 
   await expect(bar(page)).toBeVisible();
   await expect(page.locator("#message-box")).toHaveCount(0);
   await expect(page.getByTestId("dictation-status")).toHaveText("Listening");
-  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me to/);
+  await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind me to/);
 
   // a dropped socket: the words are kept, a new socket carries on (resuming, the same dictation)
   const dropped = await control.post("/_test/dictate/drop");
   expect(dropped.dropped).toBe(1);
   await expect(page.getByTestId("dictation-status")).toHaveText("Listening");
-  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me to call the/);
+  await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind me to call the/);
 
   await page.getByRole("button", { name: "Stop and send" }).click();
   await expect(bar(page)).toHaveCount(0);
@@ -80,7 +80,7 @@ test("files picked with an empty box: the mic stands beside send and the dictate
   await expect(mic).toBeEnabled();
 
   await mic.click();
-  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me/);
+  await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind me/);
   await page.getByRole("button", { name: "Stop and send" }).click();
   const mine = page.locator('[data-pane="conv"] .row.msg.user', { hasText: TRANSCRIPT });
   await expect(mine.getByRole("link", { name: "notes.txt" })).toBeVisible();
@@ -101,12 +101,12 @@ test("typed text, then dictation: the message is the text and the words; Cancel 
   // Cancel: the typed text is back in the box, and in its saved draft
   await page.getByRole("button", { name: "Dictate" }).click();
   await expect(box).toHaveCount(0);
-  await expect(page.getByTestId("dictation-text")).toHaveText(/^Pasted: https:\/\/example\.com\/a remind/);
+  await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^Pasted: https:\/\/example\.com\/a remind/);
   await page.getByRole("button", { name: "Cancel dictation" }).click();
   await expect(box).toHaveValue("Pasted: https://example.com/a ");
 
   await page.getByRole("button", { name: "Dictate" }).click();
-  await expect(page.getByTestId("dictation-text")).toHaveText(/^Pasted: https:\/\/example\.com\/a remind me/);
+  await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^Pasted: https:\/\/example\.com\/a remind me/);
   await page.getByRole("button", { name: "Stop and send" }).click();
   await expect(box).toHaveValue("");
   await expect(page.getByTestId("dictating")).toContainText("Pasted: https://example.com/a remind");
@@ -123,7 +123,7 @@ test("files attached while a dictation listens go with its words", async ({ page
   await control.post("/_test/voice", { transcript: TRANSCRIPT });
   await open(page, `/#/c/${s.plan.id}`);
   await page.getByRole("button", { name: "Dictate" }).click();
-  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me/);
+  await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind me/);
   await expect(bar(page).getByRole("button", { name: "Attach files" })).toBeVisible();
   await page.getByTestId("attach-input").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("dentist at 9") });
   // a pasted file too, though there is no message box while it listens
@@ -150,7 +150,7 @@ test("Cancel drops the dictation and sends nothing", async ({ page }) => {
   await control.post("/_test/voice", { transcript: TRANSCRIPT });
   await open(page, `/#/c/${s.plan.id}`);
   await page.getByRole("button", { name: "Dictate" }).click();
-  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind/);
+  await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind/);
   await page.getByRole("button", { name: "Cancel dictation" }).click();
   await expect(bar(page)).toHaveCount(0);
   await expect(page.locator("#message-box")).toBeVisible();
@@ -169,7 +169,7 @@ test("Ask by dictation (on typed text): the dialog closes at Stop and send, and 
   const ask = page.getByRole("dialog", { name: "Ask" });
   await page.keyboard.type("Note:");
   await ask.getByRole("button", { name: "Dictate" }).click();
-  await expect(ask.getByTestId("dictation-text")).toHaveText(/^Note: remind me/);
+  await expect(ask.getByTestId("dictation")).toHaveAttribute("data-heard", /^Note: remind me/);
   await ask.getByRole("button", { name: "Stop and send" }).click();
   await expect(ask).toHaveCount(0);
   await expect(page.locator("[data-routed]")).toContainText("sent to");
@@ -183,7 +183,7 @@ test("a new conversation's first message by dictation", async ({ page }) => {
   await row(page, "home", "Shopping").getByRole("button", { name: "New conversation in Shopping" }).click();
   await expect(page.locator('[data-pane="conv"] h2')).toHaveText("New conversation");
   await page.getByRole("button", { name: "Dictate" }).click();
-  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind/);
+  await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind/);
   await page.getByRole("button", { name: "Stop and send" }).click();
   await expect(page.getByTestId("dictating")).toBeVisible();
   await expect(row(page, "conv", TRANSCRIPT).first()).toBeVisible();
@@ -205,7 +205,7 @@ test("the d key starts a dictation and stops it (Stop and send), from the keyboa
   await page.keyboard.press("Escape");
 
   await keys(page, "d");
-  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me/);
+  await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind me/);
   await keys(page, "d");
   await expect(bar(page)).toHaveCount(0);
   await expect(row(page, "conv", TRANSCRIPT).first()).toBeVisible();
@@ -218,7 +218,7 @@ test("starting a dictation in another conversation while one listens sends that 
   await control.post("/_test/voice", { transcript: TRANSCRIPT });
   await open(page, `/#/c/${s.plan.id}`);
   await page.getByRole("button", { name: "Dictate" }).click();
-  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me/);
+  await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind me/);
 
   // Over to the other conversation: the first still listens there; the mic here starts the next.
   await page.locator('[data-pane="home"] .row', { hasText: "Compare index funds" }).first().click();
@@ -226,7 +226,7 @@ test("starting a dictation in another conversation while one listens sends that 
   await expect(bar(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Dictate" }).click();
   await expect(bar(page)).toBeVisible();
-  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me/);
+  await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind me/);
   await page.getByRole("button", { name: "Stop and send" }).click();
   await expect(page.getByTestId("dictating")).toHaveCount(0);
 
@@ -251,7 +251,7 @@ test("dictated into a running turn: the words wait at the foot of its steps, whe
   await expect(live.locator(".liveitem")).toHaveText(["WebSearchdentists near me"]);
 
   await page.getByRole("button", { name: "Dictate" }).click();
-  await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me to/);
+  await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind me to/);
   await page.getByRole("button", { name: "Stop and send" }).click();
   // transcribing: among the live steps, after the latest, not under the message that started the turn
   const waiting = live.getByTestId("dictating");

@@ -293,7 +293,7 @@ test.describe("dictation on the phone", () => {
     await expect(page.getByTestId("dictation-status")).toHaveText("Listening");
     await expect((await page.getByRole("button", { name: "Stop and send" }).boundingBox())!.width).toBeGreaterThanOrEqual(44);
     await noSideways(page);
-    await expect(page.getByTestId("dictation-text")).toHaveText(/^remind me to/); // WebKit's mock microphone is a tone
+    await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind me to/); // WebKit's mock microphone is a tone
     await page.getByRole("button", { name: "Stop and send" }).tap();
     await expect(bar).toHaveCount(0);
     await expect(page.locator("#message-box")).toBeVisible();
