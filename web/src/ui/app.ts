@@ -1408,9 +1408,12 @@ export class App {
     });
   }
 
-  /** Calls `target`; with `voiceModel` (2.36) on that model, which stays the conversation's voice model. */
-  startCall(target: { conversationId: string } | { topicId: string }, voiceModel?: string): void {
-    this.calls.start(target, voiceModel).then(
+  /**
+   * Calls `target`; with `voiceModel` (2.36) and `voiceEffort` (2.38) on that model and effort, which stay the
+   * conversation's voice model and effort.
+   */
+  startCall(target: { conversationId: string } | { topicId: string }, voiceModel?: string, voiceEffort?: string): void {
+    this.calls.start(target, voiceModel, voiceEffort).then(
       (v) => {
         if ("topicId" in target) this.openConversation(v.conversationId);
       },

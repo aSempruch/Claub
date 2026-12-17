@@ -366,12 +366,14 @@ web calls; Alan asked for them). The wire is the Android app's: `POST /calls` wi
 with binary 20 ms frames of 16 kHz mono s16le (640 bytes) both ways, `{"type":"hangup"}` up,
 `connected` and `ended` down. Frames go up only after `connected`; a muted call sends nothing.
 
-- **The voice model.** The conversation menu's "Voice model" (`Space c v`) opens the model pills of "Model and
-  effort" (`VoiceModel.tsx`) for the model its calls run on: a click applies it (`PATCH voice_model_override`), the
-  dashed pill (the topic's `voice.model`) follows the topic again, "Other model…" types a name (a dash clears it).
-  Holding the call button (a long press, with a finger or the mouse, or a right click; `IconButton`'s `onHold`) or
-  `Space v c` opens the same pills as "Call on": the click is the call, on that model (`POST /calls` `voice_model`,
-  2.36, which keeps it as the conversation's voice model); its dashed pill calls on the topic's.
+- **The voice model and effort.** The conversation menu's "Voice model and effort" (`Space c v`) opens the model and
+  effort pills of "Model and effort" (`VoiceModel.tsx`, the same `ModelChoices` and `EffortChoices`) for the model
+  and effort its calls run on: a click applies it (`PATCH voice_model_override` / `voice_effort_override`, 2.38), a
+  dashed pill (the topic's `voice.model`; medium, `VOICE_EFFORT`) follows the default again, "Other model…" types a
+  name (a dash clears it). Holding the call button (a long press, with a finger or the mouse, or a right click;
+  `IconButton`'s `onHold`) or `Space v c` opens the same pills as "Call on": an effort click only chooses, a model
+  click is the call, on that model at that effort (`POST /calls` `voice_model`, 2.36, `voice_effort`, 2.38, both
+  kept as the conversation's); its dashed model pill calls on the topic's, Call on the model shown.
 - **Only on a server with calls.** Without the `calls` capability the Call buttons, the menus' Call and Voice model
   items and the call keys are left out (`App.can`, `App.offers`, `App.canCall`).
 - **No device for calls.** `POST /calls` is sent without `device_id`: the tab carries the audio

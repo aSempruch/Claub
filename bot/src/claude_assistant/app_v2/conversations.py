@@ -68,8 +68,8 @@ class ConversationRoutes:
     # --- Conversations: patch, move, promote, close, reopen, clear (task 16) ---
 
     async def patch(self, request: Request) -> Response:
-        """``PATCH /conversations/{id}``: its title (no longer provisional), its own model and its own voice model
-        (null: the topic's), its pinned links (the whole list: the app unpins or reorders them), and whether it is
+        """``PATCH /conversations/{id}``: its title (no longer provisional), its own model, effort, voice model and voice
+        effort (2.38) (null: the topic's; for the voice effort, medium), its pinned links (the whole list: the app unpins or reorders them), and whether it is
         ephemeral (2.32: false keeps it)."""
         conversation = self.v2.conversation_or_404(request.path_params["id"])
         body = await read_body(request)
@@ -84,6 +84,7 @@ class ConversationRoutes:
                 ("model_override", "model", runtime.models.set_conversation_model),
                 ("voice_model_override", "model", runtime.models.set_conversation_voice_model),
                 ("effort_override", "effort", runtime.models.set_conversation_effort),
+                ("voice_effort_override", "effort", runtime.models.set_conversation_voice_effort),
             ):
                 if key not in body:
                     continue

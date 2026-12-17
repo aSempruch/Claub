@@ -272,3 +272,17 @@ def test_a_call_nobody_answers_ends_unanswered(client: Client) -> None:
         over = events.until(lambda f: f["type"] == "call" and f["call"]["state"] == "ended", timeout=10)
         assert over["call"]["id"] == call["id"] and over["call"]["reason"] == "unanswered"
     wait_no_call(client)
+
+
+@pytest.mark.needs("calls")
+def test_a_calls_voice_effort_becomes_its_conversations(client: Client) -> None:
+    _, child = child_topic(client)
+    cid = client.start("hello", child["id"])["conversation"]["id"]
+    client.wait_idle(cid)
+    assert client.post("/calls", {"conversation_id": cid, "voice_effort": "extreme"}, expect=400)["error"] == "bad_request"
+    call = client.post("/calls", {"conversation_id": cid, "voice_effort": "high"}, expect=201)["call"]
+    assert client.conversation(cid)["voice_effort_override"] == "high"
+    client.post(f"/calls/{call['id']}/decline", expect=204)
+    wait_no_call(client)
+    patched = client.patch(f"/conversations/{cid}", {"voice_effort_override": None}, expect=200)
+    assert patched["voice_effort_override"] is None

@@ -188,16 +188,23 @@ test("an incoming call is declined by key, and one that ends before an answer st
   await expect(bar(page)).toContainText("No answer");
 });
 
-test("the voice model: the menu sets it with the model pills; holding the call button picks one and calls on it (2.36)", async ({ page }) => {
+test("the voice model and effort: the menu sets them with the model and effort pills; holding the call button picks them and calls (2.36, 2.38)", async ({ page }) => {
   const s = await seedSmall();
   await open(page, `/#/c/${s.plan.id}`);
   const voiceModel = async () => (await control.get(`/conversations/${s.plan.id}`)).voice_model_override;
+  const voiceEffort = async () => (await control.get(`/conversations/${s.plan.id}`)).voice_effort_override;
   await page.getByRole("button", { name: "Conversation menu" }).click();
-  await page.getByRole("menuitem", { name: "Voice model", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Voice model" });
+  await page.getByRole("menuitem", { name: "Voice model and effort", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Voice model and effort" });
   await dialog.locator(".model-choices").getByRole("button", { name: "Sonnet 5" }).click();
   await expect.poll(voiceModel).toBe("sonnet");
   await expect(dialog.locator(".model-choices").getByRole("button", { pressed: true })).toHaveText(["Sonnet 5"]);
+  // medium (dashed) until one is picked
+  await expect(dialog.locator(".effort-choices").getByRole("button", { pressed: true })).toHaveText(["Med"]);
+  await dialog.locator(".effort-choices").getByRole("button", { name: "High", exact: true }).click();
+  await expect.poll(voiceEffort).toBe("high");
+  await dialog.locator(".effort-choices").getByRole("button", { name: "Med" }).click();
+  await expect.poll(voiceEffort).toBeNull();
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toHaveCount(0);
   expect(await current()).toBeNull();
@@ -212,10 +219,13 @@ test("the voice model: the menu sets it with the model pills; holding the call b
   await page.mouse.up();
   expect(await current()).toBeNull(); // the release that ends the hold is not a click
   await expect(calling.locator(".model-choices").getByRole("button", { pressed: true })).toHaveText(["Sonnet 5"]);
+  await calling.locator(".effort-choices").getByRole("button", { name: "Low" }).click();
+  expect(await current()).toBeNull(); // an effort only chooses
   await calling.locator(".model-choices").getByRole("button", { name: "Gemini 4 Neon" }).click();
   await expect(bar(page)).toHaveAttribute("data-call", "connected");
   expect((await current()).conversation_id).toBe(s.plan.id);
   expect(await voiceModel()).toBe("gemini-4-neon");
+  expect(await voiceEffort()).toBe("low");
   await leader(page, "v", "h");
   await expect.poll(current).toBeNull();
 

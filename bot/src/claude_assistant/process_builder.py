@@ -378,8 +378,8 @@ class ProcessBuilder:
                             else self.models.conversation_model(conv)),
             debug=quiet,
             hooks_enabled=not quiet,
-            # A voice copy answers fast.
-            effort_override="medium" if voice else self.models.conversation_effort(conv),
+            # A voice copy answers fast: medium, unless the conversation names its calls' effort (2.38).
+            effort_override=self.models.conversation_voice_effort(conv) if voice else self.models.conversation_effort(conv),
             model_efforts=self.models.model_efforts(),
             default_compaction=voice,
             settings=settings,

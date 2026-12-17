@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 37
+    "minor": 38
   },
   "$defs": {
     "Step": {
@@ -841,6 +841,13 @@
         },
         "voice_model_override": {
           "description": "The model its calls run on, ahead of its topic's `voice.model`; null: the topic's. Added in 2.4 (an older server leaves it out).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "voice_effort_override": {
+          "description": "The effort its calls run on (`low`, `medium`, `high`, `xhigh`, `max`); null: medium. Added in 2.38 (an older server leaves it out: medium).",
           "type": [
             "string",
             "null"
@@ -3619,6 +3626,13 @@
             "null"
           ]
         },
+        "voice_effort_override": {
+          "description": "The effort its calls run on (`low`, `medium`, `high`, `xhigh`, `max`); null clears it (medium). A call already running keeps its effort. Added in 2.38.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "effort_override": {
           "description": "The effort level it runs on (`low`, `medium`, `high`, `xhigh`, `max`); null clears it (the topic's `effort` applies). Added in 2.23.",
           "type": [
@@ -4208,6 +4222,10 @@
         },
         "voice_model": {
           "description": "Since 2.36: the model the call runs on, kept as the conversation's `voice_model_override` (set before the call starts, as `PATCH /conversations/{id}` would; for a topic, on the new conversation). A model name or alias; `400` `bad_request` for one that is not.",
+          "type": "string"
+        },
+        "voice_effort": {
+          "description": "Since 2.38: the effort the call runs on, kept as the conversation's `voice_effort_override` like `voice_model`. One of `low`, `medium`, `high`, `xhigh`, `max`; `400` `bad_request` for another.",
           "type": "string"
         }
       },

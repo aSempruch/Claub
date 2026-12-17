@@ -67,6 +67,7 @@
   "last_activity_at": 1794078100.5,
   "model_override": null,
   "voice_model_override": null,
+  "voice_effort_override": null,
   "effort_override": null,
   "ephemeral": true,
   "context_pct": null,

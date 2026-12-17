@@ -20,7 +20,7 @@ function labels(app: App, menu: typeof conversationMenu, id: string): string[] {
 describe("capability gating", () => {
   it("leaves out the call controls of a server without calls", () => {
     const app = appWith([]);
-    expect(labels(app, conversationMenu, "c1")).not.toContain("Voice model");
+    expect(labels(app, conversationMenu, "c1")).not.toContain("Voice model and effort");
     expect(labels(app, conversationMenu, "c1")).not.toContain("Call");
     expect(labels(app, topicMenu, "main")).not.toContain("Call");
     expect(app.canCall({ conversationId: "c1" })).toBe(false);
@@ -31,7 +31,7 @@ describe("capability gating", () => {
 
   it("shows them on a server with calls", () => {
     const app = appWith(["calls"]);
-    expect(labels(app, conversationMenu, "c1")).toEqual(expect.arrayContaining(["Voice model", "Call"]));
+    expect(labels(app, conversationMenu, "c1")).toEqual(expect.arrayContaining(["Voice model and effort", "Call"]));
     expect(app.canCall({ topicId: "main" })).toBe(true);
     expect(app.offers("conversation-voice-model")).toBe(true);
   });

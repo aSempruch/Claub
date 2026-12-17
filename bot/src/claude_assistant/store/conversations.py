@@ -143,6 +143,8 @@ class Conversation:
     ephemeral: bool = False
     # Schema 23 (protocol 2.37): the user's messages its running turn has not taken in yet (``set_waiting``).
     waiting: int = 0
+    # Schema 24 (protocol 2.38): the effort its calls run on, beside ``voice_model_override``; None: medium.
+    voice_effort_override: str | None = None
     # Schema 22: a subagent's parent, the conversation whose agent started it (``subagents``); None for the rest.
     parent_id: str | None = None
 
@@ -168,7 +170,7 @@ def _conversation(row: sqlite3.Row) -> Conversation:
         start_dir=row["start_dir"], voice_model_override=row["voice_model_override"],
         background=_json_list(row["background"]), pinned_links=_json_list(row["pinned_links"]),
         model=row["model"], effort_override=row["effort_override"], ephemeral=bool(row["ephemeral"]),
-        waiting=int(row["waiting"]),
+        waiting=int(row["waiting"]), voice_effort_override=row["voice_effort_override"],
         parent_id=row["parent_id"],
     )
 
@@ -559,6 +561,13 @@ class Conversations:
         self._db.execute(
             "UPDATE conversations SET voice_model_override=? WHERE id=?",
             (model, conversation_id),
+        )
+
+    def set_voice_effort_override(self, conversation_id: str, effort: str | None) -> None:
+        """The effort its calls run on, or None for a call's default (medium)."""
+        self._db.execute(
+            "UPDATE conversations SET voice_effort_override=? WHERE id=?",
+            (effort, conversation_id),
         )
 
     def set_effort_override(self, conversation_id: str, effort: str | None) -> None:

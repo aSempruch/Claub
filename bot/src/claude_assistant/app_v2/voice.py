@@ -48,7 +48,8 @@ class VoiceRoutes:
     async def start_call(self, request: Request) -> Response:
         """``POST /calls``: the user calls, in a conversation or in a new ``voice`` conversation of a topic.
 
-        ``voice_model`` (2.36) becomes the conversation's voice model before the call starts.
+        ``voice_model`` (2.36) becomes the conversation's voice model before the call starts, ``voice_effort``
+        (2.38) its voice effort.
 
         201 with the call once it exists (the client then opens its audio
         socket); ``409 call_in_progress`` while the one call slot is taken
@@ -65,6 +66,12 @@ class VoiceRoutes:
         if voice_model is not None:
             try:
                 check_setting("model", voice_model)
+            except BadSetting as exc:
+                raise Refusal(400, "bad_request", str(exc)) from None
+        voice_effort = want(body, "voice_effort", str, optional=True)
+        if voice_effort is not None:
+            try:
+                check_setting("effort", voice_effort)
             except BadSetting as exc:
                 raise Refusal(400, "bad_request", str(exc)) from None
         device = self.store.devices.get(device_id) if device_id else None
@@ -95,6 +102,8 @@ class VoiceRoutes:
         if voice_model is not None:
             # Kept as the conversation's voice model, as PATCH would: the call starts on it, and so do later ones.
             self.core.runtime.models.set_conversation_voice_model(made or conversation.id, voice_model)
+        if voice_effort is not None:
+            self.core.runtime.models.set_conversation_voice_effort(made or conversation.id, voice_effort)
         placed = await self.connector.place_call(agent, made or conversation.id, device_id)
         if isinstance(placed, str):
             if made is not None:

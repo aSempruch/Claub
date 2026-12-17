@@ -31,6 +31,8 @@ def resolve_model(
     )
 
 
+# The effort a call runs on when its conversation names none: a voice copy answers fast.
+VOICE_EFFORT = "medium"
 _VARIANT_SUFFIX = re.compile(r"\[.*]$")
 _CLAUDE_EFFORT_WORDS = frozenset({"low", "medium", "high", "xhigh", "max"})
 
@@ -139,6 +141,15 @@ class ModelChoice:
     def set_conversation_voice_model(self, conv: str, model: str | None) -> None:
         """A call already running keeps its model; the next one starts on this."""
         self.store.conversations.set_voice_model_override(conv, model)
+
+    def conversation_voice_effort(self, conv: str | None) -> str:
+        """The effort its calls run on: its own, else medium (a voice copy answers fast)."""
+        conversation = self.store.conversations.get(conv) if conv else None
+        return (conversation.voice_effort_override if conversation else None) or VOICE_EFFORT
+
+    def set_conversation_voice_effort(self, conv: str, effort: str | None) -> None:
+        """A call already running keeps its effort; the next one starts on this."""
+        self.store.conversations.set_voice_effort_override(conv, effort)
 
     def conversation_effort(self, conv: str | None) -> str | None:
         """The conversation's own effort level, if it has one."""

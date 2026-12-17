@@ -130,6 +130,29 @@ def test_a_call_continues_the_conversation_given_and_checks_what_it_is_asked(h) 
             pass
 
 
+def test_a_calls_voice_effort_is_kept_and_its_voice_copy_runs_on_it(h, monkeypatch) -> None:
+    """2.38: ``voice_effort`` is the conversation's voice effort from then on, and the voice copy is built on it."""
+    efforts: list[str] = []
+    monkeypatch.setattr(h.core.runtime.builder, "build_voice_process", lambda agent, conv: (
+        efforts.append(h.core.runtime.models.conversation_voice_effort(conv)), MagicMock())[1])
+    child = h.store.topics.create_child(h.topic(), "Trips", actor="test")
+    cid = _conversation(h, child.id)
+    bad = h.post("/calls", {"conversation_id": cid, "voice_effort": "extreme"})
+    assert bad.status_code == 400 and bad.json()["error"] == "bad_request"
+    call = h.post("/calls", {"conversation_id": cid, "voice_model": "sonnet", "voice_effort": "high"}).json()["call"]
+    got = h.get(f"/conversations/{cid}").json()
+    assert (got["voice_model_override"], got["voice_effort_override"]) == ("sonnet", "high")
+    with _audio(h, call["id"]) as ws:
+        assert ws.receive_json() == {"type": "connected"}
+        eventually(lambda: efforts == ["high"])
+        ws.send_text(json.dumps({"type": "hangup"}))
+        assert ws.receive_json() == {"type": "ended", "reason": "hangup"}
+    eventually(lambda: h.core.voice.voice_session is None)
+    made = h.post("/calls", {"topic_id": child.id, "voice_effort": "low"}).json()["call"]
+    assert h.get(f"/conversations/{made['conversation_id']}").json()["voice_effort_override"] == "low"
+    assert h.post(f"/calls/{made['id']}/decline").status_code == 204
+
+
 def test_a_calls_voice_model_is_kept_on_its_conversation_before_the_call_starts(h, monkeypatch) -> None:
     """2.36: ``voice_model`` (the long-pressed call button's picker) is the conversation's voice model from then on,
     already set when the voice copy is built, for a conversation and for a topic's new one."""

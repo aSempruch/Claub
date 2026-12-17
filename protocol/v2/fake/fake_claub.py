@@ -32,7 +32,8 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 37}
+PROTOCOL = {"major": 2, "minor": 38}
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
@@ -439,7 +440,7 @@ class State:
         rec = {"id": new_id("c"), "topic_id": topic_id, "title": title[:60] or "New conversation",
                "title_provisional": provisional, "origin": origin, "run": "idle", "turn_id": None,
                "closed": False, "closed_by": None, "trashed_at": None, "read_through": None, "model_override": None,
-               "voice_model_override": None, "effort_override": None, "created_at": t, "last_activity_at": t, "live": True, "seq": 0,
+               "voice_model_override": None, "voice_effort_override": None, "effort_override": None, "created_at": t, "last_activity_at": t, "live": True, "seq": 0,
                "ephemeral": self.resolve(topic_id).get("ephemeral", {}).get("value") is True}
         self.conversations[rec["id"]] = rec
         self.stamp(rec)
@@ -524,7 +525,8 @@ class State:
                 "trashed_at": c["trashed_at"], "pinned": d["pinned"], "unread": d["unread"],
                 "read_through": c["read_through"], "last_message": dict_message(d["last"]) if d["last"] else None,
                 "last_activity_at": c["last_activity_at"], "model_override": c["model_override"],
-                "voice_model_override": c["voice_model_override"], "effort_override": c.get("effort_override"),
+                "voice_model_override": c["voice_model_override"], "voice_effort_override": c.get("voice_effort_override"),
+                "effort_override": c.get("effort_override"),
                 "ephemeral": bool(c.get("ephemeral")),
                 "context_pct": c.get("context_pct"),
                 "model": c.get("model"), "links": {},
@@ -1788,11 +1790,11 @@ async def patch_conversation(request: web.Request) -> web.Response:
     body = await body_of(request)
     if "title" in body:
         conv["title"], conv["title_provisional"] = want(body, "title", str), False
-    for key in ("model_override", "voice_model_override", "effort_override"):
+    for key in ("model_override", "voice_model_override", "effort_override", "voice_effort_override"):
         if key in body:
             val = want(body, key, str, nullable=True)
-            if key == "effort_override" and val is not None and val not in ("low", "medium", "high", "xhigh", "max"):
-                raise Refusal(400, "bad_request", "effort_override must be one of low, medium, high, xhigh, max")
+            if key.endswith("effort_override") and val is not None and val not in EFFORTS:
+                raise Refusal(400, "bad_request", f"{key} must be one of low, medium, high, xhigh, max")
             conv[key] = val
     if "ephemeral" in body:
         conv["ephemeral"] = want(body, "ephemeral", bool)
@@ -2338,6 +2340,9 @@ async def start_call(request: web.Request) -> web.Response:
     voice_model = want(body, "voice_model", str, optional=True)
     if voice_model is not None and not voice_model.strip():
         raise Refusal(400, "bad_request", "voice_model must be a nonempty string")
+    voice_effort = want(body, "voice_effort", str, optional=True)
+    if voice_effort is not None and voice_effort not in EFFORTS:
+        raise Refusal(400, "bad_request", "voice_effort must be one of low, medium, high, xhigh, max")
     if device_id is not None and device_id in s.devices and "calls" not in s.devices[device_id]["capabilities"]:
         raise Refusal(403, "no_calls", "this device cannot carry calls")
     running = s.active_call()
@@ -2360,8 +2365,11 @@ async def start_call(request: web.Request) -> web.Response:
         if topic["state"] == "closed":
             raise Refusal(409, "topic_closed", "the topic is closed")
         conv = s.new_conversation(topic["id"], "Call", "voice")
-    if voice_model is not None:
-        conv["voice_model_override"] = voice_model
+    if voice_model is not None or voice_effort is not None:
+        if voice_model is not None:
+            conv["voice_model_override"] = voice_model
+        if voice_effort is not None:
+            conv["voice_effort_override"] = voice_effort
         s.stamp_conv(conv)
     call = s.begin_call(conv, "outgoing", device_id=device_id)
     return ok({"call": s.call_json(call)}, 201)

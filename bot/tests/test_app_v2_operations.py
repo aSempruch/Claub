@@ -312,6 +312,24 @@ def test_patch_sets_and_clears_the_voice_model_apart_from_the_model(h) -> None:
         assert r.status_code == 400, bad
 
 
+def test_patch_sets_and_clears_the_voice_effort_apart_from_the_effort(h) -> None:
+    """2.38: the effort its calls run on; none means medium."""
+    cid = _started(h, h.topic())
+    assert h.get(f"/conversations/{cid}").json()["voice_effort_override"] is None
+    assert h.core.runtime.models.conversation_voice_effort(cid) == "medium"
+    before = h.store.conversations.get(cid).seq
+    r = h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"voice_effort_override": "high"})
+    assert (r.json()["voice_effort_override"], r.json()["effort_override"]) == ("high", None)
+    assert r.json()["seq"] > before, "the change feed carries it"
+    assert h.core.runtime.models.conversation_voice_effort(cid) == "high"
+    r = h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"voice_effort_override": None})
+    assert r.json()["voice_effort_override"] is None
+    assert h.core.runtime.models.conversation_voice_effort(cid) == "medium"
+    for bad in (5, "", "extreme"):
+        r = h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"voice_effort_override": bad})
+        assert r.status_code == 400, bad
+
+
 def test_patch_sets_and_clears_effort_override(h) -> None:
     cid = _started(h, h.topic())
     assert h.get(f"/conversations/{cid}").json()["effort_override"] is None

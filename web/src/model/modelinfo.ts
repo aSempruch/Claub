@@ -203,6 +203,9 @@ export function sameModel(a: string, b: string): boolean {
   return alias(x, y) || alias(y, x);
 }
 
+/** The effort a call runs on when its conversation names none (2.38): a voice copy answers fast. */
+export const VOICE_EFFORT = "medium";
+
 /**
  * What a click on a model or effort pill sets: null (follow the default) on the default's own pill (*fallback*,
  * shown dashed), else *value*. With no default pill, the chosen one clicked again is the way back.

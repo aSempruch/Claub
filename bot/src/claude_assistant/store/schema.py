@@ -370,8 +370,9 @@ _V15_CONVERSATION_COLUMNS = ("topic_id", "origin", "title", "title_provisional",
 _V19_CONVERSATION_COLUMNS = (*_V15_CONVERSATION_COLUMNS, "effort_override")
 _V21_CONVERSATION_COLUMNS = (*_V19_CONVERSATION_COLUMNS, "ephemeral")
 _V23_CONVERSATION_COLUMNS = (*_V21_CONVERSATION_COLUMNS, "waiting")
+_V24_CONVERSATION_COLUMNS = (*_V23_CONVERSATION_COLUMNS, "voice_effort_override")
 WIRE_COLUMNS: dict[str, tuple[str, ...]] = {
-    **_V3_WIRE_COLUMNS, "conversations": _V23_CONVERSATION_COLUMNS, "topics": _V14_TOPIC_COLUMNS}
+    **_V3_WIRE_COLUMNS, "conversations": _V24_CONVERSATION_COLUMNS, "topics": _V14_TOPIC_COLUMNS}
 # Feed kind and key column of each stamped table.
 _STAMPED = {"topics": ("topic", "id"), "conversations": ("conversation", "id"), "reminders": ("reminder", "id"),
             "schedules": ("schedule", "id"), "settings": ("settings", "key")}
@@ -655,6 +656,13 @@ _V23 = ("ALTER TABLE conversations ADD COLUMN waiting INTEGER NOT NULL DEFAULT 0
         "DROP TRIGGER v3_conversations_update;\n"
         + _update_trigger("conversations", _V23_CONVERSATION_COLUMNS))
 
+# 24 (2026-12-16): the effort its calls run on (protocol 2.38 ``Conversation.voice_effort_override``), beside its
+# voice model; NULL: medium. Clients see it, so the update trigger watches it.
+_V24 = ("ALTER TABLE conversations ADD COLUMN voice_effort_override TEXT;\n"
+        "DROP TRIGGER v3_conversations_update;\n"
+        + _update_trigger("conversations", _V24_CONVERSATION_COLUMNS))
+
 MIGRATIONS: tuple[str, ...] = (
     _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19, _V20, _V21, _V22, _V23,
+    _V24,
 )

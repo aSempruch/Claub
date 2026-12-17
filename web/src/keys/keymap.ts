@@ -110,7 +110,7 @@ export const KEYMAP: KeyDef[] = [
   { id: "conversation-model", keys: ["<leader>co"], label: "Model for this conversation (override)", section: "Conversation" },
   { id: "conversation-model-effort", keys: [], label: "Model and effort for this conversation (click its model in the header)", section: "Conversation" },
   { id: "conversation-effort", keys: ["<leader>ce"], label: "Effort level for this conversation (override)", section: "Conversation" },
-  { id: "conversation-voice-model", keys: ["<leader>cv"], label: "Model for this conversation's calls (override)", section: "Conversation" },
+  { id: "conversation-voice-model", keys: ["<leader>cv"], label: "Model and effort for this conversation's calls", section: "Conversation" },
 
   // Topic
   { id: "topic-new", keys: ["<leader>tn"], label: "New child topic", section: "Topic" },
