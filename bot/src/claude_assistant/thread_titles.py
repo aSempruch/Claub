@@ -22,7 +22,9 @@ log = logging.getLogger(__name__)
 # The longest title kept (as long as a Discord thread name may be).
 MAX_TITLE_CHARS = 100
 PROVISIONAL_CHARS = 40
-MAX_TITLE_WORDS = 5
+# The model is asked for 2 to 4 words but now and then gives a few more ("Migrate Claub to Mac Mini STT"); such a
+# title is still far better than the provisional cut, so only an answer this long is refused (prose, not a title).
+MAX_TITLE_WORDS = 7
 TITLE_TIMEOUT_S = 60.0
 # Enough of the conversation to name it; the model needs the gist, not all of it.
 MAX_SOURCE_CHARS = 4000

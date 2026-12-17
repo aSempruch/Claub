@@ -31,6 +31,8 @@ def test_provisional_title_falls_back_when_empty() -> None:
     ('"Trip Planning."\n', "Trip Planning"),
     ("Title: Tax Questions", "Tax Questions"),
     ("**Garden Layout**\nextra commentary", "Garden Layout"),
+    # Longer than asked for (2 to 4 words), still kept: refusing it left the provisional title.
+    ("Migrate Claub to Mac Mini STT", "Migrate Claub to Mac Mini STT"),
 ])
 def test_clean_title_normalizes(raw: str, expected: str) -> None:
     assert clean_title(raw) == expected
