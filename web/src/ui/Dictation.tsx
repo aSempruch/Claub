@@ -1,16 +1,14 @@
 // The composer's dictation, as the Android app's `DictationBar`: while it listens the message box
 // is this bar instead (Cancel, a pulsing dot, "Listening" or "Connecting · your words are kept", a
-// scrolling waveform of the mic's loudness, the words Claub has heard so far, and one Stop and send
-// button, after `attach`: the message box's paperclip). It shows the text typed before it (the start of
-// the message) and then the words. From Stop and send the box is back and the words wait in the thread
-// ("Transcribing…").
+// scrolling waveform of the mic's loudness, and one Stop and send button, after `attach`: the message
+// box's paperclip). It is always one line high and shows no preview of the words heard (Alan,
+// 2026-12-16: it grew the box and moved the send button); `data-heard` carries the message so far for
+// tests. From Stop and send the box is back and the words wait in the thread ("Transcribing…").
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { App } from "./app.ts";
 import { Mic, Send } from "./icons.tsx";
 
-/** The words shown are the newest this many characters. */
-const MAX_SHOWN = 400;
 /** Each bar is this wide with this gap, in CSS pixels, whatever the width: a wider bar shows more of the past. */
 const BAR_W = 3, BAR_GAP = 3;
 /** Levels kept, enough for the widest bar (about 15 s at one level per 50 ms). */
@@ -67,9 +65,8 @@ export function DictationBar(props: { app: App; box: string; attach?: ComponentC
   const d = app.dictations.of(box);
   if (!d || d.state.phase !== "listening") return null;
   const starting = app.dictations.starting;
-  const text = d.state.text;
   return (
-    <div class="dictation" data-testid="dictation">
+    <div class="dictation" data-testid="dictation" data-heard={d.state.text}>
       <button class="dictcancel" aria-label="Cancel dictation" title="Cancel dictation" onClick={() => app.dictations.cancel()}>×</button>
       <div class="dictbody">
         <div class="dictstatus">
@@ -77,7 +74,6 @@ export function DictationBar(props: { app: App; box: string; attach?: ComponentC
           <span data-testid="dictation-status">{starting ? "Starting the microphone…" : d.state.connected ? "Listening" : "Connecting · your words are kept"}</span>
           <Waveform app={app} />
         </div>
-        {text.trim() && <div class="dicttext" data-testid="dictation-text">{text.length > MAX_SHOWN ? "…" + text.slice(-MAX_SHOWN) : text}</div>}
       </div>
       {props.attach}
       <button class="sendbtn" aria-label="Stop and send" title="Stop and send" disabled={starting} onClick={() => app.stopDictation()}>
