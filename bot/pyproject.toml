@@ -33,6 +33,7 @@ dev = [
     "pytest-asyncio>=0.24",
     "pytest-timeout>=2.3",
     "jsonschema>=4.20",  # protocol/v2: tests/test_protocol_schema.py
+    "pytest-xdist>=3.6",
 ]
 
 [project.scripts]
@@ -44,3 +45,8 @@ build-backend = "hatchling.build"
 
 [tool.uv.sources]
 discord-ext-voice-recv-dave = { git = "https://github.com/jstewart0788/discord-ext-voice-recv-dave.git", rev = "78fcb434a3484f2abf54cf89e80e86b651e5c28d" }
+
+# The suite runs on every CPU (pytest-xdist); `-n 0` runs it in one process (a debugger, `-x` on one test file).
+# `--dist loadfile` keeps each file's tests on one worker: their module-level fakes and fixtures stay together.
+[tool.pytest.ini_options]
+addopts = "-n auto --dist loadfile"

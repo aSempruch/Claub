@@ -547,7 +547,12 @@ cd bot
 uv run pytest -q
 ```
 
-`uv run` installs the `dev` dependency group (pytest, pytest-asyncio, pytest-timeout, jsonschema) on first use; the
+The suite runs in parallel on every CPU (pytest-xdist, `addopts = "-n auto --dist loadfile"` in `bot/pyproject.toml`:
+each file's tests stay on one worker), about 3.5 minutes on 12 CPUs (it took 8 to 20 in one process). `-n 0` runs it in
+one process, for a debugger or `-x` on one file. Tests must not share state across files: no fixed listening ports,
+`tmp_path` rather than fixed paths, `monkeypatch` for the environment.
+
+`uv run` installs the `dev` dependency group (pytest, pytest-asyncio, pytest-timeout, pytest-xdist, jsonschema) on first use; the
 image syncs with `--no-dev` (the image also sets `UV_NO_DEV=1`), so none of it ships. Nothing
 in `bot/` depends on LaTeX tooling.
 
