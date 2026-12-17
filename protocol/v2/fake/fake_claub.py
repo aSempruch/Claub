@@ -32,13 +32,13 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 35}
+PROTOCOL = {"major": 2, "minor": 36}
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
 LOST_GRACE_S = 20.0
 FEATURES = [
     "sync", "topics.read", "conversations.list", "messages.page", "send", "send.dispositions", "changes",
-    "events", "run", "interrupt", "auth", "client_version", "uploads", "read_marks", "attention", "clock",
+    "events", "run", "interrupt", "send_now", "auth", "client_version", "uploads", "read_marks", "attention", "clock",
     "pins", "activity", "reply_delta", "topics.create", "topics.patch", "topics.log", "topics.move",
     "topics.close", "topics.reopen", "topics.delete", "conversations.patch", "conversations.move",
     "conversations.promote", "conversations.trash", "conversations.clear", "conversations.compact", "idempotency", "admin", "search",
@@ -198,6 +198,8 @@ class Turn:
     def __init__(self, tid: str, conv_id: str, inputs: list[str], listener: Any = None) -> None:
         self.id, self.conv_id, self.inputs, self.listener = tid, conv_id, inputs, listener
         self.state = "queued"
+        # Steered messages not taken in yet (2.36 ``waiting``): until the reply is written.
+        self.steered: list[str] = []
         self.items: list[dict] = []
         self.task: asyncio.Task | None = None
 
@@ -512,6 +514,7 @@ class State:
                 "title": c["title"], "title_provisional": c["title_provisional"], "origin": c["origin"],
                 "run": c["run"], "turn_id": c["turn_id"],
                 "run_started_at": c.get("run_started_at") if c["run"] != "idle" else None,
+                "waiting": c.get("waiting", 0) if c["run"] == "running" else 0,
                 "background_tasks": list(c.get("background_tasks") or []),
                 "pinned_links": [dict(link) for link in c.get("pinned_links") or []],
                 "continuation": dict(c["continuation"]) if c.get("continuation") else None,
@@ -692,6 +695,9 @@ class State:
             msg["turn_id"] = active.id
             if active.state == "running":
                 msg["steered"] = True
+                active.steered.append(msg["text"])
+                conv["waiting"] = len(active.steered)
+                self.stamp_conv(conv)
                 return "steered", active
             return "queued", active
         self.turn_counter += 1
@@ -746,6 +752,10 @@ class State:
             await asyncio.sleep(run_s * 0.2)
             outcome = script.get("outcome", "reply")
             reply = script.get("text") or "echo: " + "\n".join(turn.inputs)
+            if turn.steered:  # the reply takes them in
+                turn.steered = []
+                conv["waiting"] = 0
+                self.stamp_conv(conv)
             if outcome == "reply":
                 size = max(1, len(reply) // 4)
                 chunks = [reply[k:k + size] for k in range(0, len(reply), size)]
@@ -786,9 +796,23 @@ class State:
             self.waiting.remove(turn)
         if conv is not None:
             conv["run"], conv["turn_id"], conv["last_activity_at"], conv["run_started_at"] = "idle", None, self.now(), None
+            conv["waiting"] = 0
             self.stamp_conv(conv)
         while self.waiting and self.running_count() < self.process_slots:
             self.start(self.waiting.pop(0))
+
+    def send_now(self, conv: dict) -> bool:
+        """2.36: the running turn is interrupted and, as the Claude CLI does, goes on with just its steered messages."""
+        turn = self.turns.get(conv["id"])
+        if turn is None or turn.state != "running" or not turn.steered:
+            return False
+        if turn.task:
+            turn.task.cancel()
+        turn.inputs, turn.steered, turn.items = list(turn.steered), [], []
+        conv["waiting"] = 0
+        self.stamp_conv(conv)
+        turn.task = self.spawn(self.run_turn(turn))
+        return True
 
     def interrupt(self, conv: dict) -> bool:
         turn = self.turns.get(conv["id"])
@@ -1835,6 +1859,11 @@ async def restore_conversation(request: web.Request) -> web.Response:
 async def interrupt_conversation(request: web.Request) -> web.Response:
     s = S(request)
     return ok({"interrupted": s.interrupt(s.conversation(request.match_info["id"]))})
+
+
+async def send_now_conversation(request: web.Request) -> web.Response:
+    s = S(request)
+    return ok({"interrupted": s.send_now(s.conversation(request.match_info["id"]))})
 
 
 async def clear_conversation(request: web.Request) -> web.Response:
@@ -3284,6 +3313,7 @@ def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Appli
         web.post(f"{a}/conversations/{{id}}/trash", trash_conversation),
         web.post(f"{a}/conversations/{{id}}/restore", restore_conversation),
         web.post(f"{a}/conversations/{{id}}/interrupt", interrupt_conversation),
+        web.post(f"{a}/conversations/{{id}}/send-now", send_now_conversation),
         web.post(f"{a}/conversations/{{id}}/clear", clear_conversation),
         web.post(f"{a}/conversations/{{id}}/compact", compact_conversation),
         web.post(f"{a}/conversations/{{id}}/read", read_conversation),

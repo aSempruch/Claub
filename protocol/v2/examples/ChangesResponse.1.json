@@ -143,6 +143,7 @@
         "run": "running",
         "turn_id": "u_8812",
         "run_started_at": 1794078100.5,
+        "waiting": 0,
         "background_tasks": [],
         "pinned_links": [],
         "continuation": null,

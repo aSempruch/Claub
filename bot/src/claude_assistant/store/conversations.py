@@ -141,6 +141,8 @@ class Conversation:
     # Schema 21: ephemeral (protocol 2.32): its topic's ``ephemeral`` setting was on when it was made; the apps
     # leave it out of Recent and ``expired`` finds it a day after it went quiet, unless ``set_ephemeral`` kept it.
     ephemeral: bool = False
+    # Schema 23 (protocol 2.36): the user's messages its running turn has not taken in yet (``set_waiting``).
+    waiting: int = 0
     # Schema 22: a subagent's parent, the conversation whose agent started it (``subagents``); None for the rest.
     parent_id: str | None = None
 
@@ -166,6 +168,7 @@ def _conversation(row: sqlite3.Row) -> Conversation:
         start_dir=row["start_dir"], voice_model_override=row["voice_model_override"],
         background=_json_list(row["background"]), pinned_links=_json_list(row["pinned_links"]),
         model=row["model"], effort_override=row["effort_override"], ephemeral=bool(row["ephemeral"]),
+        waiting=int(row["waiting"]),
         parent_id=row["parent_id"],
     )
 
@@ -464,6 +467,11 @@ class Conversations:
                 restamp_topics_of(self._db, [conversation_id])
             return reopened
 
+    def set_waiting(self, conversation_id: str, count: int) -> None:
+        """How many of the user's messages wait for its running turn to take them in; a change is announced."""
+        self._db.execute("UPDATE conversations SET waiting=? WHERE id=? AND waiting IS NOT ?",
+                         (count, conversation_id, count))
+
     def set_background(self, conversation_id: str, tasks: list[dict]) -> None:
         """Its process's live background tasks now (none: ``[]``); a change is announced in the feed."""
         stored = json.dumps(tasks, separators=(",", ":")) if tasks else None
@@ -534,6 +542,7 @@ class Conversations:
         """At start: no turn is queued or running any more, nor any background task (all live in memory, or in
         processes that are gone); returns how many turns were."""
         self._db.execute("UPDATE conversations SET background=NULL WHERE background IS NOT NULL")
+        self._db.execute("UPDATE conversations SET waiting=0 WHERE waiting != 0")
         return self._db.execute(
             "UPDATE conversations SET state='idle' WHERE state IN ('queued', 'running')",
         ).rowcount

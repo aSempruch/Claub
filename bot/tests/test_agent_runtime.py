@@ -1012,6 +1012,47 @@ async def test_stop_drops_the_conversations_waiting_turns(runtime: AgentRuntime)
 
 
 @pytest.mark.asyncio
+async def test_send_now_interrupts_the_running_turn_and_runs_the_waiting_one(runtime: AgentRuntime) -> None:
+    """2.36: a chat turn queued behind the running one (an ACP backend takes no steers) counts as waiting; Send now
+    interrupts the running turn and, unlike Stop, the waiting one runs next."""
+    conv = thread(runtime, 1)
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_interruptible_build):
+        running = asyncio.create_task(runtime.run_turn("main", "a", conv=conv, kind="chat"))
+        await asyncio.sleep(0.01)
+        assert runtime.store.conversations.get(conv).waiting == 0
+        assert await runtime.send_now(conv) is False, "nothing waits"
+        behind = asyncio.create_task(runtime.run_turn("main", "b", conv=conv, kind="chat"))
+        await asyncio.sleep(0.01)
+        assert runtime.store.conversations.get(conv).waiting == 1
+        assert await runtime.send_now(conv) is True
+        assert await running == TurnResult("interrupted")
+        process = _FakeProcess.made[0]
+        process.interrupted.clear()
+        process.gate.set()
+        assert await behind == TurnResult("reply to b")
+    assert runtime.store.conversations.get(conv).waiting == 0
+    assert len(_FakeProcess.made) == 1, "the process and its session stay"
+
+
+@pytest.mark.asyncio
+async def test_waiting_counts_the_steers_a_process_has_not_taken_in(runtime: AgentRuntime) -> None:
+    """The Claude CLI's steered messages wait until it echoes them: the process tells ``on_steers``."""
+    conv = thread(runtime, 1)
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_interruptible_build):
+        running = asyncio.create_task(runtime.run_turn("main", "a", conv=conv, kind="chat"))
+        await asyncio.sleep(0.01)
+        process = _FakeProcess.made[0]
+        process.steers_waiting = 2
+        process.on_steers()
+        assert runtime.store.conversations.get(conv).waiting == 2
+        process.steers_waiting = 0
+        process.on_steers()
+        assert runtime.store.conversations.get(conv).waiting == 0
+        process.gate.set()
+        await running
+
+
+@pytest.mark.asyncio
 async def test_stop_while_the_process_starts_never_runs_the_turn(runtime: AgentRuntime) -> None:
     from claude_assistant.agent_runtime import Stopped
     starting = asyncio.Event()
@@ -1173,7 +1214,7 @@ class _Racy:
     def __init__(self, cwd: Path) -> None:
         self.cwd = cwd
         self.is_alive = False; self.busy = False; self.session_id = None; self.context_pct = None
-        self.model = None; self.reap_threshold = 3600.0; self.background = []
+        self.model = None; self.reap_threshold = 3600.0; self.background = []; self.steers_waiting = 0
         self.start_gate = _Racy.start_gate; self.stop_gate = None; self.send_gate = None
         self.fail_next = False
         self.starts: list = []; self.stops = 0; self.sent: list[str] = []

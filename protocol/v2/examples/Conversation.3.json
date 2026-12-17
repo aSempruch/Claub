@@ -15,6 +15,7 @@
   "run": "idle",
   "turn_id": null,
   "run_started_at": null,
+  "waiting": 0,
   "background_tasks": [],
   "pinned_links": [],
   "continuation": null,

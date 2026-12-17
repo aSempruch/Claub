@@ -43,7 +43,7 @@ def test_the_fake_passes(tmp_path: Path) -> None:
 # the admin command as an outside writer, which the day case uses.
 EXPECTED_SERVER_FEATURES = {
     "sync", "topics.read", "conversations.list", "messages.page", "send", "send.dispositions", "uploads",
-    "changes", "events", "run", "interrupt", "auth", "client_version", "clock", "restart", "admin", "read_marks",
+    "changes", "events", "run", "interrupt", "send_now", "auth", "client_version", "clock", "restart", "admin", "read_marks",
     "attention", "pins", "activity", "reply_delta", "route", "schedules.summary",
     "topics.create", "topics.patch", "topics.log", "idempotency",
     "topics.move", "topics.close", "topics.reopen",

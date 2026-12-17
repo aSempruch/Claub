@@ -197,6 +197,12 @@ class ConversationRoutes:
         conversation = self.v2.conversation_or_404(request.path_params["id"])
         return JSONResponse({"interrupted": await self.connector.interrupt(conversation.id)})
 
+    async def send_now(self, request: Request) -> Response:
+        """``POST /conversations/{id}/send-now`` (2.36): interrupt its running turn so the messages waiting for it
+        (``waiting``) are answered at once; nothing queued is dropped."""
+        conversation = self.v2.conversation_or_404(request.path_params["id"])
+        return JSONResponse({"interrupted": await self.connector.send_now(conversation.id)})
+
     # --- Subagents (2.35) ---
 
     async def subagents(self, request: Request) -> Response:

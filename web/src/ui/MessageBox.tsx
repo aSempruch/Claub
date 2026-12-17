@@ -50,6 +50,9 @@ export function MessageBox(props: { app: App; convId: string }) {
   // Files a dictation sends (picked before its Stop and send) still show, but are not this box's to send.
   const own = picked.filter((p) => p.owner === undefined).length;
   const stop = running && !text.trim() && own === 0;
+  // A message sent during the turn waits for it (2.36): Send stays, as Send now, which interrupts the turn so it is
+  // answered at once (Alan, 2026-12-16). Stop stays beside it.
+  const sendNow = stop && conv?.run === "running" && (conv.waiting ?? 0) > 0;
   const listening = app.dictations.of(convId)?.state.phase === "listening";
   const chips = picked.length > 0 && (
     <div class="picked" aria-label="Files to send">
@@ -126,7 +129,17 @@ export function MessageBox(props: { app: App; convId: string }) {
           }
         }}
       />
-      {(stop || !mic || !!text.trim() || own > 0) && (
+      {sendNow && (
+        <button class="sendbtn stop" aria-label="Stop" title="Stop (Ctrl-c)" onClick={() => app.act("stop")}>
+          <span class="square" />
+        </button>
+      )}
+      {sendNow ? (
+        <button class="sendbtn now" aria-label="Send now" title="Send now: interrupt the turn so your message is answered at once"
+          onClick={() => app.act("send-now")}>
+          <Send size={16} />
+        </button>
+      ) : (stop || !mic || !!text.trim() || own > 0) && (
         <button class={"sendbtn" + (stop ? " stop" : "")} aria-label={stop ? "Stop" : "Send"} title={stop ? "Stop (Ctrl-c)" : "Send (Enter)"}
           disabled={!stop && !sendable} onClick={() => (stop ? app.act("stop") : send())}>
           {stop ? <span class="square" /> : <Send size={16} />}

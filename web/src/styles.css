@@ -509,6 +509,10 @@ button.subagentcard:hover { border-color: var(--accent); }
 .sendbtn:disabled { background: var(--surface-2); color: var(--text-3); cursor: default; }
 .sendbtn.stop { background: var(--surface-2); border: 1px solid var(--hairline-2); color: var(--text); }
 .sendbtn .square { width: 10px; height: 10px; border-radius: 2.5px; background: currentColor; }
+/* Send now (2.36): a message waits for the running turn; this interrupts it. Send, as a ring, so it reads as Send that
+   does something else. */
+.sendbtn.now { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.sendbtn.now:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 
 /* ---------------------------------------------------------------- the status line */
 .status { display: flex; align-items: center; gap: 12px; height: 26px; padding: 0 10px 0 0; border-top: 1px solid var(--hairline); background: var(--surface); font: 400 11.5px/16px var(--mono); color: var(--text-3); flex: none; }

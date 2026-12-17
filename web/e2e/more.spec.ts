@@ -487,3 +487,31 @@ test("Recent's Show more sits under Recent, with Topics close below it", async (
   expect(text.x).toBeGreaterThan(box.x + box.width / 2);
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/recent-more.png` });
 });
+
+test("a message sent while a turn runs keeps Send, as Send now, which interrupts the turn to answer it", async ({ page }) => {
+  const s = await seedSmall();
+  await open(page, `/#/c/${s.plan.id}`);
+  await expect(row(page, "conv", "Monday: dentist")).toBeVisible();
+  await control.script(s.plan.id, [{ outcome: "reply", text: "never said", run_s: 30 }, { outcome: "reply", run_s: 0.05 }]);
+  await keys(page, "i");
+  await page.keyboard.type("find me a dentist");
+  await keys(page, "Enter");
+  const composer = page.locator('[data-pane="conv"] .composer');
+  await expect(composer).toHaveAttribute("data-beam", "working");
+  // nothing waits: the empty box has Stop alone
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send now" })).toHaveCount(0);
+  await page.keyboard.type("actually, one near work");
+  await keys(page, "Enter");
+  // it joined the turn and waits for it: Send stays, ringed, beside Stop
+  const now = page.getByRole("button", { name: "Send now" });
+  await expect(now).toBeVisible();
+  await expect(now).toHaveClass(/now/);
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  if (process.env.SHOT) await composer.screenshot({ path: process.env.SHOT });
+  await now.click();
+  await expect(page.locator('[data-pane="conv"] .row.msg.agent').last()).toContainText("echo: actually, one near work");
+  await expect(composer).toHaveAttribute("data-beam", "idle");
+  await expect(now).toHaveCount(0);
+  await expect(row(page, "conv", "never said")).toHaveCount(0);
+});

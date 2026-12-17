@@ -258,6 +258,10 @@ class AgentRuntime:
         # Conversation -> how often Stop ended its turns; a turn that arrived before a stop is dropped. Forgotten with
         # its lock.
         self._stop_counts: dict[str, int] = {}
+        # Conversation -> the user's turns waiting behind the one that holds its lock, and the count of waiting
+        # messages last stored for it (``_refresh_waiting``; protocol 2.36 ``Conversation.waiting``).
+        self._behind: dict[str, int] = {}
+        self._waiting_shown: dict[str, int] = {}
         # The runs of turns the processes began on their own (``_own_turn``).
         self._own_turns: set[asyncio.Task] = set()
         # Told (browser profile, conversation) when a turn ends and when a
@@ -455,7 +459,45 @@ class AgentRuntime:
         process.on_unprompted = functools.partial(self._unprompted, slot.agent, slot.conv)
         process.on_turn_begun = functools.partial(self._own_turn_begun, slot, process)
         process.on_background = functools.partial(self._background_changed, slot)
+        process.on_steers = functools.partial(self._steers_changed, slot)
         return process
+
+    def _steers_changed(self, slot: _Slot) -> None:
+        # Counted from the conversation's current process: one that left the pool waits for nothing any more.
+        self._refresh_waiting(slot.conv)
+
+    def _refresh_waiting(self, conv: str) -> None:
+        """Store how many of the user's messages wait for *conv*'s running turn: chat turns queued behind it and the
+        steered messages its process has not taken in yet. Written only when it changed."""
+        slot = self._slots.get(conv)
+        steers = slot.process.steers_waiting if slot is not None and slot.process is not None else 0
+        count = self._behind.get(conv, 0) + steers
+        if count == self._waiting_shown.get(conv, 0):
+            return
+        if count:
+            self._waiting_shown[conv] = count
+        else:
+            self._waiting_shown.pop(conv, None)
+        self._store_quietly(self.store.conversations.set_waiting, conv, count)
+
+    def _queue_behind(self, conv: str, step: int) -> None:
+        count = self._behind.get(conv, 0) + step
+        if count > 0:
+            self._behind[conv] = count
+        else:
+            self._behind.pop(conv, None)
+        self._refresh_waiting(conv)
+
+    async def send_now(self, conv: str) -> bool:
+        """Send now: interrupt *conv*'s running turn so the user's messages waiting for it are answered at once;
+        whether it did. Unlike ``stop_conversation`` nothing is dropped: a steered message the Claude CLI had not
+        taken in is kept through the interrupt and answered by the same turn, and a turn queued behind runs next.
+        Nothing is done while no turn runs or none wait."""
+        slot = self._slots.get(conv)
+        if slot is None or slot.running is None or slot.process is None or not self._waiting_shown.get(conv):
+            return False
+        log.info("Send now in %s (%s): interrupting its running turn", conv, slot.agent)
+        return await slot.process.interrupt()
 
     def _background_changed(self, slot: _Slot, tasks: list[BackgroundTask]) -> None:
         """*slot*'s process reports its live background tasks: store them for the clients; once the last ends, its
@@ -1260,23 +1302,47 @@ class AgentRuntime:
         priority: str,
     ) -> TurnResult:
         stops = self._stop_counts.get(conv, 0)
-        async with self._holding(conv):
-            if self._stop_counts.get(conv, 0) != stops:
-                raise Stopped()
+        # A message that arrives while another turn holds the conversation waits for it (``send_now``).
+        behind = kind in _MESSAGE_KINDS and (self._conv_busy(conv) or bool(self._lock_users.get(conv)))
+        if behind:
+            self._queue_behind(conv, 1)
+        try:
+            async with self._holding(conv):
+                if behind:
+                    behind = False
+                    self._queue_behind(conv, -1)
+                return await self._run_held(agent, content, conv=conv, raw=raw, steerable=steerable,
+                                            cleared=cleared, turn=turn, on_event=on_event, kind=kind, said=said,
+                                            on_start=on_start, record_user=record_user, on_reply=on_reply,
+                                            priority=priority, stops=stops)
+        finally:
+            if behind:
+                self._queue_behind(conv, -1)
+
+    async def _run_held(
+        self, agent: str, content: str, *, conv: str, raw: bool, steerable: bool,
+        cleared: Callable[[], bool], turn: int | None, on_event: OnEvent | None,
+        kind: str | None, said: str | None,
+        on_start: Callable[[], None] | None, record_user: bool, on_reply: Callable[[int], None] | None,
+        priority: str, stops: int,
+    ) -> TurnResult:
+        if self._stop_counts.get(conv, 0) != stops:
+            raise Stopped()
+        if cleared():
+            raise Cleared()
+        slot = await self._admit(agent, conv, priority)
+        try:
             if cleared():
                 raise Cleared()
-            slot = await self._admit(agent, conv, priority)
-            try:
-                if cleared():
-                    raise Cleared()
-                return await self._turn_on(
-                    slot, content, raw=raw, steerable=steerable, cleared=cleared, turn=turn,
-                    on_event=on_event, kind=kind, said=said,
-                    on_start=on_start, record_user=record_user, on_reply=on_reply,
-                )
-            finally:
-                self._touch(agent, conv)
-                self._release(slot)
+            return await self._turn_on(
+                slot, content, raw=raw, steerable=steerable, cleared=cleared, turn=turn,
+                on_event=on_event, kind=kind, said=said,
+                on_start=on_start, record_user=record_user, on_reply=on_reply,
+            )
+        finally:
+            self._touch(agent, conv)
+            self._release(slot)
+            self._refresh_waiting(conv)
 
     async def _turn_on(
         self, slot: _Slot, content: str, *, raw: bool, steerable: bool,

@@ -5,7 +5,9 @@
 runtime and store run unchanged: a turn shows the activity its script
 gives (as tool-call events), runs for ``run_s`` seconds (an interrupt ends it at
 once with nothing said), and replies ``echo: <the turn's messages>`` (a
-steered message joins them), the script's text, nothing (``silent``), or
+steered message joins them; it waits, ``steers_waiting``, until the reply, and
+an interrupt keeps it: as the CLI does, the turn then answers just the steered
+messages, ``echo: <them>``), the script's text, nothing (``silent``), or
 fails (``fail``: the process raises, and so does the one the runtime
 restarts for its retry, so the turn ends as ``Agent stalled: <text>``).
 
@@ -68,7 +70,9 @@ class ScriptedProcess:
         self.reap_threshold = 3600.0
         self.background: list = []  # the CLI's background tasks: a script runs none
         self.on_background = None
+        self.on_steers = None
         self._inputs: list[str] | None = None
+        self._steered: list[str] = []
         self._interrupted: asyncio.Event | None = None
 
     @property
@@ -100,10 +104,20 @@ class ScriptedProcess:
         self._interrupted.set()
         return True
 
+    @property
+    def steers_waiting(self) -> int:
+        return len(self._steered)
+
+    def _set_steered(self, steered: list[str]) -> None:
+        self._steered = steered
+        if self.on_steers is not None:
+            self.on_steers()
+
     async def steer(self, content: str) -> bool:
         if self._inputs is None:
             return False
         self._inputs.append(content)
+        self._set_steered([*self._steered, content])
         return True
 
     async def send_message(self, content: str, *, raw: bool = False, steerable: bool = False,
@@ -121,7 +135,12 @@ class ScriptedProcess:
                     on_event(ToolUse(item.get("tool", "Read"), {"file_path": item.get("detail", "")}))
             try:
                 await asyncio.wait_for(self._interrupted.wait(), float(script.get("run_s", TURN_S)))
-                return TurnResult("")  # interrupted (or stopped): the CLI ends the turn with nothing more said
+                if not self._steered or not self.is_alive:
+                    return TurnResult("")  # interrupted (or stopped): the CLI ends the turn with nothing more said
+                # The CLI keeps the steered messages through an interrupt and answers them next.
+                steered = self._steered
+                self._set_steered([])
+                return TurnResult("echo: " + "\n".join(steered))
             except TimeoutError:
                 pass
             outcome = script.get("outcome", "reply")
@@ -139,6 +158,8 @@ class ScriptedProcess:
         finally:
             self._inputs = None
             self._interrupted = None
+            if self._steered:
+                self._set_steered([])
 
 
 def _said(content: str) -> str:
