@@ -85,6 +85,22 @@ test("a send whose answer is lost is retried with the same client id and stored 
   expect(stored.messages.filter((m: { text: string }) => m.text === "echo: only once, please")).toHaveLength(1);
 });
 
+test("a part of the header's path starts a new conversation in its topic", async ({ page }) => {
+  // Alan, 2026-12-16: tapping the topic in the header starts a new conversation there; a parent starts one in the parent.
+  const s = await seedSmall();
+  await open(page, `/#/c/${s.funds.id}`);
+  await page.locator(".convhead .path .seg", { hasText: "Roth IRA" }).click();
+  await expect(page.locator(".convhead h2")).toHaveText("New conversation");
+  await expect(page.locator(".convhead .path")).toHaveText("Investing › Roth IRA");
+  await expect(page.locator("#message-box")).toBeFocused();
+  await page.locator(".convhead .path .seg", { hasText: "Investing" }).click();
+  await expect(page.locator(".convhead .path")).toHaveText("Investing");
+  await page.keyboard.type("Rebalance this year?");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".convhead h2")).not.toHaveText("New conversation");
+  await expect(page.locator(".convhead .path")).toHaveText("Investing");
+});
+
 test("a rename made elsewhere arrives live, in the tree and in the paths", async ({ page }) => {
   const s = await seedSmall();
   await open(page, `/#/c/${s.funds.id}`);
