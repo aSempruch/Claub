@@ -57,4 +57,19 @@ describe("usage meter", () => {
       ["gemini", "G", [20, 7]],
     ]);
   });
+  it("leaves out a provider whose every window has reset", () => {
+    const multi = {
+      ...frame,
+      providers: {
+        gemini: {
+          label: "Gemini",
+          five_hour: { utilization: 0.55, resets_at: 500 },
+          seven_day: { utilization: 0.73, resets_at: 900 },
+          observed_at: 100,
+        },
+        claude: { label: "Claude", five_hour: frame.five_hour, seven_day: frame.seven_day, observed_at: 900 },
+      },
+    };
+    expect(providerUsageViews(multi, 1000).map((v) => v.key)).toEqual(["claude"]);
+  });
 });

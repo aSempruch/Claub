@@ -27,7 +27,8 @@ above the panes splits Home into Agents and system mode (the system topic's titl
 accent and monospace; on a Home narrower than 420px it wraps onto a second line before it ends in an ellipsis).
 The usage meter sits in the strip, so it takes no room from Home's header: at its right end on a wide window (Alan,
 2026-12-15), at its left end, before the tabs, on a phone (Alan, 2026-12-13); on a
-phone too narrow for both, the tabs scroll sideways and the meter stays whole. Each Home lists only its half; in system mode the tree starts at the system
+phone too narrow for both, the tabs scroll sideways and the meter stays whole. A provider whose windows have all reset since its last
+report (one not used lately, like Gemini) is left out of the meter (Alan, 2026-12-16; `src/model/usage.ts`). Each Home lists only its half; in system mode the tree starts at the system
 topic's children, its own conversations follow, and New/Ask starts a conversation in the system
 topic (never routed). The tab not open shows a count of what needs you there, or a dot for unread.
 `Shift-H` and `Shift-L` open the left and right tab (as buffers switch in his editor; vim's `H` and `L`
