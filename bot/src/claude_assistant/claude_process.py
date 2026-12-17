@@ -321,8 +321,9 @@ class _Turn:
 
     def feed(self, event: dict) -> TurnResult | None:
         """Take in the turn's next *event*; the turn's result once it ended, else None."""
-        if event.get("type") == "user" and event.get("isReplay"):
+        if event.get("type") == "user" and event.get("isReplay") and event.get("uuid") in self.steers:
             self.steers.discard(event.get("uuid"))
+            self.process._steers_changed()
         self.limit.feed(event)
 
         if event.get("type") == "system" and event.get("subtype") == "compact_boundary":
@@ -555,6 +556,8 @@ class AgentProcess:
         self._steerable = False
         # Uuids of steered messages the CLI has not consumed yet.
         self._unconsumed_steers: set[str] = set()
+        # Told whenever that set changes (``steers_waiting``): the runtime shows how many messages wait.
+        self.on_steers: Callable[[], None] | None = None
         # Its stdout, read all the time (``_pump``) from its start, and the task reading it.
         self._lines: _Lines | None = None
         self._pump_task: asyncio.Task | None = None
@@ -1435,7 +1438,9 @@ class AgentProcess:
                 ) from None
             finally:
                 self._steerable = False
-                self._unconsumed_steers.clear()
+                if self._unconsumed_steers:
+                    self._unconsumed_steers.clear()
+                    self._steers_changed()
             elapsed = asyncio.get_event_loop().time() - started
             log.info(
                 "send_message done (agent=%s, elapsed=%.1fs, result_len=%d)",
@@ -1587,6 +1592,19 @@ class AgentProcess:
         log.info("Interrupt requested (agent=%s)", self.agent_name)
         return True
 
+    @property
+    def steers_waiting(self) -> int:
+        """How many steered messages the CLI has not taken in yet. An interrupt keeps them: the CLI runs them next,
+        within the same ``send_message`` (``_Turn``)."""
+        return len(self._unconsumed_steers)
+
+    def _steers_changed(self) -> None:
+        if self.on_steers is not None:
+            try:
+                self.on_steers()
+            except Exception:
+                log.exception("Reporting the waiting steers failed")
+
     async def steer(self, content: str) -> bool:
         """Add a message to the running chat turn instead of queueing a turn.
 
@@ -1603,11 +1621,13 @@ class AgentProcess:
         msg = self._format_input(content, self._session_id or "default", message_uuid=steer_id)
         # Registered before the first await, so the reader cannot miss it.
         self._unconsumed_steers.add(steer_id)
+        self._steers_changed()
         try:
             self._process.stdin.write(msg.encode() + b"\n")
             await self._process.stdin.drain()
         except (BrokenPipeError, ConnectionResetError):
             self._unconsumed_steers.discard(steer_id)
+            self._steers_changed()
             return False
         log.info("Steered message into running turn (agent=%s, len=%d)", self.agent_name, len(content))
         return True

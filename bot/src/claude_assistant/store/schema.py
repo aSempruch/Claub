@@ -369,8 +369,9 @@ _V15_CONVERSATION_COLUMNS = ("topic_id", "origin", "title", "title_provisional",
                              "voice_model_override", "background", "pinned_links", "model")
 _V19_CONVERSATION_COLUMNS = (*_V15_CONVERSATION_COLUMNS, "effort_override")
 _V21_CONVERSATION_COLUMNS = (*_V19_CONVERSATION_COLUMNS, "ephemeral")
+_V23_CONVERSATION_COLUMNS = (*_V21_CONVERSATION_COLUMNS, "waiting")
 WIRE_COLUMNS: dict[str, tuple[str, ...]] = {
-    **_V3_WIRE_COLUMNS, "conversations": _V21_CONVERSATION_COLUMNS, "topics": _V14_TOPIC_COLUMNS}
+    **_V3_WIRE_COLUMNS, "conversations": _V23_CONVERSATION_COLUMNS, "topics": _V14_TOPIC_COLUMNS}
 # Feed kind and key column of each stamped table.
 _STAMPED = {"topics": ("topic", "id"), "conversations": ("conversation", "id"), "reminders": ("reminder", "id"),
             "schedules": ("schedule", "id"), "settings": ("settings", "key")}
@@ -647,6 +648,13 @@ _V22 = ("ALTER TABLE conversations ADD COLUMN parent_id TEXT REFERENCES conversa
         "ALTER TABLE messages ADD COLUMN subagent TEXT;\n"
         "CREATE INDEX messages_subagent_cards ON messages(conversation_id) WHERE subagent IS NOT NULL;")
 
+# 23 (2026-12-16): how many of the user's messages wait for the conversation's running turn to take them in
+# (protocol 2.37 ``Conversation.waiting``; ``AgentRuntime`` writes it, ``reset_states`` zeroes it at start): the apps
+# show Send now while one waits. Clients see it, so the update trigger watches it.
+_V23 = ("ALTER TABLE conversations ADD COLUMN waiting INTEGER NOT NULL DEFAULT 0;\n"
+        "DROP TRIGGER v3_conversations_update;\n"
+        + _update_trigger("conversations", _V23_CONVERSATION_COLUMNS))
+
 MIGRATIONS: tuple[str, ...] = (
-    _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19, _V20, _V21, _V22,
+    _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19, _V20, _V21, _V22, _V23,
 )

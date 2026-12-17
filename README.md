@@ -170,6 +170,13 @@ the one reply covers both. If the agent had already made its last tool call, the
 message is answered right after and appended to that reply. Scheduled and heartbeat
 turns can't be steered, so messages sent during them queue as usual.
 `/clear` also drops steered messages and messages queued behind the running turn.
+Codex and Antigravity turns take no steers: a message sent during one queues behind it.
+
+In the apps, while a message you sent waits for the running turn (steered and not taken in
+yet, or queued behind it), the empty message box keeps Send beside Stop, drawn as a ring:
+Send now. It interrupts the running turn (`POST /conversations/{id}/send-now`), so the waiting
+message is answered at once; unlike Stop it drops nothing. The Claude CLI keeps a steered
+message through the interrupt and answers it in the same turn; a queued turn runs next.
 
 You can watch the
 agent work, much like Claude Code's terminal. What it writes before a tool call ("I'll

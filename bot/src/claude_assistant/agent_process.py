@@ -256,6 +256,7 @@ class AgentProcessProtocol(Protocol):
     on_unprompted: Callable[[TurnResult], Awaitable[None]] | None
     on_turn_begun: Callable[[], None] | None
     on_background: Callable[[list[BackgroundTask]], None] | None
+    on_steers: Callable[[], None] | None
     on_rate_limit: Callable[[dict], None] | None
 
     @property
@@ -272,6 +273,8 @@ class AgentProcessProtocol(Protocol):
     def background(self) -> list[BackgroundTask]: ...
     @property
     def own_turn_waiting(self) -> bool: ...
+    @property
+    def steers_waiting(self) -> int: ...
     @property
     def holds_remote_port(self) -> bool: ...
 

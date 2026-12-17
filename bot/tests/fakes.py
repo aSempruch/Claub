@@ -142,6 +142,8 @@ class _FakeProcess:
         self.reap_threshold = 3600.0
         self.background: list = []
         self.on_background = None
+        self.on_steers = None
+        self.steers_waiting = 0
         self.prepared = 0
 
     async def start(self, session_id: str | None = None, run_hooks: bool = True) -> None:

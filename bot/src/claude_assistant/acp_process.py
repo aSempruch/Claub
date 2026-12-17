@@ -281,6 +281,8 @@ class AcpAgentProcess:
         self.on_unprompted: Callable[[TurnResult], Awaitable[None]] | None = None
         self.on_turn_begun: Callable[[], None] | None = None
         self.on_background: Callable[[list[BackgroundTask]], None] | None = None
+        # ACP turns take no steers (``steer``), so none ever wait in the process.
+        self.on_steers: Callable[[], None] | None = None
 
     # --- Subclass hooks ---
 
@@ -737,6 +739,10 @@ class AcpAgentProcess:
             return False
         log.info("Interrupt requested (backend=%s, agent=%s)", self.backend, self.agent_name)
         return True
+
+    @property
+    def steers_waiting(self) -> int:
+        return 0
 
     async def steer(self, content: str) -> bool:
         """ACP ``session/prompt`` turns are sequential; return False so the runtime queues the message."""

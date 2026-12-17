@@ -203,6 +203,7 @@ class AppV2:
             route("/route", self.messages.route, ["POST"]),
             route("/conversations/{id}/messages", self.messages.send, ["POST"]),
             route("/conversations/{id}/interrupt", self.conversations.interrupt, ["POST"]),
+            route("/conversations/{id}/send-now", self.conversations.send_now, ["POST"]),
             route("/uploads", self.messages.upload, ["POST"]),
             route("/changes", self.sync.changes, ["GET"]),
             route("/conversations/{id}", self.conversations.patch, ["PATCH"]),

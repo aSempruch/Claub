@@ -1055,6 +1055,13 @@ export class App {
       case "pin-list": return this.pick("pins");
 
       case "escape": return this.escape();
+      case "send-now": {
+        const conv = this.conversation();
+        if (!conv || conv.run !== "running") return;
+        return this.run(async () => {
+          if (!(await requests.sendNow(conv.id))) this.say("Nothing is waiting any more.");
+        });
+      }
       case "stop": {
         const conv = this.conversation();
         if (!conv || conv.run === "idle") return;

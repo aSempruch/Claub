@@ -189,3 +189,24 @@ def test_interrupt_stops_the_turn_with_no_failure_notice(client: Client) -> None
     kinds = [(m["role"], m["kind"]) for m in client.messages(cid)["messages"]]
     assert ("notice", "failure") not in kinds and ("agent", "text") not in kinds
     assert client.post(f"/conversations/{cid}/interrupt", expect=200).body == {"interrupted": False}
+
+
+@pytest.mark.needs("send_now", "send.dispositions", "run")
+def test_send_now_answers_the_waiting_message_at_once(client: Client) -> None:
+    """2.37: a message steered into a running turn waits (`waiting` 1) until taken in; Send now interrupts the turn,
+    which answers just that message, at once; with nothing waiting it does nothing."""
+    topic = open_topic(client.sync())
+    client.test("POST", "/script", {"conversation_id": None, "turns": [{"outcome": "reply", "run_s": 5.0}]}, expect=200)
+    cid = client.start("take your time", topic["id"])["conversation"]["id"]
+    running = client.wait_conversation(cid, lambda c: c["run"] == "running")
+    assert running.get("waiting", 0) == 0
+    assert client.post(f"/conversations/{cid}/send-now", expect=200).body == {"interrupted": False}
+    assert client.send(cid, "actually, this first")["disposition"] == "steered"
+    client.wait_conversation(cid, lambda c: c.get("waiting") == 1)
+    started = time.monotonic()
+    assert client.post(f"/conversations/{cid}/send-now", expect=200).body == {"interrupted": True}
+    idle = client.wait_idle(cid, timeout=12)
+    assert time.monotonic() - started < 4.0
+    assert idle.get("waiting", 0) == 0
+    replies = [m["text"] for m in client.messages(cid)["messages"] if m["role"] == "agent"]
+    assert replies == ["echo: actually, this first"]

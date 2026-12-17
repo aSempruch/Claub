@@ -21,6 +21,7 @@
   "run": "idle",
   "turn_id": null,
   "run_started_at": null,
+  "waiting": 0,
   "continuation": null,
   "attention": "none",
   "attention_reasons": [],

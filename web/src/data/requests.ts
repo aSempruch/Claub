@@ -96,6 +96,12 @@ export class Requests {
 
   // ------------------------------------------------------------ operations
 
+  /** Send now (2.37): interrupt the running turn so the messages waiting for it are answered at once. Its live turn
+   * stays: with Claude the same turn goes on to answer them. */
+  async sendNow(conversationId: string): Promise<boolean> {
+    return (await this.api.post(`/conversations/${conversationId}/send-now`, "InterruptResponse")).interrupted;
+  }
+
   async interrupt(conversationId: string): Promise<boolean> {
     const stopped = (await this.api.post(`/conversations/${conversationId}/interrupt`, "InterruptResponse")).interrupted;
     if (stopped) this.store.dropLive(conversationId); // no reply will replace what was written so far

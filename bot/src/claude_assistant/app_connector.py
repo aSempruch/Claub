@@ -983,6 +983,11 @@ class AppConnector:
         await runtime.stop_conversation(conversation_id)
         return True
 
+    async def send_now(self, conversation_id: str) -> bool:
+        """Interrupt *conversation_id*'s running turn so the user's messages waiting for it are answered now
+        (``AgentRuntime.send_now``); whether it did. The interrupted turn keeps what it wrote, as any reply."""
+        return await self.core.runtime.send_now(conversation_id)
+
     def compact(self, agent: str, conversation_id: str) -> None:
         """Compact *conversation_id*'s context now, in the background (``POST /conversations/{id}/compact``).
 
