@@ -1,6 +1,7 @@
 // Pieces every list shares: the five marks, coloured paths, swatches, guide lines and the row shell
 // that draws the cursor, the relative number and a jump label.
 import type { ComponentChildren, JSX } from "preact";
+import { useRef } from "preact/hooks";
 import type { PathSegment, TopicColor } from "@protocol";
 import type { MarkInfo } from "../model/tree.ts";
 import { ago, due } from "../model/fmt.ts";
@@ -189,8 +190,35 @@ export function SectionLabel(props: { label: string; count: number | null }) {
   return <div class="section">{props.label}{props.count !== null && <span class="count">{props.count}</span>}</div>;
 }
 
-export function IconButton(props: { label: string; onClick: (e: MouseEvent) => void; children: JSX.Element }) {
-  return <button class="iconbtn" title={props.label} aria-label={props.label} onClick={props.onClick}>{props.children}</button>;
+/**
+ * A round icon button. With `onHold`, holding it (a long press with a finger or the mouse) or a right click does that
+ * instead of its click: the click that ends the hold is swallowed.
+ */
+export function IconButton(props: { label: string; onClick: (e: MouseEvent) => void; onHold?: (e: MouseEvent) => void; children: JSX.Element }) {
+  // Kept across redraws: the hold's own overlay redraws before the click that ends it arrives.
+  const press = useRef<{ timer?: ReturnType<typeof setTimeout>; held: boolean; down: boolean }>({ held: false, down: false });
+  const { onHold } = props;
+  if (!onHold) return <button class="iconbtn" title={props.label} aria-label={props.label} onClick={props.onClick}>{props.children}</button>;
+  const p = press.current;
+  const stop = () => { clearTimeout(p.timer); p.timer = undefined; };
+  const up = () => { p.down = false; stop(); };
+  const hold = (e: MouseEvent) => { stop(); p.held = true; onHold(e); };
+  return (
+    <button
+      class="iconbtn" title={props.label} aria-label={props.label}
+      onPointerDown={(e) => {
+        p.held = false;
+        p.down = true;
+        if (e.button !== 0) return;
+        const at = { clientX: e.clientX, clientY: e.clientY, preventDefault() {} } as MouseEvent;
+        p.timer = setTimeout(() => hold(at), LONG_PRESS_MS);
+      }}
+      onPointerUp={up} onPointerLeave={stop} onPointerCancel={up}
+      // A touch's long press also fires contextmenu (Android): one hold per press is enough.
+      onContextMenu={(e) => { e.preventDefault(); if (!(p.held && p.down)) hold(e); }}
+      onClick={(e) => { if (p.held) { p.held = false; e.preventDefault(); return; } props.onClick(e); }}
+    >{props.children}</button>
+  );
 }
 
 /** The filter line at the foot of a pane, as `/` opens it. */

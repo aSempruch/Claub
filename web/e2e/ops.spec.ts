@@ -235,11 +235,13 @@ test("conversation operations by keyboard: rename, model, start over, trash and 
   await answer(page, "-");
   await expect.poll(async () => (await conversation(s.plan.id)).model_override).toBeNull();
 
+  // the voice model: the model pills (2.36), and Other model… for a name
   await leader(page, "c", "v");
-  await answer(page, "sonnet");
+  const voice = page.getByRole("dialog", { name: "Voice model" });
+  await voice.locator(".model-choices").getByRole("button", { name: "Sonnet 5" }).click();
   await expect.poll(async () => (await conversation(s.plan.id)).voice_model_override).toBe("sonnet");
   expect((await conversation(s.plan.id)).model_override).toBeNull();
-  await leader(page, "c", "v");
+  await voice.getByRole("button", { name: "Other model…" }).click();
   await answer(page, "-");
   await expect.poll(async () => (await conversation(s.plan.id)).voice_model_override).toBeNull();
 

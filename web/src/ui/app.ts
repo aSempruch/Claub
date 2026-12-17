@@ -58,6 +58,9 @@ export type Overlay =
   | { kind: "topic-settings"; topicId: string }
   /** A conversation's model and effort pills together (the header's model, or its menu). */
   | { kind: "model-effort"; convId: string }
+  /** The model calls run on (the conversation menu's "Voice model"), or, with `call` (the call button held), the
+   *  model to call on now: picking one starts the call. */
+  | { kind: "voice-model"; target: { conversationId: string } | { topicId: string }; call: boolean }
   | { kind: "topic-log"; topicId: string }
   | { kind: "instructions"; topicId: string }
   | { kind: "settings" }
@@ -1176,16 +1179,8 @@ export class App {
       case "conversation-voice-model": {
         const conv = this.targetConv(ctx);
         if (!conv) return;
-        const voice = this.tree.topic(conv.topic_id)?.resolved.voice?.value;
-        const inherited = voice && typeof voice === "object" && !Array.isArray(voice) ? voice.model : undefined;
-        return this.prompt("Model for this conversation's calls", conv.voice_model_override ?? "", "Set", (model) => this.run(async () => {
-          await requests.patchConversation(conv.id, { voice_model_override: model === "-" ? null : model });
-          this.say(model === "-" ? "Its calls use its topic's voice model again." : `Voice model: ${model}.`);
-        }), {
-          placeholder: `The topic's: ${typeof inherited === "string" ? inherited : "the instance's voice model"}. A dash clears it.`,
-          pickModel: true,
-          clearLabel: conv.voice_model_override ? "Use topic default" : undefined,
-        });
+        this.overlay = { kind: "voice-model", target: { conversationId: conv.id }, call: false };
+        return this.redraw();
       }
       case "conversation-rename": {
         const conv = this.targetConv(ctx);
@@ -1316,6 +1311,14 @@ export class App {
         if (typeof target === "string") return this.say(target);
         return this.startCall(target);
       }
+      case "call-voice-model": {
+        if (!this.can("calls")) return this.say("This server has no calls.");
+        if (this.calls.busy) return this.say("Another call is in progress.");
+        const target = this.callTarget(ctx);
+        if (typeof target === "string") return this.say(target);
+        this.overlay = { kind: "voice-model", target, call: true };
+        return this.redraw();
+      }
       case "call-mute":
         if (!this.calls.session) return this.say("No call is running.");
         return this.calls.toggleMute();
@@ -1370,8 +1373,37 @@ export class App {
     return typeof this.callTarget("conversationId" in target ? { convId: target.conversationId } : { topicId: target.topicId }) !== "string";
   }
 
-  private startCall(target: { conversationId: string } | { topicId: string }): void {
-    this.calls.start(target).then(
+  /** The model a conversation's calls run on, as the topic resolves it when it has none of its own. */
+  topicVoiceModel(topicId: string): string | null {
+    const voice = this.store.topics.get(topicId)?.resolved.voice?.value;
+    const model = voice && typeof voice === "object" && !Array.isArray(voice) ? voice.model : undefined;
+    return typeof model === "string" ? model : null;
+  }
+
+  /**
+   * "Other model…" of the voice model picker: a model typed by name. With `call`, the call starts on it; else it
+   * becomes the conversation's voice model (a dash clears it).
+   */
+  voiceModelPrompt(target: { conversationId: string } | { topicId: string }, call: boolean): void {
+    const conv = "conversationId" in target ? this.store.conversations.get(target.conversationId) : undefined;
+    const inherited = this.topicVoiceModel(conv?.topic_id ?? ("topicId" in target ? target.topicId : ""));
+    const placeholder = `The topic's: ${inherited ?? "the instance's voice model"}.`;
+    if (call) {
+      return this.prompt("Call on the model", "", "Call", (model) => this.startCall(target, model.trim() || undefined), { placeholder });
+    }
+    if (!conv) return;
+    this.prompt("Model for this conversation's calls", conv.voice_model_override ?? "", "Set", (model) => this.run(async () => {
+      await this.requests.patchConversation(conv.id, { voice_model_override: model === "-" ? null : model });
+      this.say(model === "-" ? "Its calls use its topic's voice model again." : `Voice model: ${model}.`);
+    }), {
+      placeholder: placeholder + " A dash clears it.",
+      clearLabel: conv.voice_model_override ? "Use topic default" : undefined,
+    });
+  }
+
+  /** Calls `target`; with `voiceModel` (2.36) on that model, which stays the conversation's voice model. */
+  startCall(target: { conversationId: string } | { topicId: string }, voiceModel?: string): void {
+    this.calls.start(target, voiceModel).then(
       (v) => {
         if ("topicId" in target) this.openConversation(v.conversationId);
       },

@@ -45,7 +45,7 @@ export function TopicPane() {
         <span class="grow" />
         <IconButton label="New conversation (Space c n)" onClick={() => app.draftConversation(topic.id)}><Compose size={16} /></IconButton>
         {app.canCall({ topicId: topic.id }) && (
-          <IconButton label="Call (Space v v)" onClick={() => app.act("call", null, { topicId: topic.id })}><Phone size={16} /></IconButton>
+          <IconButton label="Call (Space v v) · hold to pick its model" onClick={() => app.act("call", null, { topicId: topic.id })} onHold={() => app.act("call-voice-model", null, { topicId: topic.id })}><Phone size={16} /></IconButton>
         )}
         <IconButton label="Topic settings (Space t s)" onClick={() => app.act("topic-settings", null, { topicId: topic.id })}><Sliders size={16} /></IconButton>
         <IconButton label="Topic menu" onClick={(e) => topicMenu(app, e, topic.id)}><More size={16} /></IconButton>

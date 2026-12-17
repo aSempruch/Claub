@@ -187,3 +187,46 @@ test("an incoming call is declined by key, and one that ends before an answer st
   await expect(bar(page)).toHaveAttribute("data-call", "ended");
   await expect(bar(page)).toContainText("No answer");
 });
+
+test("the voice model: the menu sets it with the model pills; holding the call button picks one and calls on it (2.36)", async ({ page }) => {
+  const s = await seedSmall();
+  await open(page, `/#/c/${s.plan.id}`);
+  const voiceModel = async () => (await control.get(`/conversations/${s.plan.id}`)).voice_model_override;
+  await page.getByRole("button", { name: "Conversation menu" }).click();
+  await page.getByRole("menuitem", { name: "Voice model", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Voice model" });
+  await dialog.locator(".model-choices").getByRole("button", { name: "Sonnet 5" }).click();
+  await expect.poll(voiceModel).toBe("sonnet");
+  await expect(dialog.locator(".model-choices").getByRole("button", { pressed: true })).toHaveText(["Sonnet 5"]);
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await current()).toBeNull();
+
+  // held: the same pills, and a pick is the call
+  const button = page.locator('[data-pane="conv"]').getByRole("button", { name: "Call (Space v v)" });
+  const box = (await button.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  const calling = page.getByRole("dialog", { name: "Call on" });
+  await expect(calling).toBeVisible();
+  await page.mouse.up();
+  expect(await current()).toBeNull(); // the release that ends the hold is not a click
+  await expect(calling.locator(".model-choices").getByRole("button", { pressed: true })).toHaveText(["Sonnet 5"]);
+  await calling.locator(".model-choices").getByRole("button", { name: "Gemini 4 Neon" }).click();
+  await expect(bar(page)).toHaveAttribute("data-call", "connected");
+  expect((await current()).conversation_id).toBe(s.plan.id);
+  expect(await voiceModel()).toBe("gemini-4-neon");
+  await leader(page, "v", "h");
+  await expect.poll(current).toBeNull();
+
+  // a right click holds it too; "Other model…" calls on the one typed
+  await expect(bar(page)).toHaveCount(0, { timeout: 6000 }); // the ended call's bar goes first
+  await button.click({ button: "right" });
+  await calling.getByRole("button", { name: "Other model…" }).click();
+  await page.getByRole("dialog").locator("input").fill("haiku");
+  await page.getByRole("button", { name: "Call", exact: true }).click();
+  await expect(bar(page)).toHaveAttribute("data-call", "connected");
+  expect(await voiceModel()).toBe("haiku");
+  await leader(page, "v", "h");
+  await expect.poll(current).toBeNull();
+});
