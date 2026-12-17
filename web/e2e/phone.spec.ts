@@ -324,3 +324,39 @@ test("on a long reply, the up button puts Alan's message, and the reply's start,
   await expect(row(page, "conv", "VT is the simplest choice.").first()).toBeVisible();
   await expect(page.getByTestId("to-start")).toHaveCount(0);
 });
+
+// 2026-12-17, on Alan's phone: a day-old stamp ("Wed Dec 16, 22:57") beside a reply squeezed it into the left
+// half, a bubble whose stamp wrapped sat at the left, a long path ran over the model, call and menu, and the usage
+// meter was at the strip's left end where he wants it at the right.
+test("a message's time is on its own line under it; the path stays beside the title; the meter is at the right", async ({ page }) => {
+  const s = await seedSmall();
+  await control.machine("playground", "Playground"); // the tab strip and its meter
+  const deep = await control.post("/topics", { parent_id: s.id("Roth IRA"), title: "Index funds with a long name" });
+  const deeper = await control.post("/topics", { parent_id: deep.id, title: "Accumulating world funds" });
+  const c = await control.chat(deeper.id, "Compare total expense ratios of the accumulating world funds for me please",
+    "VWCE 0.22%, IWDA 0.20%, SWRD 0.12%, FWRA 0.15%. SWRD and FWRA are the cheap ones; FWRA also holds emerging markets.",
+    { title: "Total expense ratios" });
+  await open(page, `/#/c/${c.id}`);
+  const reply = page.locator('[data-pane="conv"] .row.msg.agent').first();
+  await expect(reply).toBeVisible();
+  const [rowBox, text, when] = await Promise.all([reply.boundingBox(), reply.locator(".agent").boundingBox(), reply.locator(".when").boundingBox()]);
+  expect(text!.width).toBeGreaterThan(rowBox!.width * 0.85);
+  expect(when!.y).toBeGreaterThanOrEqual(text!.y + text!.height - 1);
+  const mine = page.locator('[data-pane="conv"] .row.msg.user').first();
+  const [mineBox, bubble, mineWhen] = await Promise.all([mine.boundingBox(), mine.locator(".bubble").boundingBox(), mine.locator(".when").boundingBox()]);
+  expect(mineBox!.x + mineBox!.width - (bubble!.x + bubble!.width)).toBeLessThan(30); // at the right
+  expect(mineWhen!.y).toBeGreaterThanOrEqual(bubble!.y + bubble!.height - 1);
+  // the path is cut at the title column, not drawn over the header's buttons
+  const path = (await page.locator(".convhead .pathline").boundingBox())!;
+  const model = (await page.locator(".convhead .modelinfo").boundingBox())!;
+  const clipped = await page.locator(".convhead .pathline > .path").evaluate((el) => el.getBoundingClientRect().right);
+  expect(Math.min(path.x + path.width, clipped)).toBeLessThanOrEqual(model.x + 1);
+  await noSideways(page);
+  // the usage meter at the tab strip's right end, after the tabs
+  await page.getByRole("button", { name: "Back" }).tap();
+  const strip = page.locator("nav.modetabs");
+  await expect(strip.locator(".usage")).toBeVisible();
+  const [tabs, meter, nav] = await Promise.all([strip.locator(".modetablist").boundingBox(), strip.locator(".usage").boundingBox(), strip.boundingBox()]);
+  expect(meter!.x).toBeGreaterThan(tabs!.x + tabs!.width - 1);
+  expect(nav!.x + nav!.width - (meter!.x + meter!.width)).toBeLessThan(16);
+});

@@ -25,8 +25,8 @@ Press Space and wait: the menu shows what can follow. `Space f h` lists every ke
 **Machines (2.15; system mode since 2.8).** When a top-level topic is a machine's (`Topic.machine`, from the server's `claub.yaml`), a tab strip
 above the panes splits Home into Agents and system mode (the system topic's title, in its own teal
 accent and monospace; on a Home narrower than 420px it wraps onto a second line before it ends in an ellipsis).
-The usage meter sits in the strip, so it takes no room from Home's header: at its right end on a wide window (Alan,
-2026-12-15), at its left end, before the tabs, on a phone (Alan, 2026-12-13); on a
+The usage meter sits in the strip, so it takes no room from Home's header: at its right end, after the tabs (Alan,
+2026-12-15; on a phone too since 2026-12-17); on a
 phone too narrow for both, the tabs scroll sideways and the meter stays whole. A provider whose windows have all reset since its last
 report (one not used lately, like Gemini) is left out of the meter (Alan, 2026-12-16; `src/model/usage.ts`); the rest keep their mark, even
 when only one is left. Each Home lists only its half; in system mode the tree starts at the system
@@ -245,7 +245,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   is still drawn but opens nothing; a notice with no card is a plain line. Rules: `src/model/subagent.ts`, UI
   `src/ui/Subagent.tsx`; tests `tests/subagent.test.ts`, `e2e/subagent.spec.ts` (the fake's `POST /_test/subagent`,
   `POST /_test/subagent/{id}`).
-- **Subscription usage** (2.10, Alan's request 2026-11-28): the tab strip's left end (or, with no strip, Home's
+- **Subscription usage** (2.10, Alan's request 2026-11-28): the tab strip's right end (or, with no strip, Home's
   header beside the title) shows the `usage` frame: providers side by side, each one's five-hour window over its week
   (Alan, 2026-12-13: stacked as in the Android app), each labelled with the time left until it resets (`3h05m`, `2d4h`; Alan, 2026-11-28), then a bar and a percent (amber from 80 %, red from 95 %;
   a window whose reset has passed shows 0 %); hovering it says when each resets and how old the numbers
@@ -486,6 +486,9 @@ Where it differs from section 8:
   agent's own message from another turn, or more than a minute after it, gets a hairline and room
   above (`startsRun` in `src/model/runs.ts`, the row's `run` class), as the Android app does
   (`runBreak`), so replies that came at different times never read as one block (test `e2e/more.spec.ts`).
+- **Message times**: beside a message on a wide window (right of a reply's first line, left of a bubble's foot); on a
+  phone, on their own line under it (under a bubble at the right), since a day-old stamp (`Wed Dec 16, 22:57`) beside
+  a reply took a third of the width (Alan, 2026-12-17; test `e2e/phone.spec.ts`).
 - **A conversation has no cursor: no message is ever selected** (Alan, 2026-11-28). `j` and `k`
   scroll it: held, at a steady 900 px a second (reached over 120 ms; the key's auto-repeat is
   ignored) until the key is let go, where it stops (Alan, 2026-11-28: no jumps while held); a tap

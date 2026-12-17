@@ -220,6 +220,8 @@ button.seg:hover { text-decoration: underline; }
 .convhead { min-height: 56px; }
 .convtitle { min-width: 0; }
 .pathline { font-size: 12.5px; line-height: 16px; }
+/* A long path is cut off at the title's width, not drawn over the model, call and menu (2026-12-17). */
+.pathline > .path { display: block; }
 .titleline { display: flex; align-items: center; gap: 8px; min-width: 0; }
 /* The model the last turn ran on and its context use, at the right of the title (2.17). */
 .modelinfo { flex: none; display: inline-flex; align-items: baseline; gap: 6px; margin-right: 4px; font: 500 11.5px/16px var(--mono); color: var(--text-3); white-space: nowrap; }
@@ -627,6 +629,11 @@ button.subagentcard:hover { border-color: var(--accent); }
 .shell.narrow .row.cursor::before { display: none; }
 .shell.narrow .row.active.card { outline: none; }
 .shell.narrow .thread { padding-right: 16px; }
+/* A phone has no room beside a message for its time ("Wed Dec 16, 22:57" took a third of the width): the time goes
+   on its own line under the message, at the reply's left or under the bubble at the right (Alan, 2026-12-17). */
+.shell.narrow .row.msg .when { order: 3; flex-basis: 100%; margin-left: 0; padding: 2px 0 0 var(--gutter); }
+.shell.narrow .row.msg.user .when { text-align: right; padding-right: 8px; }
+.shell.narrow .row.msg.user:has(> .when) .bubblewrap { margin-left: auto; }
 .shell.narrow .boxwrap { padding: 6px 12px max(10px, env(safe-area-inset-bottom)) 12px; }
 .shell.narrow .liveturn, .shell.narrow .attachments { margin-left: var(--gutter); }
 .shell.narrow .scrim { padding: 0; }
@@ -772,15 +779,14 @@ button.subagentcard:hover { border-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .callbar.ringing, .callicon.ring { animation: none; } }
 
 /* System mode (2.8): the top tabs, and the system half's own accent and monospace titles. */
-/* The tab strip: the tabs, then the usage meter. Wide: the meter at the strip's right end (Alan, 2026-12-15);
-   narrow: at its left end (Alan, 2026-12-13). On a phone too narrow for both, the tabs scroll sideways and the
+/* The tab strip: the tabs, then the usage meter at the strip's right end (wide: Alan, 2026-12-15; on a phone
+   too since 2026-12-17). On a phone too narrow for both, the tabs scroll sideways and the
    meter stays whole. */
 .modetabs { display: flex; align-items: center; gap: 16px; padding: 0 12px; border-bottom: 1px solid var(--hairline); background: var(--bg); flex: none; }
 .modetablist { display: flex; gap: 2px; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; align-self: stretch; }
 .modetablist::-webkit-scrollbar { display: none; }
 .modetabs > .usage { margin-left: auto; flex: none; }
 .shell.narrow .modetabs { gap: 8px; padding: 0 8px; }
-.shell.narrow .modetabs > .usage { order: -1; margin-left: 0; }
 /* On a phone the tabs drop their icons and the meter its gaps, so two tabs and two providers fit at 390px. */
 .shell.narrow .modetab { padding: 0 9px; }
 .shell.narrow .modetab > svg { display: none; }

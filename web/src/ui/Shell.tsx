@@ -56,8 +56,8 @@ function FlashLayer() {
 }
 
 /** The top tabs (2.8): the regular agents, and system mode. Only there while the instance has a system topic.
- * The subscription usage meter lives in the strip, so it takes no room in Home's header: wide, at its right end
- * (Alan, 2026-12-15); narrow, at its left end (Alan, 2026-12-13; styles.css puts it there). */
+ * The subscription usage meter lives in the strip, so it takes no room in Home's header, at its right end
+ * (Alan, 2026-12-15; on a phone too since 2026-12-17). */
 function ModeTabs() {
   const app = useApp();
   if (!app.tree.hasSystem()) return null;
