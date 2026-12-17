@@ -438,7 +438,9 @@ Where it differs from section 8:
   (child topics, all its conversations with older ones and the trash paged in, its schedules, the
   settings, call and menu buttons) open from the row menu's Details or `Space t d`, take the place
   of the conversation, and close with their back arrow. A pin, Find topic (`Space f f`), a topic's
-  address (`#/t/…`) and a conversation's path go to the topic's row in the tree, unfolded.
+  address (`#/t/…`) and a "sent to" line's path go to the topic's row in the tree, unfolded. A part of the
+  conversation header's path starts a new conversation in that topic (Alan, 2026-12-16; the Android app starts
+  it in the conversation's own topic from anywhere on the path).
 - **Home follows the open conversation** (Alan, 2026-12-05: after `Ctrl-o` the sidebar still showed the old
   one). However a conversation is opened (a click, `Ctrl-o` / `Ctrl-i`, search, a pin, a link, a push), Home
   switches to its tab, unfolds its topic and puts the cursor on its row in the tree, scrolled into view; a cursor

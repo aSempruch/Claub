@@ -28,7 +28,10 @@ function ModelInfo({ app, conv, topicModel }: { app: App; conv: Conversation; to
   );
 }
 
-/** The conversation pane's top bar: Back (narrow), topic path, title, status chips, model info, call and menu. */
+/**
+ * The conversation pane's top bar: Back (narrow), topic path, title, status chips, model info, call and menu.
+ * A part of the path starts a new conversation in its topic (Alan, 2026-12-16).
+ */
 export function ConversationHeader(props: { app: App; id: string; conv: Conversation | undefined; pending: Outgoing | undefined }) {
   const { app, id, conv, pending } = props;
   const topicId = app.convTopicId();
@@ -43,7 +46,7 @@ export function ConversationHeader(props: { app: App; id: string; conv: Conversa
       <div class="convtitle">
         <div class="pathline">{routing && !path.length
           ? <span class="meta">{app.store.conn === "online" ? "Ask · finding where it belongs…" : "Ask · routed when there is a connection"}</span>
-          : <PathText path={path} onOpen={(t) => app.goToTopic(t)} />}</div>
+          : <PathText path={path} onOpen={(t) => app.draftConversation(t)} />}</div>
         <div class="titleline">
           <h2>{title}</h2>
           <DeployChip app={app} c={conv} />
