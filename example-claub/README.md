@@ -150,6 +150,8 @@ defaults:
 | `EXEC_BRIDGE_URL` | The exec bridge, e.g. `http://exec-bridge:9501` |
 | `EXEC_BRIDGE_SECRET` | This instance's secret in the exec bridge's config |
 | `CLAUB_VOICE_SERVER_URL` | flash-voice-server, e.g. `ws://mac-link:10301` (see [Voice channels](#voice-channels)) |
+| `CLAUB_DICTATION_SERVER_URL` | Optional: flash-voice-server's dictation (`/v1/dictate`), e.g. `ws://mac-link:10301` |
+| `CLAUB_DICTATION_STT_URL` | Optional: claub-stt, e.g. `http://stt:10302`; dictation's fallback, or its only path without the above |
 
 The repo's compose file refuses to start without the three addresses and
 `BROWSER_BRIDGE_SECRET`. Claub fills in each `${VAR}` in a granted server's

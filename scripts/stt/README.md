@@ -1,6 +1,8 @@
 # claub-stt
 
-Whisper speech recognition for the app's dictation (`WS /app/v2/dictate`, `bot/src/claude_assistant/dictation.py`).
+Whisper speech recognition for the app's dictation (`WS /app/v2/dictate`, `bot/src/claude_assistant/dictation.py`)
+when the speech server's own dictation (`CLAUB_DICTATION_SERVER_URL`, flash-voice-server's `/v1/dictate`, Whisper on the
+Mac Mini's GPU, used first since 2026-12-16) is unreachable or fails: Claub then hears the whole dictation here.
 Dictation is sent without being read, so it uses the most accurate model that runs well here rather than the live
 streaming recognizer calls use (Nemotron on the Mac Mini's flash-voice-server).
 

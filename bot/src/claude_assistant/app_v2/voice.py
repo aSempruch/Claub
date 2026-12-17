@@ -167,16 +167,15 @@ class VoiceRoutes:
                 Refusal(400, "invalid", "dictation: 1 to 64 letters, digits, '-' or '_'.").response())
             return
         await websocket.accept()
-        url = dictation.stt_url()
-        if url is None:
-            log.error("Dictation refused: %s is not set", dictation.STT_ENV)
+        if not dictation.available():
+            log.error("Dictation refused: neither %s nor %s is set", dictation.SERVER_ENV, dictation.STT_ENV)
             with contextlib.suppress(Exception):
                 await websocket.send_text(json.dumps({"type": "ended", "reason": "error"}))
                 await websocket.close()
             return
         try:
-            await self._dictations.serve(websocket, f"{actor.kind}:{actor.name}", dictation_id, url,
-                                         self._dictation_words)
+            await self._dictations.serve(websocket, f"{actor.kind}:{actor.name}", dictation_id,
+                                         dictation.server_url(), dictation.stt_url(), self._dictation_words)
         except Exception:
             log.exception("Dictation failed")
 

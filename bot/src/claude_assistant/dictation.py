@@ -1,10 +1,22 @@
 """Dictation: the app's ``WS /app/v2/dictate`` socket, speech in and its transcript out.
 
 The phone streams 16 kHz mono 16-bit frames, as on ``/ask``, and sends
-``{"type": "end"}`` when the user is done. Claub hears them through the
-Whisper service at ``CLAUB_DICTATION_STT_URL`` (claub-stt,
-``scripts/stt/``), not the live speech server calls use: dictation is
-sent unread, so the transcript is worth waiting for. The audio is cut
+``{"type": "end"}`` when the user is done.
+
+**Where it is heard.** First by the speech server's own dictation,
+``WS /v1/dictate`` at ``CLAUB_DICTATION_SERVER_URL`` (flash-voice-server:
+Whisper on its GPU, this module's segmenting moved there, the same frames
+both ways): Claub passes audio and marks through (``_Remote``) and the
+server's ``partial``s back. Everything the client said is kept, so when the
+server can't be reached, drops the socket, ends ``error`` or sends no final
+within ``FINAL_TIMEOUT_SECONDS`` of ``end``, the whole dictation is heard
+again here (``_Local``, below) through the Whisper service at
+``CLAUB_DICTATION_STT_URL`` (claub-stt, ``scripts/stt/``, on the CPU). With
+only claub-stt named it is always heard here. Neither is the live speech
+stream calls use: dictation is sent unread, so the transcript is worth
+waiting for.
+
+**Heard here.** The audio is cut
 into segments Whisper hears whole (it hears 30 s at a time): one opens
 with the first loud frame (and ``LEAD_IN_SECONDS`` before it), and
 closes at a pause of ``SEGMENT_PAUSE_SECONDS`` once it holds
@@ -73,6 +85,7 @@ import os
 import re
 import time
 from collections.abc import Callable, Iterable
+from urllib.parse import urlencode
 
 import aiohttp
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -81,6 +94,8 @@ from claude_assistant import speech
 
 log = logging.getLogger(__name__)
 
+SERVER_ENV = "CLAUB_DICTATION_SERVER_URL"
+DICTATE_PATH = "/v1/dictate"
 STT_ENV = "CLAUB_DICTATION_STT_URL"
 TRANSCRIBE_PATH = "/v1/transcribe"
 # The phone's audio: 16 kHz mono, 16-bit, what claub-stt takes.
@@ -97,15 +112,30 @@ RETRY_SECONDS = 120
 RETRY_DELAYS = (1, 2, 4, 8, 15)
 REQUEST_TIMEOUT_SECONDS = 120
 RESUME_SECONDS = 600
+# The speech server: how long it may take to answer the socket, and to send its final after ``end`` before the
+# dictation is heard here instead (it answers in about a second; its own retries last two minutes).
+CONNECT_SECONDS = 5
+HEARTBEAT_SECONDS = 15
+FINAL_TIMEOUT_SECONDS = 30
 SEND_TIMEOUT_SECONDS = 5
 VOCABULARY_CHARS = 500
 CONTEXT_CHARS = 300
 _ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 
 
+def server_url() -> str | None:
+    """The speech server's base WebSocket URL (``ws://host:port``), or None when the deployment names none."""
+    return (os.environ.get(SERVER_ENV) or "").strip().rstrip("/") or None
+
+
 def stt_url() -> str | None:
-    """claub-stt's base URL, or None when the deployment names none (then there is no dictation)."""
+    """claub-stt's base URL, or None when the deployment names none."""
     return (os.environ.get(STT_ENV) or "").strip().rstrip("/") or None
+
+
+def available() -> bool:
+    """Whether there is dictation: a speech server or claub-stt is named."""
+    return bool(server_url() or stt_url())
 
 
 def valid_id(value: str | None) -> bool:
@@ -199,13 +229,13 @@ class _Speculation:
         return self.task is not None and not self.task.done()
 
 
-class Dictation:
-    """One dictation's audio and transcript, heard over one socket or, with an id, several in turn."""
+class _Local:
+    """A dictation heard here: its audio cut into segments, each recognized by claub-stt (the module's docstring)."""
 
-    def __init__(self, url: str, vocabulary: str, on_gone: Callable[[], None] | None = None) -> None:
+    def __init__(self, url: str, vocabulary: str, on_text: Callable[[str], None]) -> None:
         self._url = url + TRANSCRIBE_PATH
         self._vocabulary = vocabulary
-        self._on_gone = on_gone
+        self._on_text = on_text
         self._segments: list[_Segment] = []
         self._items: list[_Segment | _Mark] = []  # the segments and the marks between them, in order
         self._marked: set[str] = set()
@@ -213,18 +243,15 @@ class Dictation:
         self._lead_in = bytearray()
         self._heard = 0
         self._ready: asyncio.Queue[_Segment | None] = asyncio.Queue()
-        self._worker: asyncio.Task | None = None
         self._result: asyncio.Future[dict] | None = None
-        self._ws: WebSocket | None = None
-        self._outbox: _Outbox | None = None  # the attached socket's
         self._shown = ""
-        self._expiry: asyncio.TimerHandle | None = None
         self._down = False  # a segment just failed every retry: the next ones try once until one succeeds
         self._recognizing = False  # the worker is hearing a segment
         self._speculation: _Speculation | None = None  # the latest, stale or not; one at a time
         self._speculated = 0
         self._speculations_used = 0
-        self.last_active = time.monotonic()
+        self._replaying = False  # fed what the speech server was given: no pause in it is worth hearing ahead
+        self._worker: asyncio.Task | None = asyncio.create_task(self._recognize())
 
     def text(self) -> str:
         """The transcript, marks included."""
@@ -234,78 +261,21 @@ class Dictation:
         """The words alone: what Whisper is given as the text before."""
         return " ".join(s.text for s in self._segments if s.text and not s.failed)
 
-    @property
-    def finished(self) -> bool:
-        return self._result is not None and self._result.done()
-
-    # --- one socket ---
-
-    async def serve(self, websocket: WebSocket) -> None:
-        """Hear *websocket* until ``end`` or until it closes; on ``end``, send ``final`` (or ``ended``) and close."""
-        self._attach(websocket)
-        ended = False
+    def replay(self, said: Iterable[bytes | tuple[str, str]]) -> None:
+        """Feed it what the client has said so far (audio, and marks in their places), as if heard just now."""
+        self._replaying = True
         try:
-            ended = await self._receive(websocket)
+            for item in said:
+                if isinstance(item, tuple):
+                    self.mark(item[1]) if item[0] == "mark" else self.unmark(item[1])
+                else:
+                    self.feed(item)
         finally:
-            if not ended:
-                self._detach(websocket)
-        if ended:
-            result = await self.finish()
-            await self._deliver(websocket, result)
-
-    def _attach(self, websocket: WebSocket) -> None:
-        if self._expiry is not None:
-            self._expiry.cancel()
-            self._expiry = None
-        if self._outbox is not None:
-            self._outbox.close()  # the newer socket wins; close the older one
-        self._ws, self._outbox = websocket, _Outbox(websocket)
-        if self._worker is None:
-            self._worker = asyncio.create_task(self._recognize())
-        if self._shown and not self.finished:
-            self._send({"type": "partial", "text": self._shown})
-
-    def _detach(self, websocket: WebSocket) -> None:
-        if self._ws is websocket:
-            self._ws = None
-            if self._outbox is not None:
-                self._outbox.close()
-                self._outbox = None
-            self.last_active = time.monotonic()
-            if self._on_gone is not None:
-                self._on_gone()
-
-    async def _receive(self, websocket: WebSocket) -> bool:
-        """Frames into segments until ``end`` (True) or the socket closes (False)."""
-        while True:
-            try:
-                message = await websocket.receive()
-            except (WebSocketDisconnect, OSError, RuntimeError):
-                return False
-            if message["type"] == "websocket.disconnect":
-                return False
-            if self._ws is not websocket:
-                return False  # replaced by a newer socket
-            data = message.get("bytes")
-            if data is None:
-                frame = _frame(message.get("text"))
-                kind = frame.get("type")
-                if kind == "end":
-                    return True
-                if kind in ("mark", "unmark") and self._result is None and (name := mark_name(frame.get("name"))):
-                    self._mark(name) if kind == "mark" else self._unmark(name)
-                continue
-            if len(data) % 2:
-                continue  # not 16-bit audio
-            if self._result is not None:
-                continue  # already finishing: the transcript is settled
-            self._feed(data)
-            if self._heard >= MAX_DICTATION_SECONDS * BYTES_PER_SECOND:
-                return True
+            self._replaying = False
 
     # --- audio into segments ---
 
-    def _feed(self, pcm: bytes) -> None:
+    def feed(self, pcm: bytes) -> None:
         loud = speech.loud(pcm)
         current = self._current
         if current is None:
@@ -330,7 +300,7 @@ class Dictation:
         elif current.quiet >= SPECULATE_AFTER_SECONDS * BYTES_PER_SECOND:
             self._speculate(current)
 
-    def _mark(self, name: str) -> None:
+    def mark(self, name: str) -> None:
         if name in self._marked:
             return  # sent again on a resumed socket
         self._marked.add(name)
@@ -341,7 +311,7 @@ class Dictation:
             self._changed()
         self._recheck_speculation()
 
-    def _unmark(self, name: str) -> None:
+    def unmark(self, name: str) -> None:
         if name not in self._marked:
             return
         self._marked.discard(name)
@@ -364,7 +334,7 @@ class Dictation:
         spec = self._speculation
         if spec is not None and (spec.running() or (spec.valid and spec.segment is segment)):
             return
-        if self._recognizing or not self._ready.empty() or self._worker is None:
+        if self._recognizing or not self._ready.empty() or self._replaying:
             return
         spec = self._speculation = _Speculation(segment, self._params(segment), bytes(segment.pcm))
         spec.task = asyncio.create_task(self._hear_ahead(spec))
@@ -416,8 +386,6 @@ class Dictation:
             self._result = asyncio.get_running_loop().create_future()
             self._close_segment()
             self._ready.put_nowait(None)
-            if self._worker is None:
-                self._worker = asyncio.create_task(self._recognize())
         return await asyncio.shield(self._result)
 
     async def _recognize(self) -> None:
@@ -503,7 +471,258 @@ class Dictation:
         text = self.text()
         if text and text != self._shown:
             self._shown = text
+            self._on_text(text)
+
+    def close(self) -> None:
+        """Drop everything (an expired or unnamed dictation whose socket is gone)."""
+        if self._worker is not None:
+            self._worker.cancel()
+        if self._speculation is not None and self._speculation.task is not None:
+            self._speculation.task.cancel()
+        if self._result is not None and not self._result.done():
+            self._result.cancel()
+
+
+class _Unavailable(Exception):
+    """The speech server did not hear the dictation: unreachable, gone, failed or too slow with the final."""
+
+
+class _Remote:
+    """A dictation passed through to the speech server's ``/v1/dictate``, which segments and hears it itself
+    (the same protocol, moved there from here): audio and marks go up as they come, ``partial``s come back."""
+
+    def __init__(self, url: str, vocabulary: str, on_text: Callable[[str], None],
+                 on_failed: Callable[[_Remote], None]) -> None:
+        query = urlencode({"prompt": vocabulary}) if vocabulary else ""
+        self._uri = url + DICTATE_PATH + (f"?{query}" if query else "")
+        self._on_text = on_text
+        self._on_failed = on_failed
+        self._outgoing: asyncio.Queue[bytes | str] = asyncio.Queue()
+        self._result: asyncio.Future[dict] = asyncio.get_running_loop().create_future()
+        self._ending = False
+        self._task = asyncio.create_task(self._run())
+
+    def feed(self, pcm: bytes) -> None:
+        self._outgoing.put_nowait(pcm)
+
+    def mark(self, name: str) -> None:
+        self._outgoing.put_nowait(json.dumps({"type": "mark", "name": name}))
+
+    def unmark(self, name: str) -> None:
+        self._outgoing.put_nowait(json.dumps({"type": "unmark", "name": name}))
+
+    async def finish(self) -> dict:
+        """Send ``end`` and wait for the server's ``final`` or ``ended`` (raises ``_Unavailable`` without one)."""
+        if not self._ending:
+            self._ending = True
+            self._outgoing.put_nowait(json.dumps({"type": "end"}))
+        try:
+            return await asyncio.wait_for(asyncio.shield(self._result), FINAL_TIMEOUT_SECONDS)
+        except TimeoutError:
+            self._fail(f"no final {FINAL_TIMEOUT_SECONDS} s after end")
+            raise _Unavailable from None
+
+    def close(self) -> None:
+        self._task.cancel()
+        if not self._result.done():
+            self._result.cancel()
+
+    def _fail(self, why: str) -> None:
+        if self._result.done():
+            return
+        log.warning("Dictation: the speech server did not hear it (%s)", why)
+        self._result.set_exception(_Unavailable(why))
+        self._result.exception()  # retrieved: nobody may be waiting for it yet
+        self._task.cancel()
+        self._on_failed(self)
+
+    async def _run(self) -> None:
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None)) as http:
+                ws = await asyncio.wait_for(http.ws_connect(self._uri, heartbeat=HEARTBEAT_SECONDS),
+                                            CONNECT_SECONDS)
+                async with ws:
+                    sender = asyncio.create_task(self._send(ws))
+                    try:
+                        frame = await self._read(ws)
+                    finally:
+                        sender.cancel()
+        except (aiohttp.ClientError, OSError, TimeoutError, ValueError) as exc:
+            self._fail(type(exc).__name__)
+            return
+        if frame is None:
+            self._fail("closed before the final")
+        elif frame == {"type": "ended", "reason": "error"}:
+            self._fail("it ended with an error")
+        elif not self._result.done():
+            self._result.set_result(frame)
+
+    async def _send(self, ws: aiohttp.ClientWebSocketResponse) -> None:
+        with contextlib.suppress(aiohttp.ClientError, OSError, RuntimeError):
+            while True:
+                item = await self._outgoing.get()
+                await (ws.send_bytes(item) if isinstance(item, bytes) else ws.send_str(item))
+
+    async def _read(self, ws: aiohttp.ClientWebSocketResponse) -> dict | None:
+        """``partial``s to the client until ``final`` or ``ended`` (that frame), or None when the socket closes."""
+        async for message in ws:
+            if message.type != aiohttp.WSMsgType.TEXT:
+                continue
+            frame = _frame(message.data)
+            kind, text = frame.get("type"), frame.get("text")
+            if kind == "partial" and isinstance(text, str):
+                self._on_text(text)
+            elif kind == "final" and isinstance(text, str):
+                return {"type": "final", "text": text}
+            elif kind == "ended" and frame.get("reason") in ("no_speech", "error"):
+                return {"type": "ended", "reason": frame["reason"]}
+        return None
+
+
+class Dictation:
+    """One dictation's sockets and how it is heard: by the speech server when one is named, else (or once that
+    fails) by claub-stt here. Everything the client said is kept until the end, so a dictation the speech server
+    drops is heard here whole."""
+
+    def __init__(self, server_url: str | None, stt_url: str | None, vocabulary: str,
+                 on_gone: Callable[[], None] | None = None) -> None:
+        self._stt_url = stt_url
+        self._vocabulary = vocabulary
+        self._on_gone = on_gone
+        self._said: list[bytes | tuple[str, str]] = []  # audio, marks and unmarks in order, for falling back
+        self._received = 0
+        self._marked: set[str] = set()
+        self._hearing: _Remote | _Local = (
+            _Remote(server_url, vocabulary, self._on_text, self._fall_back) if server_url else self._local())
+        self._result: asyncio.Future[dict] | None = None
+        self._settling: asyncio.Task | None = None
+        self._ws: WebSocket | None = None
+        self._outbox: _Outbox | None = None  # the attached socket's
+        self._shown = ""
+        self._expiry: asyncio.TimerHandle | None = None
+        self.last_active = time.monotonic()
+
+    def _local(self) -> _Local:
+        assert self._stt_url is not None
+        return _Local(self._stt_url, self._vocabulary, self._on_text)
+
+    def _fall_back(self, failed: _Remote) -> None:
+        """The speech server failed: hear everything said so far (and what comes next) with claub-stt."""
+        if self._hearing is not failed:
+            return
+        if self._stt_url is None:
+            log.error("Dictation lost: the speech server failed and %s is not set", STT_ENV)
+            return
+        audio = sum(len(item) for item in self._said if isinstance(item, bytes))
+        log.warning("Dictation falls back to claub-stt, %.1f s of audio heard again", audio / BYTES_PER_SECOND)
+        local = self._local()
+        local.replay(self._said)
+        self._hearing = local
+        failed.close()
+
+    @property
+    def finished(self) -> bool:
+        return self._result is not None and self._result.done()
+
+    # --- one socket ---
+
+    async def serve(self, websocket: WebSocket) -> None:
+        """Hear *websocket* until ``end`` or until it closes; on ``end``, send ``final`` (or ``ended``) and close."""
+        self._attach(websocket)
+        ended = False
+        try:
+            ended = await self._receive(websocket)
+        finally:
+            if not ended:
+                self._detach(websocket)
+        if ended:
+            result = await self.finish()
+            await self._deliver(websocket, result)
+
+    def _attach(self, websocket: WebSocket) -> None:
+        if self._expiry is not None:
+            self._expiry.cancel()
+            self._expiry = None
+        if self._outbox is not None:
+            self._outbox.close()  # the newer socket wins; close the older one
+        self._ws, self._outbox = websocket, _Outbox(websocket)
+        if self._shown and not self.finished:
+            self._send({"type": "partial", "text": self._shown})
+
+    def _detach(self, websocket: WebSocket) -> None:
+        if self._ws is websocket:
+            self._ws = None
+            if self._outbox is not None:
+                self._outbox.close()
+                self._outbox = None
+            self.last_active = time.monotonic()
+            if self._on_gone is not None:
+                self._on_gone()
+
+    async def _receive(self, websocket: WebSocket) -> bool:
+        """The client's frames to the hearing until ``end`` (True) or the socket closes (False)."""
+        while True:
+            try:
+                message = await websocket.receive()
+            except (WebSocketDisconnect, OSError, RuntimeError):
+                return False
+            if message["type"] == "websocket.disconnect":
+                return False
+            if self._ws is not websocket:
+                return False  # replaced by a newer socket
+            data = message.get("bytes")
+            if data is None:
+                frame = _frame(message.get("text"))
+                kind = frame.get("type")
+                if kind == "end":
+                    return True
+                if kind in ("mark", "unmark") and self._result is None and (name := mark_name(frame.get("name"))):
+                    if (name in self._marked) == (kind == "mark"):
+                        continue  # marked again on a resumed socket, or never marked
+                    self._marked.add(name) if kind == "mark" else self._marked.discard(name)
+                    self._said.append((kind, name))
+                    self._hearing.mark(name) if kind == "mark" else self._hearing.unmark(name)
+                continue
+            if len(data) % 2:
+                continue  # not 16-bit audio
+            if self._result is not None:
+                continue  # already finishing: the transcript is settled
+            self._said.append(data)
+            self._received += len(data)
+            self._hearing.feed(data)
+            if self._received >= MAX_DICTATION_SECONDS * BYTES_PER_SECOND:
+                return True
+
+    def _on_text(self, text: str) -> None:
+        if text and text != self._shown and not self.finished:
+            self._shown = text
             self._send({"type": "partial", "text": text})
+
+    # --- the end ---
+
+    async def finish(self) -> dict:
+        """Hear what is left and settle the transcript: the frame to send (the same for every caller)."""
+        if self._result is None:
+            self._result = asyncio.get_running_loop().create_future()
+            self._settling = asyncio.create_task(self._settle())
+        return await asyncio.shield(self._result)
+
+    async def _settle(self) -> None:
+        frame = {"type": "ended", "reason": "error"}
+        try:
+            while True:
+                hearing = self._hearing
+                try:
+                    frame = await hearing.finish()
+                    break
+                except _Unavailable:
+                    self._fall_back(hearing)  # when it failed only now (no final in time)
+                    if self._hearing is hearing:
+                        break  # nothing to fall back to
+        finally:
+            self._said = []
+            if self._result is not None and not self._result.done():
+                self._result.set_result(frame)
 
     # --- frames out ---
 
@@ -520,10 +739,9 @@ class Dictation:
 
     def close(self) -> None:
         """Drop everything (an expired or unnamed dictation whose socket is gone)."""
-        if self._worker is not None:
-            self._worker.cancel()
-        if self._speculation is not None and self._speculation.task is not None:
-            self._speculation.task.cancel()
+        self._hearing.close()
+        if self._settling is not None:
+            self._settling.cancel()
         if self._outbox is not None:
             self._outbox.close()
         if self._result is not None and not self._result.done():
@@ -574,10 +792,10 @@ class Dictations:
     def __len__(self) -> int:
         return len(self._by_key)
 
-    async def serve(self, websocket: WebSocket, caller: str, dictation_id: str | None, url: str,
-                    words: Callable[[], str]) -> None:
+    async def serve(self, websocket: WebSocket, caller: str, dictation_id: str | None, server: str | None,
+                    stt: str | None, words: Callable[[], str]) -> None:
         if dictation_id is None:
-            dictation = Dictation(url, words())
+            dictation = Dictation(server, stt, words())
             try:
                 await dictation.serve(websocket)
             finally:
@@ -587,7 +805,7 @@ class Dictations:
         key = (caller, dictation_id)
         dictation = self._by_key.get(key)
         if dictation is None:
-            dictation = self._by_key[key] = Dictation(url, words(), on_gone=lambda: self._gone(key))
+            dictation = self._by_key[key] = Dictation(server, stt, words(), on_gone=lambda: self._gone(key))
         else:
             log.info("Dictation resumed on a new socket")
         await dictation.serve(websocket)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 
 import pytest
@@ -368,3 +369,140 @@ def test_vocabulary_keeps_each_word_once_within_its_limit() -> None:
     assert dictation.vocabulary(["Claub", " claub ", "Home  Assistant", "", "x" * 20], limit=30) == \
         "Claub, Home Assistant."
     assert dictation.vocabulary([]) == ""
+
+
+# --- The speech server's /v1/dictate first, claub-stt here when it fails ---
+
+
+class FakeDictateServer:
+    """The speech server's ``WS /v1/dictate``: records what each connection is sent; on ``end`` answers a
+    ``partial`` and ``final`` of ``text`` (``answer`` "ended:<reason>" answers that instead, "hang" nothing).
+    ``drop_after`` closes a connection once it has that many bytes of audio."""
+
+    def __init__(self) -> None:
+        self.text = "heard by the server"
+        self.answer = "final"
+        self.drop_after: int | None = None
+        self.connections: list[dict] = []
+        self.url = ""
+        self._runner = None
+
+    async def start(self) -> None:
+        app = web.Application()
+        app.router.add_get("/v1/dictate", self._dictate)
+        self._runner = web.AppRunner(app, access_log=None)
+        await self._runner.setup()
+        site = web.TCPSite(self._runner, "127.0.0.1", 0)
+        await site.start()
+        self.url = f"ws://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+
+    async def stop(self) -> None:
+        await self._runner.cleanup()
+
+    async def _dictate(self, request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        seen = {"prompt": request.query.get("prompt", ""), "bytes": 0, "said": [], "ended": False}
+        self.connections.append(seen)
+        async for message in ws:
+            if message.type == web.WSMsgType.BINARY:
+                seen["bytes"] += len(message.data)
+                if self.drop_after is not None and seen["bytes"] >= self.drop_after:
+                    await ws.close()
+                    break
+                continue
+            frame = json.loads(message.data)
+            if frame["type"] != "end":
+                seen["said"].append((frame["type"], frame["name"], seen["bytes"]))
+                continue
+            seen["ended"] = True
+            if self.answer == "hang":
+                continue
+            if self.answer.startswith("ended:"):
+                await ws.send_json({"type": "ended", "reason": self.answer.split(":", 1)[1]})
+            else:
+                await ws.send_json({"type": "partial", "text": self.text})
+                await ws.send_json({"type": "final", "text": self.text})
+            await ws.close()
+        return ws
+
+
+@pytest.fixture
+def server(h, monkeypatch):
+    fake = FakeDictateServer()
+    h.run(fake.start)
+    monkeypatch.setenv(dictation.SERVER_ENV, fake.url)
+    yield fake
+    h.run(fake.stop)
+
+
+def test_the_speech_server_hears_it_and_claub_stt_is_not_asked(h, server, stt) -> None:
+    frames = _say_with_marks(h, _phone_speech(10), {"type": "mark", "name": "photo.jpg"}, _phone_speech(5))
+    assert frames == [{"type": "partial", "text": "heard by the server"},
+                      {"type": "final", "text": "heard by the server"}]
+    [seen] = server.connections
+    # Every frame as the phone sent it, the mark in its place, and the words to expect as the prompt.
+    assert seen["bytes"] == 15 * FRAME
+    assert seen["said"] == [("mark", "photo.jpg", 10 * FRAME)]
+    assert seen["prompt"] == "Homelab, Komodo, Inbox, Main, research."
+    assert stt.requests == []
+
+
+def test_with_only_the_speech_server_dictation_is_offered(h, server, monkeypatch) -> None:
+    monkeypatch.delenv(dictation.STT_ENV, raising=False)
+    assert {"dictate", "dictate_resume", "dictate_marks"} <= set(h.get("/sync").json()["server"]["capabilities"])
+    assert _dictate(h, _phone_speech(10))[-1] == {"type": "final", "text": "heard by the server"}
+
+
+def test_the_servers_no_speech_is_passed_on(h, server, stt) -> None:
+    server.answer = "ended:no_speech"
+    assert _dictate(h, [SILENT] * 10) == [{"type": "ended", "reason": "no_speech"}]
+    assert stt.requests == []
+
+
+def test_an_unreachable_speech_server_falls_back_to_claub_stt(h, stt, monkeypatch) -> None:
+    monkeypatch.setenv(dictation.SERVER_ENV, "ws://127.0.0.1:9")  # nothing listens
+    stt.texts = ["heard here"]
+    assert _dictate(h, _phone_speech(10))[-1] == {"type": "final", "text": "heard here"}
+    assert stt.requests[0]["bytes"] == 10 * FRAME
+
+
+def test_a_server_that_drops_mid_dictation_is_replaced_by_claub_stt_from_the_start(h, server, stt) -> None:
+    server.drop_after = 5 * FRAME
+    stt.texts = [FRONT_AND_BACK]
+    frames = _say_with_marks(h, _phone_speech(10), {"type": "mark", "name": "photo.jpg"}, _phone_speech(5))
+    assert len(server.connections) == 1
+    # All the audio, from before the drop too, and the mark in its place.
+    assert stt.requests[0]["bytes"] == 15 * FRAME and stt.requests[0]["words"] == "1"
+    assert frames[-1]["type"] == "final" and "[attached: photo.jpg]" in frames[-1]["text"]
+
+
+def test_a_server_error_falls_back_to_claub_stt(h, server, stt) -> None:
+    server.answer = "ended:error"
+    stt.texts = ["heard here"]
+    assert _dictate(h, _phone_speech(10))[-1] == {"type": "final", "text": "heard here"}
+    assert server.connections[0]["ended"]
+
+
+def test_a_server_without_a_final_in_time_falls_back_to_claub_stt(h, server, stt, monkeypatch) -> None:
+    monkeypatch.setattr(dictation, "FINAL_TIMEOUT_SECONDS", 0.3)
+    server.answer = "hang"
+    stt.texts = ["heard here"]
+    assert _dictate(h, _phone_speech(10))[-1] == {"type": "final", "text": "heard here"}
+
+
+def test_without_claub_stt_a_failed_server_ends_error(h, monkeypatch) -> None:
+    monkeypatch.delenv(dictation.STT_ENV, raising=False)
+    monkeypatch.setenv(dictation.SERVER_ENV, "ws://127.0.0.1:9")
+    assert _dictate(h, _phone_speech(10)) == [{"type": "ended", "reason": "error"}]
+
+
+def test_a_named_dictation_keeps_its_server_connection_across_sockets(h, server, stt) -> None:
+    with h.client.websocket_connect("/app/v2/dictate?dictation=s-1", headers=h.headers) as ws:
+        _send(ws, _phone_speech(10))
+    _wait(lambda: server.connections and server.connections[0]["bytes"] == 10 * FRAME)
+    assert _dictate(h, _phone_speech(5), query="?dictation=s-1")[-1] == {
+        "type": "final", "text": "heard by the server"}
+    [seen] = server.connections
+    assert seen["bytes"] == 15 * FRAME
+    assert stt.requests == []

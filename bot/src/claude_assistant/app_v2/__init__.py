@@ -115,13 +115,14 @@ class AppV2:
     def capabilities(self) -> list[str]:
         """``Server.capabilities``: ``route``, ``top_level`` and ``instructions``; ``webpush`` when the instance has
         its Web Push key; ``calls``, ``ask`` and ``speech`` (2.31) when the deployment names a voice server; ``dictate`` and
-        ``dictate_resume`` (2.11) and ``dictate_marks`` (2.25) when it names claub-stt (``dictation.STT_ENV``); ``prepare`` (2.33)
+        ``dictate_resume`` (2.11) and ``dictate_marks`` (2.25) when it names the speech server's dictation or claub-stt
+        (``dictation.available``); ``prepare`` (2.33)
         always."""
-        from claude_assistant.dictation import stt_url  # noqa: PLC0415 (the speech stack, as for QuickQuestion)
+        from claude_assistant.dictation import available  # noqa: PLC0415 (the speech stack, as for QuickQuestion)
 
         webpush = {"webpush"} if self.connector.webpush is not None else set()
         voice = {"calls", "ask", "speech"} if (os.environ.get("CLAUB_VOICE_SERVER_URL") or "").strip() else set()
-        dictate = {"dictate", "dictate_resume", "dictate_marks"} if stt_url() else set()
+        dictate = {"dictate", "dictate_resume", "dictate_marks"} if available() else set()
         return sorted({"instructions", "prepare", "route", "subagents", "top_level", *webpush, *voice, *dictate})
 
     def _push(self) -> dict[str, str]:
