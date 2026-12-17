@@ -188,7 +188,7 @@ def test_an_unusable_title_is_not_quoted(monkeypatch, caplog) -> None:
     caplog.set_level(logging.DEBUG)
 
     async def triage(prompt, model, **_):
-        return "Here is a title about zanzibar quokka periwinkle marmoset for you"
+        return "**\nzanzibar quokka periwinkle marmoset"  # no title on its first line: unusable
 
     monkeypatch.setattr(thread_titles, "run_triage", triage)
     assert asyncio.run(thread_titles.generate_title("zanzibar quokka", None)) is None
