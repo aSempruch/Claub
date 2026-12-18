@@ -383,8 +383,8 @@ with binary 20 ms frames of 16 kHz mono s16le (640 bytes) both ways, `{"type":"h
   kept as the conversation's); its dashed model pill calls on the topic's, Call on the model shown.
 - **A topic's voice model and effort** (2.39). Topic settings' "Voice" row has the same model pills, custom model
   field and effort pills as "Model" and "Effort" (`VoiceSetting` in `TopicSettings.tsx`): each click sets that key
-  of the topic's own `voice` setting (inherited key by key; a click on its own value takes it out, Clear takes the
-  whole setting). Its conversations' calls run on them unless they name their own; the conversation's picker shows the
+  of the topic's own `voice` setting (inherited key by key; the dashed pills are what it inherits, and a click on one
+  of those or on its own value takes its own out; Clear takes the whole setting). Its conversations' calls run on them unless they name their own; the conversation's picker shows the
   topic's effort as its dashed default (`App.topicVoiceEffort`). Test: `e2e/calls.spec.ts`.
 - **Only on a server with calls.** Without the `calls` capability the Call buttons, the menus' Call and Voice model
   items and the call keys are left out (`App.can`, `App.offers`, `App.canCall`).

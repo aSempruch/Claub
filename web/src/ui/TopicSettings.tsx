@@ -83,24 +83,26 @@ function Connections(props: { grantable: string[]; tools: Record<string, string[
 
 /**
  * The topic's `voice`: the model and effort its conversations' calls run on (2.39), with the same pills as "Model":
- * each click sets that key of the topic's own `voice` (inherited key by key), a click on its own value takes it out
- * again; the dashed effort pill is the default, medium. The voice name is kept as it is.
+ * each click sets that key of the topic's own `voice` (inherited key by key); the dashed pills are what it inherits
+ * (`parent`: its parent's, the effort else medium), and a click on one of those or on its own value takes its own out
+ * again. The voice name is kept as it is.
  */
-function VoiceSetting(props: { own: Json; value: Json; set: (value: Json) => void }) {
+function VoiceSetting(props: { own: Json; value: Json; parent: Json; set: (value: Json) => void }) {
   const obj = (v: Json): Record<string, Json> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Json>) : {});
   const own = obj(props.own);
   const value = obj(props.value);
   const text = (v: Json | undefined) => (typeof v === "string" ? v : null);
+  const inherited = { model: text(obj(props.parent)["model"]), effort: text(obj(props.parent)["effort"]) ?? VOICE_EFFORT };
   const write = (key: "model" | "effort", v: string | null) => {
     const next: Record<string, Json> = { ...own };
-    if (v === null || v === own[key]) delete next[key];
+    if (v === null || v === own[key] || v === inherited[key]) delete next[key];
     else next[key] = v;
     props.set(Object.keys(next).length ? next : null);
   };
   const model = text(value["model"]);
   return (
     <div class="model-field voice-field">
-      <ModelChoices current={model} onPick={(v) => write("model", v)} />
+      <ModelChoices current={model} topic={inherited.model} onPick={(v) => write("model", v)} />
       <input key={`voice:${model ?? ""}`} defaultValue={model ?? ""} aria-label="Voice model" spellcheck={false}
         placeholder="custom voice model id"
         onKeyDown={(e) => {
@@ -108,7 +110,7 @@ function VoiceSetting(props: { own: Json; value: Json; set: (value: Json) => voi
           const v = (e.target as HTMLInputElement).value.trim();
           write("model", v ? v : null);
         }} />
-      <EffortChoices current={text(value["effort"]) ?? VOICE_EFFORT} topic={VOICE_EFFORT} onPick={(v) => write("effort", v)} />
+      <EffortChoices current={text(value["effort"]) ?? VOICE_EFFORT} topic={inherited.effort} onPick={(v) => write("effort", v)} />
       {text(value["name"]) && <span class="meta">voice {text(value["name"])}</span>}
     </div>
   );
@@ -181,7 +183,8 @@ export function TopicSettings(props: { topicId: string }) {
                         }} />
                     </div>
                   ) : key === "voice" ? (
-                    <VoiceSetting own={t.settings[key] ?? null} value={value} set={(v) => set("voice", v)} />
+                    <VoiceSetting own={t.settings[key] ?? null} value={value} set={(v) => set("voice", v)}
+                      parent={app.store.topics.get(t.parent_id ?? "")?.root ? null : app.store.topics.get(t.parent_id ?? "")?.resolved.voice?.value ?? null} />
                   ) : key === "start_dir" || key === "emoji" ? (
                     <input key={`${key}:${show(value)}`} defaultValue={typeof value === "string" ? value : ""} aria-label={NAMES[key]} spellcheck={false}
                       placeholder={key === "start_dir" ? "default" : "none"}
