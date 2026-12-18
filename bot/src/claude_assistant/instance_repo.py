@@ -4,7 +4,7 @@ An instance directory is a git repository by hand (its owner made it one);
 Claub commits to it once a night, after the daily backup, so the agents'
 notes have a history. Only what an agent reads as memory or instructions is
 added, by pathspec: ``config/``, and in each topic folder ``TOPIC.md``,
-``HEARTBEAT.md``, ``memory/``, ``.claude-skills/``, ``.claude-agents/`` and
+``memory/``, ``.claude-skills/``, ``.claude-agents/`` and
 ``_original/``. Nested repositories and work files stay out, as they
 are today. Git runs the way the git MCP runs it (``mcps/git/helpers.py``:
 ``-c`` overrides, no pager, a clean environment), and a repository whose own
@@ -21,7 +21,7 @@ from types import ModuleType
 log = logging.getLogger(__name__)
 
 # What is committed from each topic folder.
-TOPIC_PATHS = ("TOPIC.md", "HEARTBEAT.md", "memory", ".claude-skills", ".claude-agents", "_original")
+TOPIC_PATHS = ("TOPIC.md", "memory", ".claude-skills", ".claude-agents", "_original")
 AUTHOR = ("-c", "user.name=Claub", "-c", "user.email=claub@localhost")
 
 _helpers: ModuleType | None = None

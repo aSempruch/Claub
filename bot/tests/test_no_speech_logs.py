@@ -176,7 +176,7 @@ def test_a_router_answer_that_is_no_decision_is_not_quoted(monkeypatch) -> None:
     async def triage(text, model, **_):
         return "I think zanzibar quokka belongs with periwinkle"
 
-    monkeypatch.setattr(message_router, "run_triage", triage)
+    monkeypatch.setattr(message_router, "run_one_shot", triage)
     router = message_router.ClaudeRouter("claude-haiku-4-5-20251001", generated=True)
     with pytest.raises(RuntimeError) as raised:
         asyncio.run(router.decide("zanzibar quokka", [TopicCandidate("t_1", "Trips")], []))
@@ -190,7 +190,7 @@ def test_an_unusable_title_is_not_quoted(monkeypatch, caplog) -> None:
     async def triage(prompt, model, **_):
         return "**\nzanzibar quokka periwinkle marmoset"  # no title on its first line: unusable
 
-    monkeypatch.setattr(thread_titles, "run_triage", triage)
+    monkeypatch.setattr(thread_titles, "run_one_shot", triage)
     assert asyncio.run(thread_titles.generate_title("zanzibar quokka", None)) is None
     assert any("Unusable thread title" in r.getMessage() for r in caplog.records)
     assert leaked(caplog) == []

@@ -1893,18 +1893,15 @@ async def test_handle_scheduled_failure_reports_in_the_channel(bot: DiscordConne
 
 
 @pytest.mark.asyncio
-async def test_heartbeat_upkeep_wake_titles_its_thread_from_the_reply_only(bot: DiscordConnector, tmp_path: Path) -> None:
+async def test_heartbeat_wake_titles_its_thread_from_the_reply_only(bot: DiscordConnector, tmp_path: Path) -> None:
     _wire_schedule_state(bot, tmp_path)
     bot.post_new_conversation = AsyncMock()
     bot.core.runtime.run_turn = AsyncMock(return_value=TurnResult("Markets are up."))
     bot._client = MagicMock()
     bot._client.get_channel.return_value = MagicMock(spec=discord.TextChannel)
-    await bot.core.scheduled_turns.handle_heartbeat_escalation("main", "Your schedule chain ended", upkeep=True)
+    await bot.core.scheduled_turns.handle_heartbeat_escalation("main", "Your schedule chain ended")
     title_source = bot.post_new_conversation.await_args.kwargs["title_source"]
     assert title_source == "Markets are up."
-    await bot.core.scheduled_turns.handle_heartbeat_escalation("main", "Thursday: check the deals")
-    title_source = bot.post_new_conversation.await_args.kwargs["title_source"]
-    assert "check the deals" in title_source
 
 
 # --- Idle compaction: the runtime compacts, the thread gets a note ---

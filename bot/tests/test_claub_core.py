@@ -73,11 +73,11 @@ def thread(core: ClaubCore) -> str:
     (False, "my-gateway-small", "my-gateway-small"),  # explicitly chosen
 ])
 def test_the_one_shot_model_is_haiku_unless_chosen(tmp_path, config, monkeypatch, generated, env, model):
-    """Thread titles, the message router and heartbeat triage use ``small_model``."""
+    """Thread titles and the message router use ``small_model``."""
     if env is None:
-        monkeypatch.delenv("CLAUB_HEARTBEAT_MODEL", raising=False)
+        monkeypatch.delenv("CLAUB_SMALL_MODEL", raising=False)
     else:
-        monkeypatch.setenv("CLAUB_HEARTBEAT_MODEL", env)
+        monkeypatch.setenv("CLAUB_SMALL_MODEL", env)
     config_dir = tmp_path / "runtime"
     config_dir.mkdir()
     if generated:

@@ -55,7 +55,7 @@ def test_with_the_router_off_a_message_goes_to_the_default_topic_without_a_model
     async def no_call(*args, **kwargs):
         raise AssertionError("the router must not run claude")
 
-    monkeypatch.setattr(message_router, "run_triage", no_call)
+    monkeypatch.setattr(message_router, "run_one_shot", no_call)
     h = V2Harness(tmp_path, monkeypatch, config={"router_enabled": False})
     try:
         assert isinstance(h.app.v2.messages.router, message_router.NoRouter)
@@ -130,7 +130,7 @@ def test_the_claude_router_runs_one_short_call_without_tools(monkeypatch) -> Non
         seen.update(model=model, timeout_s=timeout_s, args=extra_args, prompt=text, group=own_group)
         return '{"topic_id": "t_1", "conversation_id": null, "reason": "groceries"}'
 
-    monkeypatch.setattr(message_router, "run_triage", triage)
+    monkeypatch.setattr(message_router, "run_one_shot", triage)
     router = message_router.ClaudeRouter("claude-haiku-4-5-20251001", generated=True)
     decision = asyncio.run(router.decide("milk", [TopicCandidate("t_1", "Shopping")], []))
     assert decision == Decision("t_1", None, "groceries")
@@ -147,7 +147,7 @@ def test_on_the_users_own_config_the_router_loads_their_settings(monkeypatch) ->
         seen.update(model=model, args=extra_args)
         return '{"topic_id": null, "conversation_id": null, "reason": "none"}'
 
-    monkeypatch.setattr(message_router, "run_triage", triage)
+    monkeypatch.setattr(message_router, "run_one_shot", triage)
     asyncio.run(message_router.ClaudeRouter("haiku", generated=False).decide("milk", [], []))
     assert seen == {"model": "haiku", "args": ("--tools", "", "--strict-mcp-config")}
 

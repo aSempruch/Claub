@@ -6,7 +6,7 @@ One small interface: ``MessageRouter.decide(text, topics, conversations) -> Deci
 the text and the candidates in, a topic and maybe a live conversation to
 continue out. ``ClaudeRouter`` asks a small fast model once, with no tools,
 through the same CLI and credentials as the bot's other one-shot calls
-(``heartbeat.run_triage``). The caller (``MessageRoutes``) bounds it with a hard
+(``one_shot.run_one_shot``). The caller (``MessageRoutes``) bounds it with a hard
 timeout, checks the answer against the candidates and, on no fit, a
 failure or a timeout, sends the message to a new conversation in the
 instance's default topic: a message is never lost or held for routing.
@@ -22,7 +22,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from claude_assistant.heartbeat import run_triage
+from claude_assistant.one_shot import run_one_shot
 from claude_assistant.providers import PROVIDERS, Provider
 
 log = logging.getLogger(__name__)
@@ -137,7 +137,7 @@ class NoRouter:
 
 
 class ClaudeRouter:
-    """One short call to a small fast model with no tools (the instance's triage model, ``ClaubCore.small_model``).
+    """One short call to a small fast model with no tools (the instance's small model, ``ClaubCore.small_model``).
     *generated*: the instance runs on Claub's generated config (``ProcessBuilder.generated``)."""
 
     def __init__(self, model: str | None, *, generated: bool, timeout_s: float = ROUTE_TIMEOUT_S,
@@ -161,7 +161,7 @@ class ClaudeRouter:
         finally:
             self._waiting -= 1
         try:
-            raw = await run_triage(prompt(text, topics, conversations), self.model, timeout_s=self.timeout_s,
+            raw = await run_one_shot(prompt(text, topics, conversations), self.model, timeout_s=self.timeout_s,
                                    extra_args=self.args, own_group=True,
                                    providers=self.providers)
         finally:

@@ -141,11 +141,11 @@ class ClaubCore:
         # Agents' messages and reminders to the user; without the app (no *reach* store) only its settings defaults.
         self.reach_engine = ReachEngine(self, reach)
         runtime.models.model_efforts = self.reach_engine.model_efforts
-        # The one-shot calls' model (thread titles, the message router, heartbeat triage): CLAUB_HEARTBEAT_MODEL,
+        # The one-shot calls' model (thread titles, the message router): CLAUB_SMALL_MODEL,
         # else the fallback provider's (Claude Code's ``haiku`` alias, its newest Haiku).
-        self.small_model = validate_model(os.environ.get("CLAUB_HEARTBEAT_MODEL") or FALLBACK.triage_model)
+        self.small_model = validate_model(os.environ.get("CLAUB_SMALL_MODEL") or FALLBACK.triage_model)
         if problem := refusal(self.small_model, config.providers):
-            raise ValueError(f"CLAUB_HEARTBEAT_MODEL: {problem}")
+            raise ValueError(f"CLAUB_SMALL_MODEL: {problem}")
 
         self._connectors: list[Connector] = []
         self._started = False
@@ -346,22 +346,17 @@ class ClaubCore:
             log.info("Started %d heartbeat loop(s): %s", len(started), ", ".join(started))
 
     def _heartbeat_loop(self, name: str, hb: HeartbeatConfig) -> HeartbeatLoop:
-        workspace = self.runtime.layout.agent_dir(name)
-        workspace.mkdir(parents=True, exist_ok=True)
         return HeartbeatLoop(
             agent_name=name,
             median_minutes=hb.median_minutes,
             store=self.schedule_store,
             history=self.firing_history,
-            workspace=workspace,
             escalate=self.scheduled_turns.handle_heartbeat_escalation,
-            model=self.small_model,
             archive=self.runtime.archives.get(name),
             tidy=self.scheduled_turns.handle_memory_tidy,
             quiet=self.config.quiet_hours,
             health=self.health,
             schedules=self.config.schedules_enabled,
-            providers=self.config.providers,
         )
 
     async def _follow_topics(self) -> None:

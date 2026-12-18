@@ -14,7 +14,7 @@ import logging
 import re
 from collections.abc import Sequence
 
-from claude_assistant.heartbeat import run_triage
+from claude_assistant.one_shot import run_one_shot
 from claude_assistant.providers import PROVIDERS, Provider
 
 log = logging.getLogger(__name__)
@@ -73,7 +73,7 @@ async def generate_title(source: str, model: str | None, providers: Sequence[Pro
     source = source.strip()[:MAX_SOURCE_CHARS]
     if not source:
         return None
-    raw = await run_triage(
+    raw = await run_one_shot(
         _TITLE_PROMPT.format(source=source), model, timeout_s=TITLE_TIMEOUT_S, providers=providers,
     )
     if raw is None:

@@ -174,14 +174,14 @@ def test_a_heartbeat_model_of_a_provider_left_out_stops_the_start(tmp_path, monk
     from claude_assistant.agent_runtime import AgentRuntime
     from claude_assistant.store import Store
     from tests.fakes import make_topics
-    monkeypatch.setenv('CLAUB_HEARTBEAT_MODEL', 'gemini-4-hydrogen')
+    monkeypatch.setenv('CLAUB_SMALL_MODEL', 'gemini-4-hydrogen')
     store = Store.open(tmp_path / 'data' / 'claub.sqlite3')
     try:
         layout = make_topics(store, tmp_path, ('main',), channels={'main': '100'})
         config = AssistantConfig(model='sonnet', providers=CLAUDE_ONLY)
         runtime = AgentRuntime(config=config, layout=layout, store=store, config_dir=None, mcp_config=None,
                                all_skills=[])
-        with pytest.raises(ValueError, match='CLAUB_HEARTBEAT_MODEL: .*does not use'):
+        with pytest.raises(ValueError, match='CLAUB_SMALL_MODEL: .*does not use'):
             ClaubCore(config=config, runtime=runtime)
         runtime.archives.close()
     finally:
@@ -259,14 +259,14 @@ def test_one_shots_never_fall_back_onto_a_provider_left_out():
 
 
 @pytest.mark.asyncio
-async def test_run_triage_does_not_retry_on_a_provider_left_out():
+async def test_run_one_shot_does_not_retry_on_a_provider_left_out():
     from unittest.mock import AsyncMock
 
-    from claude_assistant.heartbeat import run_triage
-    from tests.test_heartbeat import _fake_proc
+    from claude_assistant.one_shot import run_one_shot
+    from tests.test_one_shot import _fake_proc
 
     notice = b"You've hit your session limit \xc2\xb7 resets 5pm (America/New_York)\n"
     with patch.object(AGY, "available", return_value=True), \
          patch("asyncio.create_subprocess_exec", AsyncMock(return_value=_fake_proc(notice, returncode=1))) as spawn:
-        assert await run_triage("prompt", model="haiku", providers=NO_AGY) is None
+        assert await run_one_shot("prompt", model="haiku", providers=NO_AGY) is None
     assert spawn.call_count == 1

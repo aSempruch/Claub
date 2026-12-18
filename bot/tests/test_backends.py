@@ -119,7 +119,7 @@ async def test_switching_backend_mid_conversation_recaps_and_skips_idle_compacti
 
 def test_core_small_model_for_picks_agy_for_gemini_conversations(tmp_path: Path, monkeypatch) -> None:
     from claude_assistant.claub_core import ClaubCore
-    monkeypatch.delenv("CLAUB_HEARTBEAT_MODEL", raising=False)
+    monkeypatch.delenv("CLAUB_SMALL_MODEL", raising=False)
     store = Store.open(tmp_path / "data" / "claub.sqlite3")
     try:
         layout = make_topics(store, tmp_path, ("main",), channels={"main": "100"})

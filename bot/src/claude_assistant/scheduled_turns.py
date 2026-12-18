@@ -187,11 +187,12 @@ class ScheduledTurns:
         if connector is None or not await connector.note(agent, conv, Notice("failure", text)):
             log.warning("Could not note a failure in conversation %s: %s", conv, text)
 
-    async def handle_heartbeat_escalation(self, agent_name: str, reason: str, upkeep: bool = False) -> None:
+    async def handle_heartbeat_escalation(self, agent_name: str, reason: str) -> None:
         """Wake the agent for *reason* in a fresh conversation; post its reply unless [NO_POST].
 
-        An ``upkeep`` reason (its schedule chain ended) is never shown to the
-        user, so it does not shape the thread title either. A turn that
+        Every heartbeat reason is Claub's own upkeep (a schedule chain that
+        ended, missed one-shots), never shown to the user, so it does not
+        shape the thread title either. A turn that
         fails is logged and raised, so the heartbeat loop counts the beat
         as failed; one the user's Stop or /clear ended is not a failure.
         """
@@ -226,7 +227,7 @@ class ScheduledTurns:
         result = turn.reply or turn.text
         await connector.post_new_conversation(
             agent_name, conv, result, kind="heartbeat",
-            title_source=result if upkeep else prompt + "\n\n" + result,
+            title_source=result,
             message_id=replies[-1] if replies else None,
         )
 

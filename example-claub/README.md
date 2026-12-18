@@ -58,7 +58,7 @@ policies, web options, MCP denies and hooks apply to every topic.
 top-level topic in `data/claub.sqlite3`: its title is the name replies carry,
 its label (the title in lower case, made unique) the name its processes answer
 to, and its folder `workspace/topics/<label>-<id6>/` holds its `TOPIC.md`,
-`HEARTBEAT.md`, `memory/` and files. The first start of a new instance creates
+`memory/` and files. The first start of a new instance creates
 the database, the root topic and the workspace, but no agents. Make them with
 the admin command inside the running container (or from the app, protocol
 v2):

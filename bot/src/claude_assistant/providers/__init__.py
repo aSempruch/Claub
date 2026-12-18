@@ -225,7 +225,7 @@ def authentication_message(backend: str | None = None) -> str:
 def triage_model_for(default_model: str | None, backend: str | None, providers: Sequence[Provider]) -> str | None:
     """Small one-shot model for a conversation on *backend*.
 
-    When no custom ``CLAUB_HEARTBEAT_MODEL`` overrides the default and the conversation's CLI has a
+    When no custom ``CLAUB_SMALL_MODEL`` overrides the default and the conversation's CLI has a
     one-shot model of its own and is available, conversations use that model directly instead of
     consuming Claude quota (or failing when Claude's session limit is exhausted).
     """

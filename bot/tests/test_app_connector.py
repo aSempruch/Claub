@@ -464,7 +464,7 @@ def test_with_titles_off_a_conversation_keeps_the_title_cut_from_its_message(tmp
 def test_gemini_conversation_retitles_with_agy_triage_model(tmp_path, monkeypatch) -> None:
     """A new app conversation on a Gemini model requests its title from the fast agy triage model."""
     from claude_assistant.providers import AGY
-    monkeypatch.delenv("CLAUB_HEARTBEAT_MODEL", raising=False)
+    monkeypatch.delenv("CLAUB_SMALL_MODEL", raising=False)
     monkeypatch.setattr(AGY, "available", lambda: True)
     h = Harness(tmp_path, monkeypatch)
     seen: list[str | None] = []

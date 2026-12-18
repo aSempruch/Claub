@@ -45,14 +45,14 @@ Both layers combine projected future fire times (120-day horizon) with the last 
 
 ## Heartbeat Lane
 
-A separate, per-agent randomized loop — never cron — that runs cheap checks between scheduled firings, in order, at most one acting per beat (`HeartbeatLoop.beat`):
+A separate, per-agent randomized loop — never cron — that runs Claub's upkeep checks between scheduled firings, in order, at most one acting per beat (`HeartbeatLoop.beat`):
 
 - **Interval:** each cycle draws a fresh lognormal interval around `median_minutes` (default 90, configurable 5-720 via the `heartbeat:` config — see below), clamped to 30 min-3 h (env-overridable via `CLAUB_HEARTBEAT_MIN_INTERVAL_S` / `CLAUB_HEARTBEAT_MAX_INTERVAL_S` for soak testing). A ~20% skip roll makes streaks impossible. Draws landing in quiet hours are displaced to the window's end plus up to an hour.
 - **Missed one-shots (free, code-only, first):** one-shots the due-loop marked `missed` are listed to the agent once, as unseen upkeep, so it can reschedule what still matters.
 - **Chain ended (free, code-only):** one of the agent's schedules fired in the last 7 days and nothing is pending. Once a random 4-20 h have passed since that last firing — drawn from the firing's timestamp, so a restart keeps it — the agent is woken once, as unseen upkeep: the prompt tells it to reply `[NO_POST]` or as a normal check-in without mentioning the reminder, and the thread title comes from the reply alone. The wake is recorded as a firing (lane `chain`; read back as `kind: heartbeat`, `schedule_id: chain`); if the agent schedules nothing, that record means it declined, and it isn't asked again until one of its own schedules fires.
 - **Memory tidy-up (free check):** see AGENTS.md, "Conversation Memory". Due after enough talk with people, 12 h apart, once the agent is quiet; runs a hidden turn, not an escalation, so it is outside the cap below.
-- **Checklist (Haiku triage):** only runs if the workspace has a real `HEARTBEAT.md` checklist (blank/heading/fence-only content counts as empty and costs zero model calls). A no-tool triage call — model via `CLAUB_HEARTBEAT_MODEL`, default `claude-haiku-4-5-20251001` — sees the checklist plus a slim state bundle and replies `OK` or `WAKE: <reason>`. Malformed output is treated as `OK` (fail silent).
-- **Escalation:** a `WAKE` (or an ended chain) runs as a turn in a fresh conversation, same as a scheduled firing. Capped at **4 escalations/agent/rolling-24h**; beyond the cap, escalations are dropped and logged, not queued.
+- **No model call, no checklist:** every check is code. An agent that wants waking at some time sets its own one-shot; the `HEARTBEAT.md` checklist and its small-model triage were removed on 2026-12-17 (they woke agents with nothing to do, several times a day).
+- **Escalation:** missed one-shots or an ended chain run as a turn in a fresh conversation, same as a scheduled firing. Capped at **4 escalations/agent/rolling-24h**; beyond the cap, escalations are dropped and logged, not queued.
 - **Config:** `heartbeat:` mapping (`enabled`, `median_minutes`) at the top level of `claub.yaml`, and the agent's top-level topic's `heartbeat` setting (change it with `python -m claude_assistant.topics /claub/data set <agent> 'heartbeat={"median_minutes": 60}'`, read at the bot's next start), merged defaults ← global ← topic, per-key.
 - **Firing history:** heartbeat escalations are firings in lane `heartbeat` (chain wakes `chain`) and are exempt from the density limits above (only schedule firings that happened count toward density).
 
@@ -75,7 +75,7 @@ Numeric day-of-week uses standard cron semantics (0=Sunday) end-to-end (croniter
 | Fired twice | Should not happen: a one-shot is `done` before its turn; check its `firings` rows |
 | One-shot never fired after downtime | Over 24 h overdue: `missed` (`One-shot … missed` in the log); the agent is told at its next heartbeat |
 | Fires minutes late | Normal — jitter delay. One-shots: median ~5.5 min, mean ~6, capped at 15. Recurring: median ~20 min, capped at 55; `next_fire_at - fire_at` is the jitter |
-| Heartbeat never escalates | Empty/missing `HEARTBEAT.md` (zero model calls by design), the 4/24h escalation cap already reached, or `Heartbeat skip` log lines from the skip roll |
+| Heartbeat never escalates | Nothing to do: it only wakes for missed one-shots and an ended chain (memory tidy-ups are their own turn); otherwise the 4/24h escalation cap already reached, or `Heartbeat skip` log lines from the skip roll |
 | Agent woken about an ended chain | One of its schedules fired and left nothing pending — check whether that was intentional; if so it should create nothing and reply `[NO_POST]`, which declines until its next own firing |
 
 Log lines for all of these are catalogued in the `claub-logs` skill.

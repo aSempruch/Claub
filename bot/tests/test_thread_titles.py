@@ -47,7 +47,7 @@ def test_clean_title_rejects_unusable(raw: str) -> None:
 
 @pytest.mark.asyncio
 async def test_generate_title_uses_the_one_shot_model() -> None:
-    with patch("claude_assistant.thread_titles.run_triage", new=AsyncMock(return_value="Desk Shopping\n")) as run:
+    with patch("claude_assistant.thread_titles.run_one_shot", new=AsyncMock(return_value="Desk Shopping\n")) as run:
         assert await generate_title("which desk should I buy?", "haiku") == "Desk Shopping"
     prompt, model = run.await_args.args
     assert "which desk should I buy?" in prompt
@@ -56,6 +56,6 @@ async def test_generate_title_uses_the_one_shot_model() -> None:
 
 @pytest.mark.asyncio
 async def test_generate_title_returns_none_on_failure() -> None:
-    with patch("claude_assistant.thread_titles.run_triage", new=AsyncMock(return_value=None)):
+    with patch("claude_assistant.thread_titles.run_one_shot", new=AsyncMock(return_value=None)):
         assert await generate_title("hello", "haiku") is None
     assert await generate_title("   ", "haiku") is None
