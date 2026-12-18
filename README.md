@@ -170,7 +170,10 @@ the one reply covers both. If the agent had already made its last tool call, the
 message is answered right after and appended to that reply. Scheduled and heartbeat
 turns can't be steered, so messages sent during them queue as usual.
 `/clear` also drops steered messages and messages queued behind the running turn.
-Codex and Antigravity turns take no steers: a message sent during one queues behind it.
+Codex turns steer too (the adapter's `_session/steering` extension): Codex takes the message in
+at its next step of the same turn. One that arrives as the turn ends queues behind it.
+Antigravity turns take no steers (its ACP server offers no mid-turn input): a message sent
+during one queues behind it.
 
 In the apps, while a message you sent waits for the running turn (steered and not taken in
 yet, or queued behind it), the empty message box keeps Send beside Stop, drawn as a ring:

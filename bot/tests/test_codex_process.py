@@ -41,7 +41,10 @@ for line in sys.stdin:
     msg = json.loads(line)
     method, req_id, params = msg.get("method"), msg.get("id"), msg.get("params") or {}
     if method == "initialize":
-        send({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": 1, "agentCapabilities": {}}})
+        meta = {} if mode == "nosteer" else {"_meta": {"steering": {"supported": True}}}
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": 1, "agentCapabilities": {}, **meta}})
+    elif method == "_session/steering":  # with no turn running
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"outcome": "promptRequired", "reason": "noRunningTurn"}})
     elif method == "session/new":
         state["params"] = params
         state["env"] = {k: os.environ.get(k) for k in ("NO_BROWSER", "INITIAL_AGENT_MODE")}
@@ -67,6 +70,27 @@ for line in sys.stdin:
                             {"optionId": "no", "kind": "reject_once", "name": "Reject"}]}})
             answer = json.loads(sys.stdin.readline())
             state["permission"] = answer["result"]["outcome"]
+        if mode in ("steer", "late", "nosteer"):
+            # The turn runs until it is told to end; a steer meanwhile joins it (or, "late", comes too late).
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+                "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "working"}}}})
+            steered = []
+            for turn_line in sys.stdin:
+                inner = json.loads(turn_line)
+                if inner.get("method") == "_session/steering":
+                    assert inner["params"]["sessionId"] == sid
+                    assert inner["params"]["_meta"] == {"steering": {"idleBehavior": "promptRequired"}}
+                    outcome = "promptRequired" if mode == "late" else "injected"
+                    if outcome == "injected":
+                        steered.append(inner["params"]["prompt"][0]["text"])
+                    send({"jsonrpc": "2.0", "id": inner["id"], "result": {"outcome": outcome}})
+                elif inner.get("method") == "end_turn_now":
+                    break
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": " answered: " + " | ".join(steered)}}}})
+            send({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "end_turn"}})
+            continue
         send({"jsonrpc": "2.0", "method": "quota/status_update", "params": quota})
         send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
             "sessionUpdate": "agent_message_chunk",
@@ -231,3 +255,59 @@ def test_codex_quota_becomes_the_codex_provider(tmp_path: Path) -> None:
     tracker = UsageTracker(tmp_path / "usage.json", clock=lambda: 5.0)
     tracker.observe({"type": "codex_quota", "payload": SNAPSHOT})
     assert tracker.latest is not None and "codex" in tracker.latest.providers
+
+
+async def _turn_running(proc: CodexProcess) -> None:
+    import asyncio
+
+    for _ in range(200):
+        if proc._active_turn is not None and proc._active_turn.pieces + proc._active_turn._current_chunks:
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("the fake turn never started")
+
+
+async def _steer_into_turn(proc: CodexProcess, *, steerable: bool, message: str) -> tuple[bool, str]:
+    import asyncio
+
+    turn = asyncio.create_task(proc.send_message("go", raw=True, steerable=steerable))
+    await _turn_running(proc)
+    took = await proc.steer(message)
+    await proc._client.notify("end_turn_now", {})
+    return took, (await turn).text
+
+
+@pytest.mark.asyncio
+async def test_a_message_steers_into_the_running_chat_turn(tmp_path: Path, script: Path) -> None:
+    """``_session/steering`` adds the message to the running Codex turn, whose one reply answers both."""
+    proc = _FakeCodex(script, workspace=_workspace(tmp_path), agent_name="main", permission_mode="auto",
+                      fake_mode="steer")
+    await proc.start(None)
+    try:
+        assert not await proc.steer("before any turn")
+        took, text = await _steer_into_turn(proc, steerable=True, message="also this")
+        assert took
+        assert text == "working answered: also this"
+        assert proc.steers_waiting == 0
+    finally:
+        await proc.stop()
+
+
+@pytest.mark.parametrize(("mode", "steerable"), [
+    ("steer", False),   # a scheduled, heartbeat or /compact turn takes no steers
+    ("late", True),     # the turn ended before Codex took it in: promptRequired
+    ("nosteer", True),  # an adapter without the extension
+])
+@pytest.mark.asyncio
+async def test_a_message_codex_cannot_take_mid_turn_is_left_to_queue(
+    tmp_path: Path, script: Path, mode: str, steerable: bool,
+) -> None:
+    proc = _FakeCodex(script, workspace=_workspace(tmp_path), agent_name="main", permission_mode="auto",
+                      fake_mode=mode)
+    await proc.start(None)
+    try:
+        took, text = await _steer_into_turn(proc, steerable=steerable, message="also this")
+        assert not took
+        assert text == "working answered:"
+    finally:
+        await proc.stop()

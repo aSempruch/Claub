@@ -119,9 +119,11 @@ def normalize_acp_tool_call(update: Mapping[str, Any]) -> tuple[str, dict[str, A
 class _AcpTurn:
     """Accumulates one ACP turn's ``session/update`` notifications into ``TurnEvent``s and a ``TurnResult``."""
 
-    def __init__(self, process: AcpAgentProcess, on_event: OnEvent | None = None) -> None:
+    def __init__(self, process: AcpAgentProcess, on_event: OnEvent | None = None, steerable: bool = False) -> None:
         self.process = process
         self.on_event = on_event
+        # Whether a message may be added to this turn while it runs (a chat or voice-request turn).
+        self.steerable = steerable
         self.narrations: list[str] = []
         self.pieces: list[str] = []
         self._current_chunks: list[str] = []
@@ -276,12 +278,14 @@ class AcpAgentProcess:
         self._ready = asyncio.Event()
         self._first_message = False
         self._active_turn: _AcpTurn | None = None
+        # The backend's ``initialize`` result (its capabilities), once started.
+        self._initialized: dict[str, Any] = {}
         self.tool_silence = tool_silence({})
         self.reap_threshold = idle_threshold()
         self.on_unprompted: Callable[[TurnResult], Awaitable[None]] | None = None
         self.on_turn_begun: Callable[[], None] | None = None
         self.on_background: Callable[[list[BackgroundTask]], None] | None = None
-        # ACP turns take no steers (``steer``), so none ever wait in the process.
+        # A steer an ACP backend accepts is in its turn already (``steer``), so none ever wait in the process.
         self.on_steers: Callable[[], None] | None = None
 
     # --- Subclass hooks ---
@@ -545,7 +549,7 @@ class AcpAgentProcess:
             await client.start()
             self._client = client
             try:
-                await client.initialize(timeout=30.0)
+                self._initialized = await client.initialize(timeout=30.0)
             except BaseException:
                 await client.stop()
                 self._client = None
@@ -688,7 +692,7 @@ class AcpAgentProcess:
                     self._first_message = False
                 content = f"{prefix} {content}"
             prompt_blocks = self._build_prompt_blocks(content, images=images)
-            turn = _AcpTurn(self, on_event=on_event)
+            turn = _AcpTurn(self, on_event=on_event, steerable=steerable)
             self._active_turn = turn
             started = asyncio.get_running_loop().time()
             timeout = None if self.remote is not None else TURN_TIMEOUT
@@ -745,7 +749,8 @@ class AcpAgentProcess:
         return 0
 
     async def steer(self, content: str) -> bool:
-        """ACP ``session/prompt`` turns are sequential; return False so the runtime queues the message."""
+        """Plain ACP ``session/prompt`` turns are sequential; return False so the runtime queues the message.
+        A backend with a mid-turn input extension overrides this (``CodexProcess``)."""
         return False
 
     def discard_private_files(self) -> None:
