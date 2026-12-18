@@ -2,6 +2,7 @@
 // is folded) and every action, by the ids of `keys/keymap.ts`. The components draw this and call
 // `act`; the key engine calls `act` too, so the mouse and the keyboard do the same things.
 import type { Attachment, Conversation, Message, ModelOption, PathSegment, PinKind, Topic } from "@protocol";
+import { VOICE_EFFORT } from "../model/modelinfo.ts";
 import { startsRun } from "../model/runs.ts";
 import { inlineSteers } from "../model/steps.ts";
 import { BrowserCallAudio } from "../call/audio.ts";
@@ -1382,9 +1383,18 @@ export class App {
 
   /** The model a conversation's calls run on, as the topic resolves it when it has none of its own. */
   topicVoiceModel(topicId: string): string | null {
+    return this.topicVoice(topicId, "model");
+  }
+
+  /** The effort a conversation's calls run on when it names none: its topic's `voice.effort` (2.39), else medium. */
+  topicVoiceEffort(topicId: string): string {
+    return this.topicVoice(topicId, "effort") ?? VOICE_EFFORT;
+  }
+
+  private topicVoice(topicId: string, key: "model" | "effort"): string | null {
     const voice = this.store.topics.get(topicId)?.resolved.voice?.value;
-    const model = voice && typeof voice === "object" && !Array.isArray(voice) ? voice.model : undefined;
-    return typeof model === "string" ? model : null;
+    const value = voice && typeof voice === "object" && !Array.isArray(voice) ? voice[key] : undefined;
+    return typeof value === "string" ? value : null;
   }
 
   /**

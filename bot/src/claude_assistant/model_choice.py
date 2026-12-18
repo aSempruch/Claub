@@ -142,10 +142,12 @@ class ModelChoice:
         """A call already running keeps its model; the next one starts on this."""
         self.store.conversations.set_voice_model_override(conv, model)
 
-    def conversation_voice_effort(self, conv: str | None) -> str:
-        """The effort its calls run on: its own, else medium (a voice copy answers fast)."""
+    def conversation_voice_effort(self, conv: str | None, settings: ResolvedSettings | None = None) -> str:
+        """The effort its calls run on: its own, else its topic's (inherited) ``voice.effort`` (*settings*), else
+        medium (a voice copy answers fast)."""
         conversation = self.store.conversations.get(conv) if conv else None
-        return (conversation.voice_effort_override if conversation else None) or VOICE_EFFORT
+        return ((conversation.voice_effort_override if conversation else None)
+                or ((settings.voice or {}).get("effort") if settings else None) or VOICE_EFFORT)
 
     def set_conversation_voice_effort(self, conv: str, effort: str | None) -> None:
         """A call already running keeps its effort; the next one starts on this."""

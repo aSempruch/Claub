@@ -1,15 +1,15 @@
 // Topic settings dialog: inherited and topic-local settings, MCP connections and topic actions.
 import { useState } from "preact/hooks";
 import type { Json } from "@protocol";
-import { modelDefaultEffort } from "../model/modelinfo.ts";
+import { modelDefaultEffort, VOICE_EFFORT } from "../model/modelinfo.ts";
 import type { App } from "./app.ts";
 import { useApp } from "./hooks.ts";
 import { Chevron } from "./icons.tsx";
-import { EFFORTS, EFFORT_LABELS, ModelChoices } from "./ModelChoices.tsx";
+import { EFFORTS, EFFORT_LABELS, EffortChoices, ModelChoices } from "./ModelChoices.tsx";
 import { NOTIFY_WORDS, PALETTE, PathText, tint } from "./parts.tsx";
 
 const CHOICES: Record<string, string[]> = { notify: ["all", "needs_you", "none"], ceiling: ["quiet", "bubble", "nag", "call"], effort: [...EFFORTS] };
-const KNOWN = ["color", "emoji", "notify", "ceiling", "grants", "model", "effort", "start_dir", "ephemeral"];
+const KNOWN = ["color", "emoji", "notify", "ceiling", "grants", "model", "effort", "voice", "start_dir", "ephemeral"];
 export const NAMES: Record<string, string> = { color: "Colour", notify: "Notify", ceiling: "Loudest step", model: "Model", effort: "Effort", browser_profile: "Browser profile", heartbeat: "Heartbeat", grants: "Connections", voice: "Voice", skills: "Skills", avatar: "Picture", start_dir: "Starts in", emoji: "Emoji", ephemeral: "Ephemeral conversations" };
 
 export function show(value: Json): string {
@@ -81,6 +81,39 @@ function Connections(props: { grantable: string[]; tools: Record<string, string[
   );
 }
 
+/**
+ * The topic's `voice`: the model and effort its conversations' calls run on (2.39), with the same pills as "Model":
+ * each click sets that key of the topic's own `voice` (inherited key by key), a click on its own value takes it out
+ * again; the dashed effort pill is the default, medium. The voice name is kept as it is.
+ */
+function VoiceSetting(props: { own: Json; value: Json; set: (value: Json) => void }) {
+  const obj = (v: Json): Record<string, Json> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Json>) : {});
+  const own = obj(props.own);
+  const value = obj(props.value);
+  const text = (v: Json | undefined) => (typeof v === "string" ? v : null);
+  const write = (key: "model" | "effort", v: string | null) => {
+    const next: Record<string, Json> = { ...own };
+    if (v === null || v === own[key]) delete next[key];
+    else next[key] = v;
+    props.set(Object.keys(next).length ? next : null);
+  };
+  const model = text(value["model"]);
+  return (
+    <div class="model-field voice-field">
+      <ModelChoices current={model} onPick={(v) => write("model", v)} />
+      <input key={`voice:${model ?? ""}`} defaultValue={model ?? ""} aria-label="Voice model" spellcheck={false}
+        placeholder="custom voice model id"
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          const v = (e.target as HTMLInputElement).value.trim();
+          write("model", v ? v : null);
+        }} />
+      <EffortChoices current={text(value["effort"]) ?? VOICE_EFFORT} topic={VOICE_EFFORT} onPick={(v) => write("effort", v)} />
+      {text(value["name"]) && <span class="meta">voice {text(value["name"])}</span>}
+    </div>
+  );
+}
+
 /** Where a setting's value comes from: this topic, an ancestor (in its colour), or the instance default. */
 function From(props: { app: App; topicId: string; source: string | null | undefined }) {
   const { app, topicId, source } = props;
@@ -147,6 +180,8 @@ export function TopicSettings(props: { topicId: string }) {
                           set("model", v ? v : null);
                         }} />
                     </div>
+                  ) : key === "voice" ? (
+                    <VoiceSetting own={t.settings[key] ?? null} value={value} set={(v) => set("voice", v)} />
                   ) : key === "start_dir" || key === "emoji" ? (
                     <input key={`${key}:${show(value)}`} defaultValue={typeof value === "string" ? value : ""} aria-label={NAMES[key]} spellcheck={false}
                       placeholder={key === "start_dir" ? "default" : "none"}
@@ -170,7 +205,7 @@ export function TopicSettings(props: { topicId: string }) {
           {app.can("instructions") && <div class="kv"><span>Instructions</span><span><button class="pill small" onClick={act("topic-instructions")}>Open TOPIC.md</button></span></div>}
           <div class="kv"><span>Log</span><span><button class="pill small" onClick={act("topic-log")}>What changed</button></span></div>
         </div>
-        <div class="dialogfoot"><span class="meta">Emoji, model: type and press Enter (empty clears) · Tab moves · Esc closes</span><span class="grow" /><button class="pill" onClick={() => app.closeOverlay()}>Close</button></div>
+        <div class="dialogfoot"><span class="meta">Emoji, model, voice model: type and press Enter (empty clears) · Tab moves · Esc closes</span><span class="grow" /><button class="pill" onClick={() => app.closeOverlay()}>Close</button></div>
       </div>
     </div>
   );

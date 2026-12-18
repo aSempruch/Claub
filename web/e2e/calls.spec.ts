@@ -240,3 +240,38 @@ test("the voice model and effort: the menu sets them with the model and effort p
   await leader(page, "v", "h");
   await expect.poll(current).toBeNull();
 });
+
+test("a topic's voice model and effort are set in its settings with the same pills, and its conversations' calls default to them (2.39)", async ({ page }) => {
+  const s = await seedSmall();
+  await open(page, `/#/c/${s.plan.id}`);
+  const voice = async () => (await control.topicByTitle("Main")).settings.voice;
+  await leader(page, "t", "s");
+  const panel = page.getByRole("dialog", { name: "Topic settings" });
+  const setting = panel.locator('[data-setting="voice"]');
+  await setting.locator(".model-choices").getByRole("button", { name: "Sonnet 5" }).click();
+  await expect.poll(voice).toEqual({ model: "sonnet" });
+  // medium (dashed) until one is picked
+  await expect(setting.locator(".effort-choices").getByRole("button", { pressed: true })).toHaveText(["Med"]);
+  await setting.locator(".effort-choices").getByRole("button", { name: "High", exact: true }).click();
+  await expect.poll(voice).toEqual({ model: "sonnet", effort: "high" });
+  await expect(setting.locator(".from")).toHaveText("set here");
+  await setting.locator("input").fill("haiku");
+  await setting.locator("input").press("Enter");
+  await expect.poll(voice).toEqual({ model: "haiku", effort: "high" });
+  await panel.locator(".dialogfoot").getByRole("button", { name: "Close" }).click();
+
+  // the conversation's voice picker: the topic's effort is the dashed default, and picking it names nothing
+  await page.getByRole("button", { name: "Conversation menu" }).click();
+  await page.getByRole("menuitem", { name: "Voice model and effort", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Voice model and effort" });
+  await expect(dialog.locator(".effort-choices").getByRole("button", { pressed: true })).toHaveText(["High"]);
+  await expect(dialog.locator(".effort-choices .topic")).toHaveText(["High"]);
+  await dialog.getByRole("button", { name: "Done" }).click();
+
+  // a click on the topic's own effort takes it out again; Clear takes the whole voice setting
+  await leader(page, "t", "s");
+  await setting.locator(".effort-choices").getByRole("button", { name: "High", exact: true }).click();
+  await expect.poll(voice).toEqual({ model: "haiku" });
+  await panel.getByRole("button", { name: "Clear Voice" }).click();
+  await expect.poll(voice).toBeUndefined();
+});

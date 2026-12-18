@@ -1,6 +1,6 @@
 // `npm run screenshots`, the phone: the iPhone 13 (390×844, WebKit, touch) driven by taps only, as the
 // installed PWA is on an iPhone. Home, the tree, a running conversation, its menu, Search, Settings and a
-// topic's menu, dark and light, from the demo's seed. SHOTS_DIR says where.
+// topic's menu and settings, dark and light, from the demo's seed. SHOTS_DIR says where.
 import { devices, expect, test } from "@playwright/test";
 import { join } from "node:path";
 // @ts-expect-error plain JavaScript, shared with the demo
@@ -35,8 +35,14 @@ for (const scheme of ["dark", "light"] as const) {
     await expect(page.getByRole("menu")).toBeVisible();
     await page.waitForTimeout(200);
     await shot("topic-menu");
-    await page.locator(".scrim").tap({ position: { x: 20, y: 20 } });
-    await expect(page.getByRole("menu")).toHaveCount(0);
+    // its settings, at the voice model and effort
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).tap();
+    const settings = page.getByRole("dialog", { name: "Topic settings" });
+    await settings.locator('[data-setting="voice"]').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(200);
+    await shot("topic-settings");
+    await settings.locator(".dialogfoot").getByRole("button", { name: "Close" }).tap();
+    await expect(settings).toHaveCount(0);
 
     // Search
     await page.getByRole("button", { name: "Search (Space f)" }).tap();

@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 38
+    "minor": 39
   },
   "$defs": {
     "Step": {
@@ -398,7 +398,7 @@
       "x-unknown": "ok"
     },
     "TopicSettings": {
-      "description": "A topic's own settings, key by key. Known keys: `model`, `effort`, `voice`, `grants` (connection name, as its tool names carry it, to the tools of it the topic may use: `[\"*\"]` all of them, else exactly the listed names; `[]` none of it (since 2.3). A connection of the user's own Claude config is granted whole where no topic names it), `browser_profile`, `skills`, `avatar`, `heartbeat`, `ceiling` (a Step), `notify` (a NotifyLevel), `color` (a TopicColor), `start_dir` (the absolute directory on the server its conversations start in; added in 2.3), `emoji` (since 2.14: the topic's own emoji, one short sequence, drawn instead of its monogram's letter; never inherited, so `resolved.emoji` is the topic's own or null), `ephemeral` (since 2.32: true or false; conversations made in the topic are ephemeral, see `Conversation.ephemeral`). Unknown keys are carried, shown read-only and never written back.",
+      "description": "A topic's own settings, key by key. Known keys: `model`, `effort`, `voice` (an object of `model`, `effort` and `name`, each optional and inherited key by key; `effort`, since 2.39, is what its conversations' calls default to instead of medium), `grants` (connection name, as its tool names carry it, to the tools of it the topic may use: `[\"*\"]` all of them, else exactly the listed names; `[]` none of it (since 2.3). A connection of the user's own Claude config is granted whole where no topic names it), `browser_profile`, `skills`, `avatar`, `heartbeat`, `ceiling` (a Step), `notify` (a NotifyLevel), `color` (a TopicColor), `start_dir` (the absolute directory on the server its conversations start in; added in 2.3), `emoji` (since 2.14: the topic's own emoji, one short sequence, drawn instead of its monogram's letter; never inherited, so `resolved.emoji` is the topic's own or null), `ephemeral` (since 2.32: true or false; conversations made in the topic are ephemeral, see `Conversation.ephemeral`). Unknown keys are carried, shown read-only and never written back.",
       "type": "object",
       "additionalProperties": {}
     },
@@ -847,7 +847,7 @@
           ]
         },
         "voice_effort_override": {
-          "description": "The effort its calls run on (`low`, `medium`, `high`, `xhigh`, `max`); null: medium. Added in 2.38 (an older server leaves it out: medium).",
+          "description": "The effort its calls run on (`low`, `medium`, `high`, `xhigh`, `max`); null: its topic's `voice.effort` (2.39), else medium. Added in 2.38 (an older server leaves it out: medium).",
           "type": [
             "string",
             "null"
@@ -3627,7 +3627,7 @@
           ]
         },
         "voice_effort_override": {
-          "description": "The effort its calls run on (`low`, `medium`, `high`, `xhigh`, `max`); null clears it (medium). A call already running keeps its effort. Added in 2.38.",
+          "description": "The effort its calls run on (`low`, `medium`, `high`, `xhigh`, `max`); null clears it (its topic's `voice.effort`, else medium). A call already running keeps its effort. Added in 2.38.",
           "type": [
             "string",
             "null"

@@ -16,7 +16,7 @@
 A topic is named by its id, its agent's name (top-level topics), its folder
 or its title. Values are JSON when they parse as JSON, else text; an empty
 value (``model=``) removes the setting. Settings: ``model``, ``effort``,
-``voice`` (``{"model": …, "name": …}``), ``grants`` (``{"server": ["*"] or [the tools it may use]}``),
+``voice`` (``{"model": …, "effort": …, "name": …}``), ``grants`` (``{"server": ["*"] or [the tools it may use]}``),
 ``browser_profile``, ``skills`` (a list), ``avatar``, ``heartbeat``
 (``{"enabled": …, "median_minutes": …}``), and for the app (protocol v2)
 ``ceiling`` (``quiet``, ``bubble``, ``nag``, ``call``), ``notify`` (``all``,

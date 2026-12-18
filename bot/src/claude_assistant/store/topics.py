@@ -93,8 +93,15 @@ def check_setting(key: str, value: Any) -> Any:
         if value not in _effort_levels():
             raise BadSetting(key, f"effort: one of {', '.join(_effort_levels())}")
     elif key == "voice":
-        if not isinstance(value, dict) or set(value) - {"model", "name"} or not all(isinstance(v, str) for v in value.values()):
-            raise BadSetting(key, 'voice: expected {"model": "…", "name": "…"} (either may be left out)')
+        if not isinstance(value, dict) or set(value) - {"model", "name", "effort"} or not all(isinstance(v, str) for v in value.values()):
+            raise BadSetting(key, 'voice: expected {"model": "…", "effort": "…", "name": "…"} (any may be left out)')
+        if "model" in value:
+            try:
+                _validate_model(value["model"])
+            except BadSetting as exc:
+                raise BadSetting(key, f"voice.{exc}") from None
+        if "effort" in value and value["effort"] not in _effort_levels():
+            raise BadSetting(key, f"voice.effort: one of {', '.join(_effort_levels())}")
     elif key == "heartbeat":
         if not isinstance(value, dict) or set(value) - {"enabled", "median_minutes"}:
             raise BadSetting(key, 'heartbeat: expected {"enabled": true|false, "median_minutes": 5-720}')

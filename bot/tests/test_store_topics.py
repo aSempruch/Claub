@@ -156,6 +156,20 @@ def test_scalars_inherit_from_the_nearest_topic_that_sets_them(store: Store, mai
     assert store.topics.resolve(main).model == "sonnet"
 
 
+def test_a_topics_voice_effort_is_inherited_key_by_key_and_checked(store: Store, main: str) -> None:
+    """2.39: ``voice.effort``, the effort its conversations' calls default to, merges like ``voice.model``."""
+    from claude_assistant.store.topics import BadSetting, check_setting
+    child = store.topics.create_child(main, "Trips", actor="test")
+    store.topics.set_setting(main, "voice", {"model": "sonnet", "effort": "high"})
+    store.topics.set_setting(child.id, "voice", {"effort": "low"})
+    assert store.topics.resolve(child.id).voice == {"model": "sonnet", "effort": "low"}
+    assert check_setting("voice", {"effort": "xhigh"}) == {"effort": "xhigh"}
+    for bad in ({"effort": "extreme"}, {"effort": 5}, {"model": ""}, {"speed": "fast"}):
+        with pytest.raises(BadSetting) as caught:
+            check_setting("voice", bad)
+        assert caught.value.key == "voice"
+
+
 def test_start_dir_is_inherited_and_must_be_absolute(store: Store, main: str) -> None:
     from claude_assistant.store.topics import BadSetting, check_setting
     child = store.topics.create_child(main, "Repo", actor="test")

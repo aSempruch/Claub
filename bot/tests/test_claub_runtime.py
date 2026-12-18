@@ -501,6 +501,24 @@ def test_a_voice_copy_runs_on_the_conversations_own_voice_model(tmp_path):
         process.discard_private_files()
 
 
+def test_a_voice_copy_runs_on_its_topics_voice_effort_unless_the_conversation_names_one(tmp_path):
+    """2.39: the topic's (inherited) ``voice.effort`` replaces medium; the conversation's own beats it; the chat
+    process keeps its own effort."""
+    runtime, conv, _, _, _ = _instance(tmp_path, **HOME)
+    topics = runtime.store.topics
+    topics.set_setting(topics.id_of('research'), 'voice', {'effort': 'xhigh'}, actor='test')
+
+    def effort(process):
+        cmd = process._build_command(None)
+        process.discard_private_files()
+        return cmd[cmd.index('--effort') + 1]
+
+    assert effort(runtime.builder.build_voice_process('research', conv)) == 'xhigh'
+    assert effort(runtime.builder.build_process('research', conv)) == 'low'
+    runtime.models.set_conversation_voice_effort(conv, 'high')
+    assert effort(runtime.builder.build_voice_process('research', conv)) == 'high'
+
+
 def test_a_voice_copy_on_generated_config_keeps_medium_effort(tmp_path):
     runtime, conv, compiled, _, _ = _instance(tmp_path, **HOME)
     process = runtime.builder.build_voice_process('research', conv)

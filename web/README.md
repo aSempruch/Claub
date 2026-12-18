@@ -381,6 +381,11 @@ with binary 20 ms frames of 16 kHz mono s16le (640 bytes) both ways, `{"type":"h
   `IconButton`'s `onHold`) or `Space v c` opens the same pills as "Call on": an effort click only chooses, a model
   click is the call, on that model at that effort (`POST /calls` `voice_model`, 2.36, `voice_effort`, 2.38, both
   kept as the conversation's); its dashed model pill calls on the topic's, Call on the model shown.
+- **A topic's voice model and effort** (2.39). Topic settings' "Voice" row has the same model pills, custom model
+  field and effort pills as "Model" and "Effort" (`VoiceSetting` in `TopicSettings.tsx`): each click sets that key
+  of the topic's own `voice` setting (inherited key by key; a click on its own value takes it out, Clear takes the
+  whole setting). Its conversations' calls run on them unless they name their own; the conversation's picker shows the
+  topic's effort as its dashed default (`App.topicVoiceEffort`). Test: `e2e/calls.spec.ts`.
 - **Only on a server with calls.** Without the `calls` capability the Call buttons, the menus' Call and Voice model
   items and the call keys are left out (`App.can`, `App.offers`, `App.canCall`).
 - **No device for calls.** `POST /calls` is sent without `device_id`: the tab carries the audio
@@ -563,5 +568,5 @@ running demo. `CLAUB_NO_BUILD=1` skips the build when `dist/` is current.
 Attachments in Ask, deleting a topic, deleting a schedule, note hits in search,
 topic pictures, a chip for a call in progress on the phone (the tab only rings for incoming calls),
 picking the microphone or speaker, editing quiet hours and escalation,
-editing the read-only topic settings (voice, connections, browser profile, heartbeat), a picker
+editing the read-only topic settings (the voice name, browser profile, heartbeat), a picker
 for the model (it is typed), and the `mode: quick` of Ask.
