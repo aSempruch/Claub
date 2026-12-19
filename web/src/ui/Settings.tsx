@@ -12,18 +12,21 @@ const CONNECTION: Record<string, string> = {
 };
 
 /**
- * Settings' pinned models (2.24): every model, the pinned first; a tap pins one (last) or unpins it.
- * Every picker shows the pinned ones and puts the rest behind "More".
+ * Settings' pinned models (2.24): the pinned ones, the rest behind "More models" like every picker; expanded,
+ * every model (the pinned first) in a bounded box that scrolls. A tap pins one (last) or unpins it.
  */
 function PinnedModels() {
   const app = useApp();
+  const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => { void app.loadModels(); }, []);
   const pins = app.store.settings?.pinned_models;
   if (!pins) return <div class="kv"><span class="meta">This server does not pin models.</span></div>;
   const list = app.models;
   const byValue = new Map(list.map((m) => [m.value, m]));
-  const ordered = [...pins.map((v) => byValue.get(v) ?? { value: v, label: v, backend: "" }), ...list.filter((m) => !pins.includes(m.value))];
+  const pinned = pins.map((v) => byValue.get(v) ?? { value: v, label: v, backend: "" });
+  const rest = list.filter((m) => !pins.includes(m.value));
+  const shown = expanded || !pinned.length ? [...pinned, ...rest] : pinned;
   const save = (next: string[] | null) => {
     setError("");
     app.requests.patchSettings({ pinned_models: next })
@@ -32,8 +35,8 @@ function PinnedModels() {
   };
   return (
     <>
-      <div class="kv pinned-models"><span>Pinned</span><span class="choices">
-        {ordered.map((m) => {
+      <div class="kv pinned-models"><span>Pinned</span><span class={"choices model-choices" + (expanded ? " expanded" : "")}>
+        {shown.map((m) => {
           const on = pins.includes(m.value);
           return (
             <button key={m.value} class={"pill small" + (on ? " primary" : "")} aria-pressed={on} title={`${m.label} (${m.value})`}
@@ -42,6 +45,11 @@ function PinnedModels() {
             </button>
           );
         })}
+        {pinned.length > 0 && (rest.length > 0 || expanded) && (
+          <button class="pill small model-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? "Fewer models" : `More models (${rest.length})`}
+          </button>
+        )}
         <button class="pill small model-more" onClick={() => save(null)}>Default</button>
       </span></div>
       {error && <div class="kv"><span class="meta">{error}</span></div>}

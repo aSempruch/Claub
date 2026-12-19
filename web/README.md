@@ -489,7 +489,8 @@ Where it differs from section 8:
   it (`DraftOwn` in `src/ui/DraftOwn.tsx`; test `e2e/ops.spec.ts`). The `GET /models` catalog is persisted
   in IndexedDB `meta` (`models`, `models_at`) for 6 hours (`MODELS_TTL_MS` in `src/ui/app.ts`), warmed when
   the app comes online, and re-pinned locally whenever `Settings.pinned_models` changes (`applyPinnedModels`),
-  so pickers draw immediately without waiting or shifting. Settings also configures per-model default effort
+  so pickers draw immediately without waiting or shifting. Settings' Pinned row is a picker like the others: the pinned
+  models, the rest behind "More models (N)" in a box that scrolls (Alan, 2026-12-19). Settings also configures per-model default effort
   levels (`Settings.model_efforts`, protocol 2.27, `PATCH /settings` merged per model id), and drafts + Topic
   Settings reflect the resolved default effort live (`resolveDefaultEffort`). Until the draft picks its own,
   the model and effort pills it will run on show chosen (the topic's model matched to a pill by `modelChoiceFor`;

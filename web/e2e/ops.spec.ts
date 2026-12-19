@@ -478,6 +478,10 @@ test("model pickers show the pinned models, the rest behind More, and Settings c
   await page.locator("#message-box").press("Escape");
   await keys(page, "Space", "u", "s");
   const pinned = page.getByRole("dialog", { name: "Settings" }).locator(".pinned-models");
+  // like every picker: the pinned ones, the rest behind More, expanded in a bounded box that scrolls
+  await expect(pinned.getByRole("button")).toHaveText(["Opus 5.5", "Sonnet 5", "Gemini 4 Neon", "More models (4)", "Default"]);
+  await pinned.getByRole("button", { name: "More models (4)" }).click();
+  await expect(pinned.locator(".model-choices")).toHaveCSS("overflow-y", "auto");
   await pinned.getByRole("button", { name: "Sonnet 5" }).click();
   await expect.poll(async () => (await control.get("/settings")).pinned_models).toEqual(["opus", "gemini-4-neon"]);
   await pinned.getByRole("button", { name: "Gemini 4 Carbon" }).click();

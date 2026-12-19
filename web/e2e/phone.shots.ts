@@ -72,6 +72,10 @@ for (const scheme of ["dark", "light"] as const) {
     await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     await page.waitForTimeout(200);
     await shot("settings");
+    // its models: the pinned ones, the rest behind More
+    await page.getByRole("dialog", { name: "Settings" }).locator(".pinned-models").scrollIntoViewIfNeeded();
+    await page.waitForTimeout(200);
+    await shot("settings-models");
     await context.close();
   });
 }
