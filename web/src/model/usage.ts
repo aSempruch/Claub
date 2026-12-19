@@ -54,7 +54,7 @@ export function usageView(frame: UsageFrame | null, now: number): WindowView[] {
 /**
  * Per-provider usage views (2.20). Falls back to a single unnamed group for older servers without `providers`.
  * A provider shows only while one of its windows is current: once every window it last reported has reset
- * (a backend not used since, like Gemini days later), there is nothing to show and it is left out.
+ * (a backend not used since, like Gemini days later), there is nothing to show and it is left out, Claude included.
  */
 export function providerUsageViews(frame: UsageFrame | null, now: number): ProviderView[] {
   if (!frame) return [];
@@ -74,7 +74,7 @@ export function providerUsageViews(frame: UsageFrame | null, now: number): Provi
       .filter((p) => p.windows.some((w) => w.resetsIn !== null));
   }
   const windows = windowsOf(frame.five_hour, frame.seven_day, now);
-  if (windows.length === 0) return [];
+  if (!windows.some((w) => w.resetsIn !== null)) return [];
   return [{ key: "claude", label: "Claude", badge: "C", observedAt: frame.observed_at, windows }];
 }
 

@@ -79,4 +79,17 @@ describe("usage meter", () => {
     };
     expect(providerUsageViews(multi, 1000).map((v) => v.key)).toEqual(["claude"]);
   });
+  it("leaves out Claude too once its windows have reset, and shows nothing when none is current", () => {
+    // Only Claude has reported (no providers).
+    expect(providerUsageViews(frame, 1000).map((v) => v.key)).toEqual(["claude"]);
+    expect(providerUsageViews(frame, 1000 + 4 * 86400)).toEqual([]);
+    const stale = {
+      ...frame,
+      providers: {
+        claude: { label: "Claude", five_hour: frame.five_hour, seven_day: frame.seven_day, observed_at: 900 },
+        codex: { label: "Codex", five_hour: { utilization: 0.1, resets_at: 2000 }, seven_day: null, observed_at: 900 },
+      },
+    };
+    expect(providerUsageViews(stale, 1000 + 4 * 86400)).toEqual([]);
+  });
 });
