@@ -538,3 +538,25 @@ test("a message sent while a turn runs keeps Send, as Send now, which interrupts
   await expect(now).toHaveCount(0);
   await expect(row(page, "conv", "never said")).toHaveCount(0);
 });
+
+test("a long picker keeps its tabs and its footer whole; only the list scrolls", async ({ page }) => {
+  await seedSmall();
+  const root = await control.root();
+  for (let i = 0; i < 40; i++) await control.createTopic(root.id, `Filler ${i}`);
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await open(page);
+  await keys(page, "Space", "f", "f");
+  const picker = page.locator(".picker");
+  await expect.poll(() => picker.locator(".pick").count()).toBeGreaterThan(40);
+  for (const part of [".tabs", ".pickerfoot"]) {
+    const el = picker.locator(part);
+    // nothing squashed: each is as tall as what it holds
+    expect(await el.evaluate((e) => e.scrollHeight - e.clientHeight)).toBe(0);
+  }
+  // every hint shows, none cut off at the right
+  const foot = picker.locator(".pickerfoot");
+  expect(await foot.evaluate((e) => [...e.children].every((c) => c.getBoundingClientRect().right <= e.getBoundingClientRect().right))).toBe(true);
+  await expect(foot).toContainText("Esc cancels");
+  const results = picker.locator(".results");
+  expect(await results.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
+});
