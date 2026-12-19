@@ -294,7 +294,7 @@ export interface ActivityItem {
   /** The MCP server name for an MCP tool. */
   server: string | null;
   label: string | null;
-  /** A path relative to the topic folder, a query, a command. */
+  /** A path relative to the topic folder, a query, a command: the whole of it on one line (at most 4000 characters, cut with an ellipsis; servers before 2026-12-19 cut it at 90). Show it on one line, ellipsized; all of it when the user expands the step. */
   detail: string | null;
   /** The tool writes. */
   changing: boolean;

@@ -34,12 +34,14 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from claude_assistant.discord.chunker import chunk_message
-from claude_assistant.turn_events import Narration, ToolInfo, ToolUse, TurnEvent, tool_info
+from claude_assistant.turn_events import Narration, ToolInfo, ToolUse, TurnEvent, preview, tool_info
 
 log = logging.getLogger(__name__)
 
 # Stays clear of Discord's 2000-character message limit.
 MESSAGE_LIMIT = 1900
+# The longest argument text on one call's line (the core's ``ToolInfo.detail`` is the whole of it).
+PREVIEW_CHARS = 90
 # Argument text shown on a line of grouped calls before the rest become "+N more".
 GROUP_PREVIEW_CHARS = 150
 # Lines of calls the step in progress shows below the summary of its earlier calls.
@@ -108,7 +110,7 @@ def _call(info: ToolInfo, subagent: bool) -> ToolCall:
     nested = "\N{DOWNWARDS ARROW WITH TIP RIGHTWARDS} " if subagent else ""
     # The detail goes in a code span; it has no backticks to end it.
     on = f" on {info.remote}" if info.remote else ""
-    return ToolCall(f"-# {nested}{icon} {info.label}{on}", info.detail, info.changing)
+    return ToolCall(f"-# {nested}{icon} {info.label}{on}", preview(info.detail, PREVIEW_CHARS), info.changing)
 
 
 def _narration(text: str) -> list[_Item]:

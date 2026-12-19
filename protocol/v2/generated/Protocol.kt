@@ -442,7 +442,7 @@ data class ActivityItem(
     /** The MCP server name for an MCP tool. */
     val server: String?,
     val label: String?,
-    /** A path relative to the topic folder, a query, a command. */
+    /** A path relative to the topic folder, a query, a command: the whole of it on one line (at most 4000 characters, cut with an ellipsis; servers before 2026-12-19 cut it at 90). Show it on one line, ellipsized; all of it when the user expands the step. */
     val detail: String?,
     /** The tool writes. */
     val changing: Boolean,

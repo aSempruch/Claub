@@ -3,7 +3,6 @@ from pathlib import Path
 
 import pytest
 
-from claude_assistant import turn_events
 from claude_assistant.discord import activity as discord_activity
 from claude_assistant.discord.activity import ToolProgress, describe_tool_call
 
@@ -29,7 +28,7 @@ def test_describe_cleans_and_truncates_previews() -> None:
     line = str(describe_tool_call("WebSearch", {"query": "a `b`\n\n  c " + "x" * 200}))
     preview = line.split(" `", 1)[1].rstrip("`")
     assert preview.startswith("a 'b' c x")
-    assert len(preview) == turn_events.DETAIL_CHARS
+    assert len(preview) == discord_activity.PREVIEW_CHARS
     assert preview.endswith("\N{HORIZONTAL ELLIPSIS}")
     assert "\n" not in line
 

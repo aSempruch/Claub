@@ -107,7 +107,9 @@ def test_a_tool_call_is_described_in_fields_without_markup(tmp_path) -> None:
     assert tool_info("mcp__hass__get_state", {"entity_id": "light.desk"}) == ToolInfo(
         "get_state", "hass", "hass.get_state", "light.desk", False)
     long = tool_info("Bash", {"command": "echo `date`\n" + "x" * 200})
-    assert long.detail.startswith("echo 'date' x") and len(long.detail) == DETAIL_CHARS
+    assert long.detail == "echo 'date' " + "x" * 200  # the whole command, so an expanded step shows all of it
+    huge = tool_info("Bash", {"command": "x" * (DETAIL_CHARS + 10)})
+    assert len(huge.detail) == DETAIL_CHARS and huge.detail.endswith("\N{HORIZONTAL ELLIPSIS}")
     assert tool_info("TodoWrite", {"todos": []}).detail == ""
 
 

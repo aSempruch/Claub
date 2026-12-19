@@ -17,8 +17,9 @@ from typing import Any
 
 from .providers import PROVIDERS
 
-# The longest ``ToolInfo.detail``.
-DETAIL_CHARS = 90
+# The longest ``ToolInfo.detail``: the whole command, query or path, which the apps show in full when a step
+# is expanded (Alan, 2026-12-19). A client with less room (Discord's one line) cuts it with ``preview``.
+DETAIL_CHARS = 4000
 # The argument that best says what a call is about, per built-in tool of every provider.
 _DETAIL_KEYS = {tool: key for provider in PROVIDERS for tool, key in provider.tool_detail_keys.items()}
 # Arguments that name a file (``path``: any other tool's).
@@ -132,11 +133,15 @@ def _remote_info(tool: str, args: dict) -> ToolInfo:
 
 
 def _one_line(value: Any) -> str:
-    """*value* on one short line with no backticks (so a client may show it as code; v2 has since 2.0), or empty."""
+    """*value* on one line with no backticks (so a client may show it as code; v2 has since 2.0), or empty."""
     if not isinstance(value, str) or not value.strip():
         return ""
-    value = re.sub(r"\s+", " ", value.replace("`", "'")).strip()
-    return value[:DETAIL_CHARS - 1] + "\N{HORIZONTAL ELLIPSIS}" if len(value) > DETAIL_CHARS else value
+    return preview(re.sub(r"\s+", " ", value.replace("`", "'")).strip(), DETAIL_CHARS)
+
+
+def preview(text: str, limit: int) -> str:
+    """*text* cut to *limit* characters, an ellipsis at the end when cut."""
+    return text[:limit - 1] + "\N{HORIZONTAL ELLIPSIS}" if len(text) > limit else text
 
 
 @dataclass(frozen=True)
