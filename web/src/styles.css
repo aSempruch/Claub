@@ -622,6 +622,10 @@ button.subagentcard:hover { border-color: var(--accent); }
 .shell.narrow .pane.home .panehead { border-bottom: 0; }
 .shell.narrow .panehead h1 { font-size: 26px; line-height: 32px; }
 .shell.narrow .panehead h2 { font-size: 17px; }
+/* The model and context under the title, not beside it (2026-12-19): the title gets the row up to call and menu. */
+.shell.narrow .convtitle { flex: 1; }
+.shell.narrow .convhead > .grow { display: none; }
+.shell.narrow .convtitle > .modelinfo { display: flex; width: fit-content; margin: 0 0 0 -6px; padding: 0 6px; }
 .shell.narrow .iconbtn { width: 40px; height: 40px; }
 .shell.narrow .section { padding: 22px 18px 8px 18px; }
 .shell.narrow .pins { padding-left: 18px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }

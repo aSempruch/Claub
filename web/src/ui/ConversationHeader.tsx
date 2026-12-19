@@ -33,6 +33,7 @@ function ModelInfo({ app, conv, topicModel }: { app: App; conv: Conversation; to
 
 /**
  * The conversation pane's top bar: Back (narrow), topic path, title, status chips, model info, call and menu.
+ * On a phone the model info is a line of its own under the title, so the title has the row (Alan, 2026-12-19).
  * A part of the path starts a new conversation in its topic (Alan, 2026-12-16).
  */
 export function ConversationHeader(props: { app: App; id: string; conv: Conversation | undefined; pending: Outgoing | undefined }) {
@@ -58,9 +59,10 @@ export function ConversationHeader(props: { app: App; id: string; conv: Conversa
           {conv?.ephemeral && <span class="chip" title="Not in Recent; deleted a day after it goes quiet unless kept">ephemeral</span>}
           {conv?.ephemeral && <button class="pill small" data-keep onClick={() => app.run(() => app.requests.patchConversation(conv.id, { ephemeral: false }))}>Keep</button>}
         </div>
+        {conv && !app.wide && <ModelInfo app={app} conv={conv} topicModel={topicModel} />}
       </div>
       <span class="grow" />
-      {conv && <ModelInfo app={app} conv={conv} topicModel={topicModel} />}
+      {conv && app.wide && <ModelInfo app={app} conv={conv} topicModel={topicModel} />}
       {conv && app.canCall({ conversationId: conv.id }) && (
         <IconButton label="Call (Space v v) · hold to pick its model" onClick={() => app.act("call", null, { convId: conv.id })} onHold={() => app.act("call-voice-model", null, { convId: conv.id })}><Phone size={16} /></IconButton>
       )}

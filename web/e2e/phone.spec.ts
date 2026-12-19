@@ -390,7 +390,7 @@ test("on a long reply, the up button puts Alan's message, and the reply's start,
 // 2026-12-17, on Alan's phone: a day-old stamp ("Wed Dec 16, 22:57") beside a reply squeezed it into the left
 // half, a bubble whose stamp wrapped sat at the left, a long path ran over the model, call and menu, and the usage
 // meter was at the strip's left end where he wants it at the right.
-test("a message's time is on its own line under it; the path stays beside the title; the meter is at the right", async ({ page }) => {
+test("a message's time is on its own line under it; the model is under the title; the meter is at the right", async ({ page }) => {
   const s = await seedSmall();
   await control.machine("playground", "Playground"); // the tab strip and its meter
   const deep = await control.post("/topics", { parent_id: s.id("Roth IRA"), title: "Index funds with a long name" });
@@ -408,11 +408,14 @@ test("a message's time is on its own line under it; the path stays beside the ti
   const [mineBox, bubble, mineWhen] = await Promise.all([mine.boundingBox(), mine.locator(".bubble").boundingBox(), mine.locator(".when").boundingBox()]);
   expect(mineBox!.x + mineBox!.width - (bubble!.x + bubble!.width)).toBeLessThan(30); // at the right
   expect(mineWhen!.y).toBeGreaterThanOrEqual(bubble!.y + bubble!.height - 1);
-  // the path is cut at the title column, not drawn over the header's buttons
-  const path = (await page.locator(".convhead .pathline").boundingBox())!;
-  const model = (await page.locator(".convhead .modelinfo").boundingBox())!;
-  const clipped = await page.locator(".convhead .pathline > .path").evaluate((el) => el.getBoundingClientRect().right);
-  expect(Math.min(path.x + path.width, clipped)).toBeLessThanOrEqual(model.x + 1);
+  // the model and context sit on their own line under the title, so the title runs to the call and menu buttons
+  // (Alan, 2026-12-19: on a phone they fought over one row and the title was cut to a word)
+  const [title, model, menu] = await Promise.all([page.locator(".convhead h2").boundingBox(),
+    page.locator(".convhead .modelinfo").boundingBox(), page.getByRole("button", { name: "Conversation menu" }).boundingBox()]);
+  expect(model!.y).toBeGreaterThanOrEqual(title!.y + title!.height - 1);
+  await expect(page.locator(".convhead h2")).toHaveJSProperty("scrollWidth", await page.locator(".convhead h2").evaluate((el) => el.clientWidth));
+  const column = (await page.locator(".convhead .convtitle").boundingBox())!;
+  expect(menu!.x - (column.x + column.width)).toBeLessThan(80); // only the call button between them
   await noSideways(page);
   // the usage meter at the tab strip's right end, after the tabs
   await page.getByRole("button", { name: "Back" }).tap();

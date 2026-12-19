@@ -204,7 +204,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   unpins it (`PATCH pinned_links` with the rest). Rules: `src/model/pinned.ts`; tests
   `tests/pinned.test.ts`, `e2e/pinned.spec.ts` (fake: `POST /_test/pinned_links`).
 - **Model and context** (2.17, Alan's request 2026-12-04): a conversation's header shows, at the right of
-  its title, the model its next turn runs on (its own `model_override`, else its topic's model; the last
+  its title (on a phone on its own line under the title, so the title has the row; Alan 2026-12-19), the model its next turn runs on (its own `model_override`, else its topic's model; the last
   turn's exact `Conversation.model` when that is the same model: `headerModel`), after its provider's mark in gray (`ProviderMark`, as in the usage meter; Alan 2026-12-19), named as people say it
   (`Opus 5.5`, `opus` → `Opus`), so a model picked mid-conversation shows at once (Alan 2026-12-13), with its
   effort override or the default effort its own model brought, and how full its context window was
