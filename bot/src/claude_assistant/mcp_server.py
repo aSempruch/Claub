@@ -34,7 +34,7 @@ from claude_assistant.store import Store
 log = logging.getLogger(__name__)
 
 # Optional callback: (agent_name, message) -> Awaitable[None]
-NotifyCallback = Callable[[str, str], Awaitable[None]] | None
+NotifyCallback = Callable[..., Awaitable[None]] | None  # (agent, text, *, failure=True)
 
 # ---------------------------------------------------------------------------
 # Schedule density constants
@@ -270,7 +270,7 @@ async def _create_schedule(
     shot_label = "one-shot " if one_shot else ""
     msg = f"Schedule created: {shot_label}`{cron}` — {prompt}"
     if notify and not one_shot:
-        await notify(agent, msg)
+        await notify(agent, msg, failure=False)
     return f"Created schedule {entry['id']}: {prompt!r} at {cron}"
 
 

@@ -148,7 +148,10 @@ class Connector(Protocol):
 
     async def has_conversation(self, agent: str, conversation_id: str) -> bool: ...
 
-    async def notify(self, agent: str, text: str) -> None: ...
+    async def notify(self, agent: str, text: str, *, failure: bool = True) -> None:
+        """Tell the user *text* about *agent*'s work outside any conversation: a failure (a scheduled task failed),
+        or with ``failure=False`` just news (a schedule was created)."""
+        ...
 
     async def alert(self, agent: str, text: str) -> None:
         """Tell the user something about Claub itself (``ClaubCore.alert``), from *agent*."""

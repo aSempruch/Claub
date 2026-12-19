@@ -342,14 +342,15 @@ class AppConnector:
             return None
         return self._new_conversation(agent, "chat", "", title=NOTICE_CONVERSATION_TITLE)
 
-    async def notify(self, agent: str, text: str) -> None:
-        """Store *text* as a ``failure`` notice (a scheduled task failed, say) for *agent*, and push it.
+    async def notify(self, agent: str, text: str, *, failure: bool = True) -> None:
+        """Store *text* as a ``failure`` notice (a scheduled task failed, say) for *agent*, or a ``note`` (a schedule
+        was created) with ``failure=False``, and push it.
 
         The core sends these here only when the app is ``home`` (an instance without Discord).
         """
         conversation_id = self._notice_conversation(agent)
         if conversation_id is not None:
-            self._push_in_background(self._store(conversation_id, "notice", text, notice="failure"))
+            self._push_in_background(self._store(conversation_id, "notice", text, notice="failure" if failure else "note"))
 
     async def alert(self, agent: str, text: str) -> None:
         """A notice about Claub itself for *agent* (``_notice_conversation``).
