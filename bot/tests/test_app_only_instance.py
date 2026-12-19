@@ -134,6 +134,11 @@ def test_a_failure_notice_reaches_the_app_and_is_pushed(h) -> None:
     assert [m.shown for m in _notices(h)] == ["Scheduled task failed: boom", "Scheduled task failed again"]
 
 
+def test_a_notice_that_is_not_a_failure_is_a_note(h) -> None:
+    h.run(h.core.notify, "main", "Schedule created: `0 9 * * *` — morning", failure=False)
+    assert [(m.shown, m.notice) for m in _notices(h)] == [("Schedule created: `0 9 * * *` — morning", "note")]
+
+
 def test_a_reminder_escalates_to_a_call_on_the_phone(h) -> None:
     assert h.app.outreach_ready()
     r = h.run(h.core.reach_engine.reach_user, "main", "Flight in an hour", step=Step.CALL, reminder=True, top_step=None)

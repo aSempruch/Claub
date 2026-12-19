@@ -1053,7 +1053,7 @@ class DiscordConnector:
         """Discord has no steps: the reach server is never mounted for it, and the core posts there instead."""
         raise NotImplementedError("Discord does not deliver reminders")
 
-    async def notify(self, agent: str, text: str) -> None:
+    async def notify(self, agent: str, text: str, *, failure: bool = True) -> None:
         channel_id = self.core.runtime.channel_of(agent, self.name)
         if not channel_id:
             return

@@ -646,9 +646,10 @@ class ClaubCore:
         """Tell an agent's user (its channel) which one-shots never fired; it has no heartbeat to be told at."""
         await self.notify(agent, missed_one_shots_text(missed, for_user=True))
 
-    async def notify(self, agent: str, text: str) -> None:
-        """Post *text* where the user reaches *agent*, outside any conversation (``home``)."""
-        await self.home.notify(agent, text)
+    async def notify(self, agent: str, text: str, *, failure: bool = True) -> None:
+        """Post *text* where the user reaches *agent*, outside any conversation (``home``); ``failure=False`` for
+        news that is not a failure (``Connector.notify``)."""
+        await self.home.notify(agent, text, failure=failure)
 
     async def alert(self, text: str) -> None:
         """Tell the user something about Claub itself (a health notice), from the default agent.

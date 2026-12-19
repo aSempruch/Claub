@@ -129,7 +129,7 @@ async def test_voice_join_and_notices_go_to_discord(core, discord_fake, app) -> 
     app.prepare_voice_call.assert_not_awaited()
 
     await core.notify("main", "Agent `main` died.")
-    discord_fake.notify.assert_awaited_once_with("main", "Agent `main` died.")
+    discord_fake.notify.assert_awaited_once_with("main", "Agent `main` died.", failure=True)
     app.notify.assert_not_awaited()
 
 

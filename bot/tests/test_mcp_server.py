@@ -246,6 +246,17 @@ async def test_delete_schedule_calls_store_and_scheduler(
 
 
 @pytest.mark.asyncio
+async def test_create_schedule_announces_itself_as_a_note_not_a_failure(
+    store: ScheduleStore, scheduler: MagicMock
+) -> None:
+    notify = AsyncMock()
+    server = create_mcp_server(store, scheduler, notify=notify, auth=harness_auth())
+    tool = await server.get_tool("create_schedule")
+    await tool.fn(cron="0 9 * * 1", prompt="weekly check", one_shot=False, request=harness_request("main"))
+    notify.assert_awaited_once_with("main", "Schedule created: `0 9 * * 1` — weekly check", failure=False)
+
+
+@pytest.mark.asyncio
 async def test_delete_schedule_posts_no_notification(
     store: ScheduleStore, scheduler: MagicMock
 ) -> None:

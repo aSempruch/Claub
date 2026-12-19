@@ -188,7 +188,7 @@ async def test_scheduled_turn_needs_a_reachable_agent(core, fake) -> None:
 async def test_scheduled_failure_is_reported_through_the_connector(core, fake) -> None:
     core.runtime.run_turn = AsyncMock(side_effect=RuntimeError("agent crashed"))
     await core.scheduled_turns.handle_scheduled("main", "check")
-    fake.notify.assert_awaited_once_with("main", "Scheduled task failed: agent crashed")
+    fake.notify.assert_awaited_once_with("main", "Scheduled task failed: agent crashed", failure=True)
     fake.post_new_conversation.assert_not_awaited()
 
 
