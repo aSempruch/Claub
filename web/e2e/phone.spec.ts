@@ -115,6 +115,26 @@ test("long code and tool lines scroll inside their own blocks; the page never sc
   expect(await pre.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
 });
 
+test("a picture sent into a running turn sits at the right among its steps", async ({ page }) => {
+  const s = await seedSmall();
+  await control.script(s.plan.id, [{ outcome: "reply", text: "ok", run_s: 16, activity: [{ say: "Looking." }, { tool: "Read", detail: "notes.md" }, { say: "Still looking." }] }]);
+  await open(page, `/#/c/${s.plan.id}`);
+  await page.getByRole("textbox", { name: "Message" }).fill("look");
+  await page.getByRole("button", { name: "Send" }).tap();
+  await expect(page.locator("[data-live] .liveitem").first()).toBeVisible();
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
+  await page.getByTestId("attach-input").setInputFiles({ name: "layout.png", mimeType: "image/png", buffer: png });
+  await expect(page.getByLabel("Files to send").locator(".pickedfile.ready")).toHaveCount(1);
+  await page.getByRole("button", { name: "Send" }).tap();
+  const thumb = page.locator("[data-live] [data-steer]").getByRole("button", { name: "layout.png" });
+  await expect(thumb.locator("img")).toBeVisible();
+  const screen = page.viewportSize()!.width;
+  const box = (await thumb.boundingBox())!;
+  expect(box.x + box.width).toBeGreaterThan(screen * 0.8); // Alan's side, like his other messages
+  await noSideways(page);
+  await page.screenshot({ path: "test-results/phone-steer-picture.png" });
+});
+
 test("a secret request is docked above the message box, fits the screen and stays in view", async ({ page }) => {
   const s = await seedSmall();
   const long = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a long answer.`).join("\n\n");

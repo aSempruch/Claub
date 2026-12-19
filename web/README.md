@@ -296,8 +296,9 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
 - **Steered messages** (a send that joined the running turn) are drawn among that turn's live steps,
   before the first step that came after them (`at`), not under the message that started the turn;
   when the turn ends they return to the thread, and the turn's unfolded steps show them in place too
-  (Alan, 2026-11-28; `model/steps.ts`, as the Android app). Tests: `tests/steps.test.ts`,
-  `e2e/more.spec.ts` "a message sent into a running turn…".
+  (Alan, 2026-11-28; `model/steps.ts`, as the Android app). A steered message's files show with it there,
+  as in the thread (a picture alone was an empty bubble, 2026-12-19). Tests: `tests/steps.test.ts`,
+  `e2e/more.spec.ts` "a message sent into a running turn…" and "a picture sent into a running turn…".
 - **Read marks** follow what is on screen (the conversation open, the window focused); they wait
   for a connection like sends do. **Drafts** are kept per conversation.
 - **Offline:** Home, the tree and every conversation opened before are readable; sends queue.

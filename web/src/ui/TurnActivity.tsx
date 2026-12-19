@@ -4,6 +4,7 @@ import type { ActivityItem, Message } from "@protocol";
 import { activityLine, elapsed } from "../model/fmt.ts";
 import { inlineSteers, liveTurnShown, stepsSpanSeconds, toolCategory, turnSteers, withSteers } from "../model/steps.ts";
 import type { App, ConvRow } from "./app.ts";
+import { Attachments } from "./Attachments.tsx";
 import { DictatingRow } from "./Dictation.tsx";
 import { useLiveReply, useTick } from "./hooks.ts";
 import { Chevron, EditIcon, FileDoc, Globe, Layers, Plug, Search, Server, Spark, Terminal } from "./icons.tsx";
@@ -54,9 +55,9 @@ function ToolIcon(props: { item: ActivityItem }) {
  * latest one in full text colour, earlier ones gray), and consecutive tool calls connected on a
  * hairline rail with monochrome category icons, amber nodes for writes, and a live spinning ring
  * + shimmer on the step currently under way. A click on a tool row expands its full detail.
- * `steers` are messages sent into the turn while it ran: each is drawn where it came in.
+ * `steers` are messages sent into the turn while it ran: each is drawn where it came in, with its files.
  */
-export function TurnSteps(props: { items: ActivityItem[]; running?: boolean; steers?: Message[] }) {
+export function TurnSteps(props: { app: App; items: ActivityItem[]; running?: boolean; steers?: Message[] }) {
   const { items, running } = props;
   let latest = -1;
   items.forEach((item, i) => { if (item.kind === "narration") latest = i; });
@@ -70,7 +71,7 @@ export function TurnSteps(props: { items: ActivityItem[]; running?: boolean; ste
       {entries.map((entry, e) => {
         if (entry.kind === "steer") {
           const m = entry.message;
-          return <div class="step-steer" key={"s:" + m.id} data-steer><div class="bubble">{m.text}</div><div class="sendstate">joined the running turn</div></div>;
+          return <div class="step-steer" key={"s:" + m.id} data-steer>{(m.text || !m.attachments.length) && <div class="bubble">{m.text}</div>}{m.attachments.length > 0 && <Attachments app={props.app} attachments={m.attachments} />}<div class="sendstate">joined the running turn</div></div>;
         }
         const { item, index: i } = entry;
         return item.kind === "narration"
@@ -119,7 +120,7 @@ export function ActivityFold(props: { app: App; message: Message }) {
         {dur !== null && <span class="fold-dur">{elapsed(dur)}</span>}
         <Chevron open={open} size={12} />
       </button>
-      {open && a && <TurnSteps items={a.items} steers={turnSteers(props.app.store.messages.get(props.message.conversation_id) ?? [], props.message.turn_id)} />}
+      {open && a && <TurnSteps app={props.app} items={a.items} steers={turnSteers(props.app.store.messages.get(props.message.conversation_id) ?? [], props.message.turn_id)} />}
     </div>
   );
 }
@@ -153,7 +154,7 @@ export function LiveTurn(props: { app: App; convId: string; waiting: ConvRow[] }
       {(steps.length > 0 || steers.length > 0 || props.waiting.length > 0) && (
         <div class="livesteps">
           {hidden > 0 && <button class="earlier" onClick={(e) => { e.stopPropagation(); setAll(true); }}>{hidden} earlier step{hidden === 1 ? "" : "s"}</button>}
-          <TurnSteps items={steps.slice(hidden)} steers={steers} running={state === "working"} />
+          <TurnSteps app={app} items={steps.slice(hidden)} steers={steers} running={state === "working"} />
           {props.waiting.map((w) => w.kind === "dictating" && <DictatingRow key={w.key} text={w.text} typed={w.typed} step />)}
         </div>
       )}

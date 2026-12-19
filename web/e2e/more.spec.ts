@@ -322,6 +322,29 @@ test("a message sent into a running turn is drawn among its steps, where it came
   await page.screenshot({ path: "test-results/steer-done.png" });
 });
 
+test("a picture sent into a running turn shows among its steps", async ({ page }) => {
+  const s = await seedSmall();
+  await open(page, `/#/c/${s.plan.id}`);
+  await control.script(s.plan.id, [
+    { outcome: "reply", text: "Seen it.", run_s: 16, activity: [{ say: "Looking." }, { tool: "Read", detail: "notes.md" }, { say: "Still looking." }] },
+  ]);
+  await keys(page, "i");
+  await page.keyboard.type("look at this");
+  await keys(page, "Enter");
+  const live = page.locator("[data-live]");
+  await expect(live.locator(".liveitem")).toHaveCount(1);
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
+  await page.getByTestId("attach-input").setInputFiles([{ name: "layout.png", mimeType: "image/png", buffer: png }]);
+  await expect(page.getByLabel("Files to send").locator(".pickedfile.ready")).toHaveCount(1);
+  await page.getByRole("button", { name: "Send" }).click();
+  const steer = live.locator("[data-steer]");
+  await expect(steer.getByRole("button", { name: "layout.png" }).locator("img")).toBeVisible();
+  await expect(steer.locator(".bubble")).toHaveCount(0); // no empty bubble for a message of only a picture
+  // after a reload, too
+  await page.reload();
+  await expect(page.locator("[data-live] [data-steer]").getByRole("button", { name: "layout.png" }).locator("img")).toBeVisible();
+});
+
 test("topics reorder among their siblings: Move up in the row menu, or drag a row onto another", async ({ page }) => {
   await seedSmall();
   await open(page);

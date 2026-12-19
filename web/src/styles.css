@@ -399,6 +399,7 @@ button.subagentcard:hover { border-color: var(--accent); }
 /* A message Alan sent into the running turn, where it came in among the steps. */
 .step-steer { display: grid; justify-items: end; margin: 10px 0 8px auto; max-width: 78%; font-family: var(--sans); color: var(--text); }
 .step-steer .bubble { text-align: left; }
+.step-steer .attachments, .shell.narrow .step-steer .attachments { margin-left: 0; justify-content: flex-end; }
 .livesteps .earlier { font: 400 12px/18px var(--mono); color: var(--text-3); padding: 0 0 8px 18px; }
 .livesteps .earlier:hover { color: var(--text-2); }
 .summarised .summary { cursor: pointer; }
