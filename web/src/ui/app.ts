@@ -2,7 +2,7 @@
 // is folded) and every action, by the ids of `keys/keymap.ts`. The components draw this and call
 // `act`; the key engine calls `act` too, so the mouse and the keyboard do the same things.
 import type { Attachment, Conversation, Message, ModelOption, PathSegment, PinKind, Topic } from "@protocol";
-import { VOICE_EFFORT } from "../model/modelinfo.ts";
+import { VOICE_EFFORT, headerModel, modelProvider } from "../model/modelinfo.ts";
 import { startsRun } from "../model/runs.ts";
 import { inlineSteers } from "../model/steps.ts";
 import { BrowserCallAudio } from "../call/audio.ts";
@@ -705,6 +705,16 @@ export class App {
 
   conversation(id: string | null = this.convId): Conversation | undefined {
     return id ? this.store.conversations.get(id) : undefined;
+  }
+
+  /** Whose model the open conversation's next turn runs on (`modelProvider`, as its top bar names it; a draft's is
+   *  its topic's): the usage meter colors that provider's mark. Null with no conversation open or an unknown model. */
+  convProvider(): ReturnType<typeof modelProvider> {
+    if (!this.convId) return null;
+    const conv = this.conversation();
+    const topicModel = this.store.topics.get(this.convTopicId() ?? "")?.resolved?.model?.value;
+    const model = headerModel(conv?.model_override, conv?.model, typeof topicModel === "string" ? topicModel : null);
+    return model ? modelProvider(model) : null;
   }
 
   /** The topic the open conversation pane belongs to (also for a draft). */
