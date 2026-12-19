@@ -471,8 +471,10 @@ Where it differs from section 8:
   already on one of its rows (Recent, a pin) stays there (`App.followInHome`). Every row of the open
   conversation has its title in the accent and a thin accent edge, wherever the cursor is (`open` in `RowShell`).
 - **A busy topic shows only what is recent** (`treeConversations` in `src/model/tree.ts`). A topic
-  with more than five live conversations lists only those active in the last four hours, plus any
-  with a mark, pinned, or open; with five or fewer it lists them all. A "Show older (N)" row under
+  with more than five live conversations always lists those that need Alan, run or wait to send, the
+  pinned one and the open one; unread ones and those active in the last four hours only fill it up to
+  five rows, newest first (Alan, 2026-12-19: a day's worth of recent ones was too many). With five or
+  fewer it lists them all. A "Show older (N)" row under
   its conversations adds five at a time: first the live ones left out, then the topic's older
   conversations (no longer live), paged in from the server as they run out. N is what is left, from
   the topic's `older` count. What was added is kept while the tab lives.
