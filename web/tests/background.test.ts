@@ -15,7 +15,7 @@ describe("background tasks", () => {
 
   it("read as one task with its time, or a count with the oldest's", () => {
     const one = conversation("c", "t", { background_tasks: [task("npm run dev", 1000)] });
-    expect(backgroundLine(one, 1000 + 725)).toBe("npm run dev · 12m");
+    expect(backgroundLine(one, 1000 + 725)).toBe("1 in background · 12m");
     const two = conversation("c", "t", { background_tasks: [task("a", 1000), task("b", 5000)] });
     expect(backgroundLine(two, 1000 + 7500)).toBe("2 in background · 2h 05m");
     expect(backgroundLine(conversation("c", "t"), 0)).toBeNull();

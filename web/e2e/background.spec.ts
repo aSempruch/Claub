@@ -12,7 +12,7 @@ test("a conversation running background tasks is in Recent and lists them", asyn
 
   const now = Date.now() / 1000;
   await control.background(convId, [{ id: "b1", description: "npm run dev", kind: "local_bash", started_at: now - 725 }]);
-  await expect(runRow.locator(".background")).toHaveText(/^npm run dev · 1[23]m$/);
+  await expect(runRow.locator(".background")).toHaveText(/^1 in background · 1[23]m$/);
 
   await control.background(convId, [
     { id: "b1", description: "npm run dev", kind: "local_bash", started_at: now - 725 },

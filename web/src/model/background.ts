@@ -33,10 +33,10 @@ export function ranFor(s: number): string {
   return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m`;
 }
 
-/** A row's words for them: the one task and how long it has run, or how many and the oldest's time; null for none. */
+/** A row's words for them: how many and the oldest's time, never a task's own words (a long command pushed the topic path off a phone's row; Alan, 2026-12-19); null for none. */
 export function backgroundLine(c: Conversation, now: number): string | null {
   const tasks = backgroundTasks(c);
   if (tasks.length === 0) return null;
   const oldest = ranFor(now - tasks[0].started_at);
-  return tasks.length === 1 ? `${tasks[0].description} · ${oldest}` : `${tasks.length} in background · ${oldest}`;
+  return `${tasks.length} in background · ${oldest}`;
 }
