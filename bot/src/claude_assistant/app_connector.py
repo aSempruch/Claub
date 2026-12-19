@@ -708,6 +708,7 @@ class AppConnector:
         steerable: bool = True, said: str | None = None, label: str | None = None, clear_count: int | None = None,
         decided: asyncio.Future | None = None, on_text: Callable[[str], None] | None = None,
         on_stored: Callable[[Message], None] | None = None, on_turn: Callable[[int | None], None] | None = None,
+        source: str | None = None,
     ) -> TurnOutcome:
         """Run one turn in the conversation and store how it ended.
 
@@ -749,7 +750,7 @@ class AppConnector:
                     agent, conversation_id, prompt, kind=kind, said=said,
                     steerable=steerable, label=label, clear_count=clear_count,
                     on_steer=on_steer, on_start=on_start, on_event=on_event, record_user=False,
-                    on_turn=on_turn_logged,
+                    on_turn=on_turn_logged, source=source,
                 )
             finally:
                 self._keep_activity(conversation_id, live)
@@ -783,6 +784,7 @@ class AppConnector:
 
     async def _start_turn(
         self, agent: str, conversation_id: str, prompt: str, *, kind: str, clear_count: int,
+        source: str | None = None,
     ) -> tuple[bool, bool, int | None]:
         """Start a chat turn in the background; return (queued, steered, its turn's id) once the steer is decided.
 
@@ -795,6 +797,7 @@ class AppConnector:
         turns: list[int | None] = []
         task = self._spawn(self._turn(
             agent, conversation_id, prompt, kind=kind, clear_count=clear_count, decided=decided, on_turn=turns.append,
+            source=source,
         ))
         await asyncio.wait({decided, task}, return_when=asyncio.FIRST_COMPLETED)
         steered = decided.done() and decided.result()
@@ -957,7 +960,7 @@ class AppConnector:
         if self.store.conversations.mark_read(conversation_id, message.id):
             self._was_read(conversation_id)
         queued, steered, turn_id = await self._start_turn(
-            agent, conversation_id, prompt, kind=kind, clear_count=clear_count)
+            agent, conversation_id, prompt, kind=kind, clear_count=clear_count, source=message.source)
         return Accepted(message, queued, steered, turn_id)
 
     async def _mark_replied(self, conversation_id: str) -> None:

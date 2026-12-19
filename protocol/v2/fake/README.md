@@ -17,6 +17,8 @@ uv run --project protocol/v2/fake python protocol/v2/fake/fake_claub.py --port 9
   `Investing` (model `sonnet`) with `Roth IRA` and `Taxes` (colour `pink`). Top-level topics
   get palette colours in order (`red`, `orange`, `amber`, `green`); seeded topic ids are
   readable (`t_main`, `t_roth_ira`), but clients must not rely on any id.
+- It holds one embed (2.40), `sample`, in Main: `GET /embeds` lists it, and its routes find or make a
+  conversation per key and send into it (source `embed`). It asks no embedding app for context or replies.
 - A turn with no script runs 0.3 s, shows one `Read` activity item, streams `reply_delta`
   frames and replies `echo: <the turn's messages>`. Eight turns run at once; more queue.
 - Pushes are not sent; each one the notification rules would send is recorded

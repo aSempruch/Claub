@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 39}
+PROTOCOL = {"major": 2, "minor": 40}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
@@ -52,6 +52,7 @@ FEATURES = [
     "continuation_switch",
     "speech",
     "prepare",
+    "embeds",
 ]
 TOPIC_CAP = 4096  # TOPIC.md bytes: a write may not take a file over it, or grow one already over it
 CAPABILITIES = ["calls", "ask", "speech", "dictate", "dictate_resume", "dictate_marks", "webpush", "instructions", "prepare", "route",
@@ -87,6 +88,8 @@ SEED = [  # (title, parent title, own settings); the root holds them and takes n
     ("Main", None, {}), ("Research", None, {}), ("Shopping", None, {}), ("Investing", None, {"model": "sonnet"}),
     ("Roth IRA", "Investing", {}), ("Taxes", "Investing", {"color": "pink", "emoji": "🧾"}),
 ]
+# The seeded embeds (2.40): name -> the title of its topic. The fake asks no embedding app for context or replies.
+SEED_EMBEDS = {"sample": "Main"}
 
 
 # A schedule's `summary`: a copy of bot/src/claude_assistant/schedule_words.py (keep the two the same).
@@ -306,6 +309,7 @@ class State:
             by_title[title] = self._topic(title, p, dict(own), t, tid="t_" + title.lower().replace(" ", "_"))
         for rec in self.topics.values():
             self.stamp(rec)
+        self.embeds = {name: by_title[title]["id"] for name, title in SEED_EMBEDS.items()}
         self.stamp(self.pins)
         self.stamp(self.settings)
 
@@ -529,7 +533,7 @@ class State:
                 "effort_override": c.get("effort_override"),
                 "ephemeral": bool(c.get("ephemeral")),
                 "context_pct": c.get("context_pct"),
-                "model": c.get("model"), "links": {},
+                "model": c.get("model"), "links": dict(c.get("links") or {}),
                 "created_at": c["created_at"], "seq": c["seq"]}
 
     def settle(self) -> None:
@@ -1750,6 +1754,55 @@ async def post_message(request: web.Request) -> web.Response:
     metas = resolve_attachments(s, ids)
     msg = user_send(s, conv, text, metas, client_id, source_of(request))
     return ok({"message": dict_message(msg), **msg["_answer"]}, 201)
+
+
+def embed_conversation(s: State, name: str, key: str, title: Any) -> tuple[dict, bool]:
+    """(the conversation embed *name* links to *key*, whether it was made now; 2.40)."""
+    if name not in s.embeds:
+        raise Refusal(404, "unknown_embed", f"there is no embed {name}")
+    if not key.strip() or len(key) > 200:
+        raise Refusal(400, "bad_request", "a key is 1 to 200 characters")
+    if title is not None and not isinstance(title, str):
+        raise Refusal(400, "bad_request", "title has the wrong type")
+    for conv in s.conversations.values():
+        if (conv.get("links") or {}).get(name) == key:
+            return conv, False
+    topic = s.topics[s.embeds[name]]
+    if topic["state"] == "closed":
+        raise Refusal(409, "topic_closed", "the topic is closed")
+    title = (title or "").strip() or key
+    conv = s.new_conversation(topic["id"], title, "chat", provisional=False)
+    conv["links"] = {name: key}
+    s.stamp(conv)
+    return conv, True
+
+
+async def get_embeds(request: web.Request) -> web.Response:
+    s = S(request)
+    return ok({"embeds": [{"name": name, "topic_id": tid} for name, tid in sorted(s.embeds.items())]})
+
+
+async def put_embed_conversation(request: web.Request) -> web.Response:
+    s = S(request)
+    body = await body_of(request)
+    conv, made = embed_conversation(s, request.match_info["name"], request.match_info["key"], body.get("title"))
+    return ok(s.conversation_json(conv), 201 if made else 200)
+
+
+async def post_embed_message(request: web.Request) -> web.Response:
+    """As `POST /conversations/{id}/messages` into the embed's conversation for the key, its source `embed`."""
+    s = S(request)
+    body = await body_of(request)
+    conv, _ = embed_conversation(s, request.match_info["name"], request.match_info["key"], body.get("title"))
+    client_id = want(body, "client_id", str)
+    text = want(body, "text", str)
+    if (prior := by_client_id(s, client_id)) is not None:
+        if not same_send(prior, conv["id"], text, []) or "_routed" in prior:
+            raise Refusal(409, "client_id_reused", "that client_id was used for another message")
+        return ok({"conversation": s.conversation_json(conv), "message": dict_message(prior), **prior["_answer"]})
+    s.take_message(conv)
+    msg = user_send(s, conv, text, [], client_id, "embed")
+    return ok({"conversation": s.conversation_json(conv), "message": dict_message(msg), **msg["_answer"]}, 201)
 
 
 async def get_messages(request: web.Request) -> web.Response:
@@ -3336,6 +3389,9 @@ def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Appli
         web.get(f"{a}/conversations/{{id}}/subagents/{{subagent}}", get_subagent),
         web.get(f"{a}/conversations/{{id}}/messages", get_messages),
         web.post(f"{a}/conversations/{{id}}/messages", post_message),
+        web.get(f"{a}/embeds", get_embeds),
+        web.put(f"{a}/embeds/{{name}}/conversations/{{key}}", put_embed_conversation),
+        web.post(f"{a}/embeds/{{name}}/conversations/{{key}}/messages", post_embed_message),
         web.post(f"{a}/uploads", upload), web.get(f"{a}/attachments/{{id}}", get_attachment),
         web.get(f"{a}/messages/{{id}}/speech", get_speech),
         web.get(f"{a}/search", search),

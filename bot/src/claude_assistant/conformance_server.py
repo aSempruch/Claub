@@ -10,7 +10,7 @@ start never has any of this: ``/_test`` exists only in this module.
 
 ``POST /_test/reset`` builds a fresh instance (a new database under
 ``--data``) with the seeded tree: the root, the top-level topics Main,
-Research and Investing, and Investing's child Roth IRA; no conversations.
+Research and Investing, and Investing's child Roth IRA; no conversations; the embed ``sample`` in Main.
 ``GET /_test/features`` lists what this server implements; a case needing
 anything else is skipped (``tests/test_conformance.py`` pins the set).
 """
@@ -65,6 +65,7 @@ FEATURES = (
     "top_level", "instructions",
     "devices", "presence", "pushes",
     "search", "schedules", "reminders", "calls", "ask", "speech", "dictate", "dictate_resume", "prepare",
+    "embeds",
 )
 # The test clock: added to the real time everywhere in this process (POST /_test/clock).
 _CLOCK = [0.0]
@@ -76,6 +77,8 @@ def _test_time() -> float:
 TOP_LEVEL = ("Main", "Research", "Investing")
 CHILDREN = (("investing", "Roth IRA"),)
 MIN_CLIENTS = {"conformance": 1}
+# The embed every reset holds (2.40): name -> the label of its topic; no context or replies endpoint.
+EMBEDS = {"sample": "main"}
 
 
 class Instance:
@@ -85,21 +88,24 @@ class Instance:
                  router: ScriptedRouter | None = None, pushes: list[dict] | None = None) -> None:
         self.data, self.token, self.process_slots = data, token, process_slots
         data.mkdir(parents=True, exist_ok=True)
-        self.config = AssistantConfig(
-            app_enabled=True, app_min_clients=dict(MIN_CLIENTS), max_processes=process_slots,
-        )
         self.store = Store.open(data / "claub.sqlite3")
-        runtime = AgentRuntime(
-            config=self.config, layout=Layout.open(data, self.store), store=self.store, config_dir=None,
-            mcp_config=None, all_skills=[],
-            process_factory=lambda agent, conv, **_: ScriptedProcess(agent, conv, scripts),
-        )
+        layout = Layout.open(data, self.store)  # the root, which the topics go under
         for title in TOP_LEVEL:
             if self.store.topics.by_agent(title.lower()) is None:
                 self.store.topics.create_top_level(title, actor="seed")
         for agent, title in CHILDREN:
             if not any(t.title == title for t in self.store.topics.children(self.store.topics.id_of(agent))):
                 self.store.topics.create_child(self.store.topics.id_of(agent), title, actor="seed")
+        self.config = AssistantConfig(
+            app_enabled=True, app_min_clients=dict(MIN_CLIENTS), max_processes=process_slots,
+            embeds={name: {"topic": self.store.topics.id_of(label), "context": None, "replies": None}
+                    for name, label in EMBEDS.items()},
+        )
+        runtime = AgentRuntime(
+            config=self.config, layout=layout, store=self.store, config_dir=None,
+            mcp_config=None, all_skills=[],
+            process_factory=lambda agent, conv, **_: ScriptedProcess(agent, conv, scripts),
+        )
         self.reach = ReachStore(self.store)
         self.core = ClaubCore(config=self.config, runtime=runtime, reach=self.reach)
         self.push, self.webpush = RecordingPush(), RecordingWebPush()

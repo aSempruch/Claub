@@ -351,6 +351,7 @@ def test_runtime_max_processes(tmp_path):
     ({'agents': {'main': {'channel_id': '9'}}}, {}, 'base.agents'),
     ({'base': 'other.yaml'}, {}, 'base.base'),
     ({'app': {'enabled': True}}, {}, 'base.app: belongs in claub.yaml'),
+    ({'embeds': {}}, {}, 'base.embeds: belongs in claub.yaml'),
     ({'surprise': 1}, {}, 'base.surprise'),
     ({'tools': {'web_search': True}}, {'tools': ['web_search']}, 'tools'),
     ('model: a\nmodel: b\n', {}, 'duplicate'),
@@ -529,3 +530,40 @@ def test_titles_and_the_router_are_on_unless_turned_off(tmp_path, key):
         _compiled(tmp_path, 'c', {key: {'enabled': 1}})
     with pytest.raises(ValueError, match=f'{key}.model: unknown field'):
         _compiled(tmp_path, 'd', {key: {'model': 'haiku'}})
+
+
+def test_embeds(tmp_path):
+    """An embed: its topic, and the embedding app's context and replies endpoints, whose headers keep their
+    ``${VAR}`` references (filled at each request, as MCP servers' are)."""
+    assert load_config(_compiled(tmp_path, 'a')).embeds == {}
+    config = load_config(_compiled(tmp_path, 'b', {'embeds': {
+        'shop-2': {'topic': 't_abc', 'context': {'url': 'https://app.example/claub/context',
+                                                  'headers': {'Authorization': 'Bearer ${APP_TOKEN}'}},
+                   'replies': {'url': 'http://app.example/claub/reply', 'timeout': 5}},
+        'bare': {'topic': 't_def'},
+    }}))
+    assert config.embeds == {
+        'shop-2': {'topic': 't_abc',
+                   'context': {'url': 'https://app.example/claub/context',
+                               'headers': {'Authorization': 'Bearer ${APP_TOKEN}'}, 'timeout': 20},
+                   'replies': {'url': 'http://app.example/claub/reply', 'headers': {}, 'timeout': 5}},
+        'bare': {'topic': 't_def', 'context': None, 'replies': None},
+    }
+
+
+@pytest.mark.parametrize('embeds,message', [
+    ([], 'embeds: must be a mapping'),
+    ({'Shop': {'topic': 't'}}, 'embeds.Shop: a name of lower-case letters, digits and -'),
+    ({'app': {'topic': 't'}}, 'embeds.app: a connector'),
+    ({'shop': {}}, 'embeds.shop.topic: must be a nonempty string'),
+    ({'shop': {'topic': 't', 'colour': 'red'}}, 'embeds.shop.colour: unknown field'),
+    ({'shop': {'topic': 't', 'context': {'url': 'ftp://x'}}}, 'embeds.shop.context.url: must be an HTTP'),
+    ({'shop': {'topic': 't', 'context': {}}}, 'embeds.shop.context.url: must be a nonempty string'),
+    ({'shop': {'topic': 't', 'replies': {'url': 'https://x', 'timeout': 0}}}, 'embeds.shop.replies.timeout'),
+    ({'shop': {'topic': 't', 'replies': {'url': 'https://x', 'timeout': True}}}, 'embeds.shop.replies.timeout'),
+    ({'shop': {'topic': 't', 'replies': {'url': 'https://x', 'headers': {'A': 1}}}}, 'embeds.shop.replies.headers.A'),
+    ({'shop': {'topic': 't', 'replies': {'url': 'https://x', 'method': 'PUT'}}}, 'embeds.shop.replies.method: unknown'),
+])
+def test_embeds_are_checked(tmp_path, embeds, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
+        compile_source(tmp_path, {'embeds': embeds})

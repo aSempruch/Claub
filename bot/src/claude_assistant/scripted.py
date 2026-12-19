@@ -164,8 +164,10 @@ class ScriptedProcess:
 
 def _said(content: str) -> str:
     """The message as the user wrote it: the prompt before Claub's own additions (an attachment footer, the
-    spoken-answer request), which start after a blank line."""
-    return content.split("\n\n", 1)[0]
+    spoken-answer request), which start after a blank line, and without the embedding apps' context before it."""
+    from claude_assistant.embeds import without_context  # noqa: PLC0415 (scripted imports little at load)
+
+    return without_context(content).split("\n\n", 1)[0]
 
 
 class RecordingPush:

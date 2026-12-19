@@ -27,6 +27,7 @@ bot and debug CLI use the same compilation path.
 | `voice_name` | Optional override of the voice server's default TTS voice; a topic's `voice.name` overrides it |
 | `dictation_words` | Optional (instance only): words the app's dictation should expect, such as names and jargon (`[Homelab, Komodo, adb]`); Whisper is prompted with them, then the open topics' titles (Claub `AGENTS.md`, `/dictate`) |
 | `machines` | Optional (instance only): computers whose topic trees run over SSH, `{<name>: {host, title}}`; `host` is an alias in the instance's `remote/ssh_config`, `title` (default the name) the machine's top-level topic. Their folders are `machines/<name>/topics/`, read-only to agents (Claub `AGENTS.md`, Machines) |
+| `embeds` | Optional (instance only): embedding apps, other apps of yours whose objects each get a conversation in one topic, `{<name>: {topic, context, replies}}`. `<name>` is lower-case letters, digits and `-` (not `app` or `discord`) and names the conversations' links; `topic` is a topic id. `context` and `replies` (each optional) are `{url, headers, timeout}`: `context.url` is asked before every turn in such a conversation and `replies.url` told of every reply (Claub `AGENTS.md`, Embeds); `headers` values may hold `${VAR}` references, filled from the container's environment at each request like `mcp_servers` headers, so secrets stay in the instance's env; `timeout` is seconds, 1 to 120, default 20 |
 | `instructions` | Markdown path relative to config; default `INSTRUCTIONS.md` |
 | `skills` | Names of permitted global skills in `config/skills/` |
 | `files.read`, `files.write` | Enable file capabilities; both default true; write requires read |
@@ -129,7 +130,7 @@ allowed_user_ids: ["123456789"]
 ```
 
 The base may set any top-level field except `version`, `base`, `app`,
-`nightly_commit`, `dictation_words`, `schedules`, `titles`, `router`, `machines` and `providers`.
+`nightly_commit`, `dictation_words`, `schedules`, `titles`, `router`, `machines`, `providers` and `embeds`.
 The instance's `claub.yaml` is laid over it: mappings merge key by key, lists
 keep the base's items first and add the instance's new ones, and other values
 from the instance win. An instance cannot remove a base list item, so keep

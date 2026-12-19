@@ -164,7 +164,7 @@ class MessageRoutes:
         try:
             queued, steered, turn_id = await self.connector._start_turn(
                 agent, conversation.id, message.said or message.shown or "", kind=kind,
-                clear_count=self.core.runtime.clear_count(conversation.id))
+                clear_count=self.core.runtime.clear_count(conversation.id), source=message.source)
             log.info("Started the turn of %s, stored by a send that never finished", message.client_id)
             from claude_assistant.app_connector import Accepted  # noqa: PLC0415 (it imports this package)
 
@@ -451,14 +451,21 @@ class MessageRoutes:
     async def send(self, request: Request) -> Response:
         """``POST /conversations/{id}/messages``: 201 with the message and what the send did; a retry is 200."""
         conversation = self.v2.conversation_or_404(request.path_params["id"])
-        body = await read_body(request)
+        answer, status = await self.send_into(conversation, await read_body(request), source(request))
+        return JSONResponse(answer, status_code=status)
+
+    async def send_into(self, conversation, body: dict, source: str, *, opens: bool = False) -> tuple[dict, int]:
+        """Send *body* (``SendMessageRequest``) into *conversation*, written at *source*: (the answer, 201), or the
+        first answer and 200 for a retry of its ``client_id``. A retry of the message that opened the conversation
+        was sent with ``POST /conversations`` and is refused here, unless the route *opens* conversations itself
+        (an embed's)."""
         client_id, text, ids, _ = self._parts(body)
         prior = await self._settled(client_id)
         if prior is not None:
-            if (not self._same(prior, conversation.id, text, ids) or self._opened(prior)
+            if (not self._same(prior, conversation.id, text, ids) or (self._opened(prior) and not opens)
                     or self._routed_record(prior.client_id) is not None):
                 raise Refusal(409, "client_id_reused", "That client_id was used for another message.")
-            return JSONResponse(self._send_answer(prior))
+            return self._send_answer(prior), 200
         agent = self.v2.workspace_of(conversation.topic_id)
         uploads = self.connector._claimable(ids)
         if not text and not uploads:
@@ -468,16 +475,16 @@ class MessageRoutes:
         self._begin_send(client_id)
         try:
             accepted = await self.connector._accept(agent, conversation.id, text, uploads, kind=kind,
-                                                    client_id=client_id, source=source(request))
+                                                    client_id=client_id, source=source)
         except sqlite3.IntegrityError:
             prior = await self._settled(client_id)
             if prior is None:
                 raise
             if not self._same(prior, conversation.id, text, ids):
                 raise Refusal(409, "client_id_reused", "That client_id was used for another message.") from None
-            return JSONResponse(self._send_answer(prior))
+            return self._send_answer(prior), 200
         finally:
             self._end_send(client_id)
         message = await self._admit(accepted)
         self.connector._spawn(self.connector._mark_replied(conversation.id))
-        return JSONResponse(self._send_answer(message), status_code=201)
+        return self._send_answer(message), 201

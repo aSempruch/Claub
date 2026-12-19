@@ -477,5 +477,13 @@ class Turns:
     def get(self, turn_id: int) -> sqlite3.Row | None:
         return self._db.one("SELECT * FROM turns WHERE id=?", (turn_id,))
 
+    def replied_in_generation(self, conversation_id: str) -> bool:
+        """Whether a turn of the conversation (not a command such as /compact) replied since its last /clear."""
+        return self._db.one(
+            "SELECT 1 FROM turns t JOIN conversations c ON c.id = t.conversation_id WHERE t.conversation_id=?"
+            " AND t.generation = c.generation AND t.state = 'replied' AND t.kind != 'command' LIMIT 1",
+            (conversation_id,),
+        ) is not None
+
     def for_conversation(self, conversation_id: str) -> list[sqlite3.Row]:
         return self._db.all("SELECT * FROM turns WHERE conversation_id=? ORDER BY id", (conversation_id,))

@@ -574,6 +574,7 @@ class ClaubCore:
         on_start: Callable[[], None] | None = None,
         record_user: bool = True,
         on_turn: Callable[[int | None], None] | None = None,
+        source: str | None = None,
     ) -> TurnOutcome:
         """Run *content* in conversation *conv* and decide how the turn ended.
 
@@ -617,6 +618,8 @@ class ClaubCore:
         started = {"on_start": on_start} if on_start is not None else {}
         if on_turn is not None:
             started["on_turn"] = on_turn
+        if source is not None:
+            started["source"] = source  # where its message was written (``AgentRuntime.run_turn``)
         replies: list[int] = []
         try:
             result = await self.runtime.run_turn(

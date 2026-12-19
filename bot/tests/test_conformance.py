@@ -51,6 +51,7 @@ EXPECTED_SERVER_FEATURES = {
     "top_level", "instructions",
     "devices", "presence", "pushes",
     "search", "schedules", "reminders", "calls", "ask", "speech", "dictate", "dictate_resume", "prepare",
+    "embeds",
 }
 
 

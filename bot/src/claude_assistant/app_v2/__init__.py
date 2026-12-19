@@ -11,7 +11,7 @@ caller is the request's actor.
 
 Handlers live in resource modules (``topics``, ``conversations``, ``messages``,
 ``sync``, ``search``, ``schedules``, ``reminders``, ``settings``, ``devices``,
-``voice``) composed on ``AppV2``; ``AppV2`` owns authorization, capabilities,
+``voice``, ``embeds``) composed on ``AppV2``; ``AppV2`` owns authorization, capabilities,
 idempotency, shared lookups, the sweep and route registration. Resources are
 serialised by ``app_wire.Wire``.
 
@@ -38,6 +38,7 @@ from claude_assistant.access import Actor, AppAuth, ForeignHost, KeysUnavailable
 from claude_assistant.app_events import EventsHub
 from claude_assistant.app_v2.conversations import ConversationRoutes
 from claude_assistant.app_v2.devices import DeviceRoutes
+from claude_assistant.app_v2.embeds import EmbedRoutes
 from claude_assistant.app_v2.messages import MessageRoutes
 from claude_assistant.app_v2.reminders import ReminderRoutes
 from claude_assistant.app_v2.request import Refusal, refuse_foreign_origin
@@ -96,6 +97,7 @@ class AppV2:
         self.settings = SettingsRoutes(self)
         self.devices = DeviceRoutes(self)
         self.voice = VoiceRoutes(self)
+        self.embeds = EmbedRoutes(self)
         self.store.db.set_commit_listener(self.events.committed)
         # The subscription's usage (2.10): a ``usage`` frame to every socket when it changes, and the latest one to
         # each socket as it catches up.
@@ -202,6 +204,9 @@ class AppV2:
             route("/conversations", self.messages.create_conversation, ["POST"]),
             route("/route", self.messages.route, ["POST"]),
             route("/conversations/{id}/messages", self.messages.send, ["POST"]),
+            route("/embeds", self.embeds.list, ["GET"]),
+            route("/embeds/{name}/conversations/{key}", self.embeds.put, ["PUT"]),
+            route("/embeds/{name}/conversations/{key}/messages", self.embeds.send, ["POST"]),
             route("/conversations/{id}/interrupt", self.conversations.interrupt, ["POST"]),
             route("/conversations/{id}/send-now", self.conversations.send_now, ["POST"]),
             route("/uploads", self.messages.upload, ["POST"]),

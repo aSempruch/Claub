@@ -49,7 +49,8 @@ _COMMON = {'model', 'effort', 'compact_pct', 'heartbeat', 'skills', 'hooks', 'in
 # the instance's own claub.yaml.
 _SHAREABLE = _COMMON | {'allowed_user_ids', 'files', 'voice_channel_id', 'quiet_hours', 'runtime'}
 # Top-level fields only the instance's own claub.yaml may set.
-_INSTANCE_ONLY = ('app', 'nightly_commit', 'dictation_words', 'schedules', 'titles', 'router', 'machines', 'providers')
+_INSTANCE_ONLY = ('app', 'nightly_commit', 'dictation_words', 'schedules', 'titles', 'router', 'machines', 'providers',
+                  'embeds')
 # A machine's host: an alias in remote/ssh_config, never an option, a user@ or a path.
 _HOST = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*\Z')
 
@@ -65,6 +66,43 @@ def _machines(value):
             raise ValueError(f"machines.{name}.host: an SSH host alias (letters, digits, '.', '-' and '_')")
         out[name] = {'host': host, 'title': _string(spec.get('title', name), f'machines.{name}.title')}
     return out
+
+# An embed's name: also the connector name of its conversations' links, so never a connector's own.
+_EMBED_NAME = re.compile(r'[a-z0-9-]+\Z')
+_CONNECTOR_NAMES = ('app', 'discord')
+_EMBED_TIMEOUT_S = 20
+
+
+def _embeds(value):
+    """``embeds``: name -> {topic, context, replies}. An embedding app's conversations, one per key of its own, are
+    created in *topic*; *context* (optional) is asked before every turn in one, *replies* (optional) told of every
+    reply. Their headers keep their ``${VAR}`` references, filled from the environment at each request."""
+    out = {}
+    for name, spec in _object(value, 'embeds').items():
+        if not _EMBED_NAME.fullmatch(name):
+            raise ValueError(f'embeds.{name}: a name of lower-case letters, digits and -')
+        if name in _CONNECTOR_NAMES:
+            raise ValueError(f'embeds.{name}: a connector of Claub has that name; choose another')
+        spec = _object(spec, f'embeds.{name}', {'topic', 'context', 'replies'})
+        out[name] = {'topic': _string(spec.get('topic'), f'embeds.{name}.topic'),
+                     **{hook: _endpoint(spec[hook], f'embeds.{name}.{hook}') if hook in spec else None
+                        for hook in ('context', 'replies')}}
+    return out
+
+
+def _endpoint(value, field):
+    """An embedding app's endpoint: an HTTP(S) ``url``, its ``headers`` and a ``timeout`` in seconds (1-120)."""
+    value = _object(value, field, {'url', 'headers', 'timeout'})
+    url = _string(value.get('url'), f'{field}.url')
+    if not url.startswith(('http://', 'https://')):
+        raise ValueError(f'{field}.url: must be an HTTP(S) URL')
+    headers = {key: _string(item, f'{field}.headers.{key}')
+               for key, item in _object(value.get('headers', {}), f'{field}.headers').items()}
+    timeout = value.get('timeout', _EMBED_TIMEOUT_S)
+    if type(timeout) not in (int, float) or not 1 <= timeout <= 120:
+        raise ValueError(f'{field}.timeout: seconds, from 1 to 120')
+    return {'url': url, 'headers': headers, 'timeout': timeout}
+
 
 def _object(value, field, keys=None):
     if not isinstance(value, dict):
@@ -359,6 +397,9 @@ def compile_config(source_dir: Path, output_dir: Path) -> Path:
     if 'machines' in raw:
         # Instance-only: the machines whose topic trees run on another computer (Topics.ensure_machine).
         compiled['machines'] = _machines(raw['machines'])
+    if 'embeds' in raw:
+        # Instance-only: the embedding apps whose conversations live in a topic (embeds.py).
+        compiled['embeds'] = _embeds(raw['embeds'])
     if 'dictation_words' in raw:
         # Instance-only: the words the app's dictation should expect (dictation.vocabulary).
         compiled['dictation_words'] = _strings(raw['dictation_words'], 'dictation_words')

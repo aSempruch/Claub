@@ -29,7 +29,8 @@ and its features are reported. The fake lists everything. Group A uses `sync`,
   port without auth.
 - `conformance/1` is its oldest served `X-Claub-Client` (so `conformance/0` gets 426).
 - After `POST /_test/reset` it holds the fake's seeded tree (`fake/README.md`): a root, at
-  least two top-level topics, one with a child; no conversations. `process_slots` in the
+  least two top-level topics, one with a child; no conversations; one embed (`GET /embeds`) in a top-level
+  topic, with no context or replies endpoint. `process_slots` in the
   reset body caps how many turns run at once (default 8).
 - An unscripted turn replies `echo: <text>` within a few seconds; `POST /_test/script`
   scripts the next turns.

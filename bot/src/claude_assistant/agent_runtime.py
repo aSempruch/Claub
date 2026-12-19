@@ -32,6 +32,7 @@ from claude_assistant.config import (
     HeartbeatConfig,
     resolve_heartbeat,
 )
+from claude_assistant.embeds import EMBED_SOURCE, Embeds
 from claude_assistant.health import Health
 from claude_assistant.idle_compaction import IDLE_S, LATEST_S, MIN_CONTEXT_PCT, Compacted, IdleConversation
 from claude_assistant.layout import Layout
@@ -95,6 +96,13 @@ def _when(ts: float, now: float | None = None) -> str:
     at, today = datetime.fromtimestamp(ts), datetime.fromtimestamp(time.time() if now is None else now)
     clock = at.strftime("%I:%M %p").lstrip("0")
     return clock if at.date() == today.date() else f"{at.strftime('%A')} {clock}"
+
+
+def _unmarked(text: str) -> str:
+    """*text* without the markers that keep a reply from being posted."""
+    for marker in _REPLY_MARKERS:
+        text = text.replace(marker, "")
+    return text
 
 
 def _joined(text: str, note: str) -> str:
@@ -234,6 +242,8 @@ class AgentRuntime:
             models=self.models, usage=self.usage,
         )
         self.max_processes = config.max_processes
+        # The embedding apps: asked for context before each turn of their conversations, told of each reply.
+        self.embeds = Embeds(config.embeds, store)
         # Told (conversation, the limit's reset or None) when the usage limit stops a turn of a ``_LIMIT_KINDS`` kind;
         # returns when the conversation continues (``ClaubCore.continue_after_limit``), or None for not at all.
         self.on_limited: Callable[[str, float | None], float | None] | None = None
@@ -1240,6 +1250,7 @@ class AgentRuntime:
         firing_id: int | None = None,
         priority: str | None = None,
         on_turn: Callable[[int | None], None] | None = None,
+        source: str | None = None,
     ) -> TurnResult:
         """Run a turn in conversation *conv*, restarting its process on failure.
 
@@ -1268,6 +1279,10 @@ class AgentRuntime:
         once the turn has its process slot, so a connector can show a queued
         turn as running. ``on_turn`` gets the turn's id in ``turns`` as soon
         as it is logged, before it waits.
+
+        In a conversation of an embed (``embeds``), the embedding app's context goes before *content* in what the
+        agent receives (not in what is recorded), and the reply is posted to the app; *source* is where the
+        turn's message was written (a ``MessageSource``), so the app knows a turn its own route started.
         """
 
         def cleared() -> bool:
@@ -1285,6 +1300,7 @@ class AgentRuntime:
                 agent, content, conv=conv, raw=raw, steerable=steerable, cleared=cleared, turn=turn,
                 on_event=on_event, kind=kind, said=said,
                 on_start=on_start, record_user=record_user, on_reply=on_reply, priority=priority,
+                auto=source == EMBED_SOURCE,
             )
         except Cleared:
             self._turn_ended(turn, "dropped")
@@ -1300,7 +1316,7 @@ class AgentRuntime:
         cleared: Callable[[], bool], turn: int | None, on_event: OnEvent | None,
         kind: str | None, said: str | None,
         on_start: Callable[[], None] | None, record_user: bool, on_reply: Callable[[int], None] | None,
-        priority: str,
+        priority: str, auto: bool = False,
     ) -> TurnResult:
         stops = self._stop_counts.get(conv, 0)
         # A message that arrives while another turn holds the conversation waits for it (``send_now``).
@@ -1315,7 +1331,7 @@ class AgentRuntime:
                 return await self._run_held(agent, content, conv=conv, raw=raw, steerable=steerable,
                                             cleared=cleared, turn=turn, on_event=on_event, kind=kind, said=said,
                                             on_start=on_start, record_user=record_user, on_reply=on_reply,
-                                            priority=priority, stops=stops)
+                                            priority=priority, stops=stops, auto=auto)
         finally:
             if behind:
                 self._queue_behind(conv, -1)
@@ -1325,7 +1341,7 @@ class AgentRuntime:
         cleared: Callable[[], bool], turn: int | None, on_event: OnEvent | None,
         kind: str | None, said: str | None,
         on_start: Callable[[], None] | None, record_user: bool, on_reply: Callable[[int], None] | None,
-        priority: str, stops: int,
+        priority: str, stops: int, auto: bool = False,
     ) -> TurnResult:
         if self._stop_counts.get(conv, 0) != stops:
             raise Stopped()
@@ -1338,7 +1354,7 @@ class AgentRuntime:
             return await self._turn_on(
                 slot, content, raw=raw, steerable=steerable, cleared=cleared, turn=turn,
                 on_event=on_event, kind=kind, said=said,
-                on_start=on_start, record_user=record_user, on_reply=on_reply,
+                on_start=on_start, record_user=record_user, on_reply=on_reply, auto=auto,
             )
         finally:
             self._touch(agent, conv)
@@ -1350,6 +1366,7 @@ class AgentRuntime:
         cleared: Callable[[], bool], turn: int | None, on_event: OnEvent | None,
         kind: str | None, said: str | None,
         on_start: Callable[[], None] | None, record_user: bool, on_reply: Callable[[int], None] | None,
+        auto: bool = False,
     ) -> TurnResult:
         agent, conv = slot.agent, slot.conv
         generation = self.clear_count(conv)
@@ -1364,9 +1381,19 @@ class AgentRuntime:
             self._drop_resumes(conv)
         if kind is not None and record_user:
             self.record(agent, conv, kind, "user", content if said is None else said, turn_id=turn)
-        process = await self._process_for(slot)
-        if cleared():
-            raise Cleared()
+        # The embedding apps' context, asked while the process starts; it goes after the turn header the process
+        # adds, before the message, and is never recorded.
+        context = None if raw or not self.embeds.asks(conv) else asyncio.ensure_future(
+            self.embeds.context(conv, content if said is None else said, auto=auto))
+        try:
+            process = await self._process_for(slot)
+            if cleared():
+                raise Cleared()
+            if context is not None:
+                content = await context + content
+        finally:
+            if context is not None and not context.done():
+                context.cancel()
         try:
             try:
                 result = await process.send_message(content, raw=raw, steerable=steerable, on_event=on_event)
@@ -1408,6 +1435,9 @@ class AgentRuntime:
             reply = self.record(agent, conv, kind, "assistant", result.said, turn_id=turn)
             if reply is not None and on_reply is not None:
                 on_reply(reply)
+            if not raw:
+                self.embeds.replied(conv, reply, _unmarked(result.reply), auto=auto,
+                                    roots=self.layout.agent_file_roots(agent))
         return result
 
     async def _timed_out(self, slot: _Slot, process: AgentProcess, generation: int, exc: TurnTimedOut) -> TurnTimedOut:
@@ -1669,8 +1699,7 @@ class AgentRuntime:
         *role* is ``user`` or ``assistant`` (stored as ``agent``). A failure
         is reported as ``archive_write:<agent>`` and never costs the turn.
         """
-        for marker in _REPLY_MARKERS:
-            text = text.replace(marker, "")
+        text = _unmarked(text)
         text = flatten(text) if role == "assistant" else text.strip()
         if not text:
             return None
