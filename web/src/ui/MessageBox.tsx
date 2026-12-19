@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { pastesFiles, sizeText } from "../model/attaching.ts";
 import type { App } from "./app.ts";
 import { DictationBar, MicButton } from "./Dictation.tsx";
-import { Paperclip, Send } from "./icons.tsx";
+import { Camera, Paperclip, Send } from "./icons.tsx";
 
 /** Files dragged over a conversation with a message box (not a closed one). */
 export function canDrop(app: App, id: string, e: DragEvent): boolean {
@@ -32,6 +32,7 @@ export function MessageBox(props: { app: App; convId: string }) {
   const running = !!conv && conv.run !== "idle";
   const beam = !conv || conv.run === "idle" ? "idle" : conv.run === "queued" ? "queued" : app.store.liveTurn(convId)?.text ? "writing" : "working";
   const files = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
   const picked = app.attaching.of(convId);
   const sendable = app.canSend(convId, text);
   const send = () => {
@@ -65,19 +66,28 @@ export function MessageBox(props: { app: App; convId: string }) {
       ))}
     </div>
   );
+  const picks = (e: Event) => {
+    const el = e.target as HTMLInputElement;
+    if (el.files?.length) app.attaching.add(convId, el.files);
+    el.value = "";
+    box.current?.focus();
+  };
   // Files picked while a dictation listens go with its words (2026-12-10).
   const attach = (
     <>
-      <input ref={files} type="file" multiple hidden data-testid="attach-input"
-        onChange={(e) => {
-          const el = e.target as HTMLInputElement;
-          if (el.files?.length) app.attaching.add(convId, el.files);
-          el.value = "";
-          box.current?.focus();
-        }} />
+      <input ref={files} type="file" multiple hidden data-testid="attach-input" onChange={picks} />
       <button class="attachbtn" aria-label="Attach files" title="Attach files (or paste, or drop them here)" onClick={() => files.current?.click()}>
         <Paperclip size={16} />
       </button>
+      {/* On a touch screen, an image input with `capture` opens the camera itself (Alan, 2026-12-19). */}
+      {touchScreen() && (
+        <>
+          <input ref={camera} type="file" accept="image/*" capture="environment" hidden data-testid="camera-input" onChange={picks} />
+          <button class="attachbtn" aria-label="Take a photo" title="Take a photo" onClick={() => camera.current?.click()}>
+            <Camera size={17} />
+          </button>
+        </>
+      )}
     </>
   );
   if (listening) {
@@ -170,5 +180,10 @@ function PasteFiles(props: { app: App; box: string }) {
 
 /** A narrow window on a touch screen (a phone): typing there is on the on-screen keyboard. */
 function touchTyping(app: App): boolean {
-  return !app.wide && typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  return !app.wide && touchScreen();
+}
+
+/** A touch screen (a phone, a tablet): it has a camera the browser opens for a picked photo. */
+function touchScreen(): boolean {
+  return typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 }

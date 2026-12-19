@@ -123,7 +123,9 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   (`uploadTimeoutMs`; a fetch reports no upload progress). Tests: `tests/api.test.ts`, `tests/sync.test.ts`.
 - **The server's clock** is `now` in `/sync` and `hello`; times are drawn on it.
 - **Attachments** (2026-11-29, Alan's request): the paperclip in the message box, a paste of files into
-  it, or files dropped on the conversation. Each file is uploaded (`POST /uploads`) as soon as it is
+  it, or files dropped on the conversation. On a touch screen (a phone) a camera button beside the paperclip opens
+  the camera itself (an `image/*` input with `capture="environment"`, Alan 2026-12-19) and the photo is attached like any
+  picked file; with a mouse there is no camera button. Each file is uploaded (`POST /uploads`) as soon as it is
   picked and shows as a chip above the box (uploading, its size, or why it was not uploaded); the
   server's `limits` (bytes per file, files and bytes per message) are checked first. Send waits until
   none is uploading, needs text or one uploaded file, and names the uploads by id; the outbox keeps them
@@ -135,7 +137,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   his or the agent's, is a thumbnail (at most 320×240), and a click opens it as large as the window over the page
   (Download, Close, Esc or a click outside closes it; overlay `image`). A picture the browser cannot draw falls back to
   its link. Markdown images stay dropped (below): only Claub's own files are shown. `Attachments` in `src/ui/MessageList.tsx`.
-  Rules: `src/model/attaching.ts`; tests `tests/attaching.test.ts`, `e2e/attach.spec.ts`.
+  Rules: `src/model/attaching.ts`; tests `tests/attaching.test.ts`, `e2e/attach.spec.ts`, `e2e/phone.spec.ts` (the camera).
 - **Send now** (2.37, Alan 2026-12-16): while a message he sent waits for the running turn (`Conversation.waiting`:
   steered and not taken in yet, or queued behind it), the empty box keeps Send beside Stop, as an accent ring
   (`.sendbtn.now`). A click (action `send-now`) is `POST /conversations/{id}/send-now`: the running turn is interrupted

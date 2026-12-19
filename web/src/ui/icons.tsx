@@ -42,6 +42,9 @@ export const Compose = (p: { size?: number }) => (
 export const Paperclip = (p: { size?: number }) => (
   <Svg size={p.size}><path d="m21 11-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8L13.2 3.2a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6L15 6.6" /></Svg>
 );
+export const Camera = (p: { size?: number }) => (
+  <Svg size={p.size}><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1" /><circle cx="12" cy="13" r="3.5" /></Svg>
+);
 export const Send = (p: { size?: number }) => <Svg size={p.size}><path d="M12 19V5M6 11l6-6 6 6" /></Svg>;
 export const Phone = (p: { size?: number }) => (
   <Svg size={p.size}><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" /></Svg>

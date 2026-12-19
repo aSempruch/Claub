@@ -11,6 +11,7 @@ test("files picked in the message box are uploaded, sent with the message and op
   const send = page.getByRole("button", { name: "Send" });
   await expect(send).toHaveCount(0); // nothing to send: the mic stands in its place
   await expect(page.getByRole("button", { name: "Dictate" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Take a photo" })).toHaveCount(0); // a phone's, not a mouse's
 
   await page.getByTestId("attach-input").setInputFiles([
     { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("dentist at 9") },

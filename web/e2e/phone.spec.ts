@@ -164,6 +164,28 @@ test("a secret request is docked above the message box, fits the screen and stay
   expect((await control.secretOf(made.secret.id)).value).toBe("ghp_phone");
 });
 
+// A phone's camera (Alan, 2026-12-19): the camera button opens it straight away (an image input with `capture`);
+// the photo is attached like any picked file.
+test("Take a photo opens the camera and attaches the photo", async ({ page }) => {
+  const s = await seedSmall();
+  await open(page, `/#/c/${s.plan.id}`);
+  const camera = page.getByRole("button", { name: "Take a photo" });
+  await expect(camera).toBeVisible();
+  expect((await camera.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const input = page.getByTestId("camera-input");
+  await expect(input).toHaveAttribute("accept", "image/*");
+  await expect(input).toHaveAttribute("capture", "environment");
+  const chooser = page.waitForEvent("filechooser");
+  await camera.tap();
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
+  await (await chooser).setFiles({ name: "image.jpg", mimeType: "image/png", buffer: png });
+  await expect(page.getByLabel("Files to send").locator(".pickedfile.ready")).toHaveCount(1);
+  await page.getByRole("button", { name: "Send" }).tap();
+  await expect(page.locator('[data-pane="conv"] .row.msg.user').last().getByRole("button", { name: "image.jpg" }).locator("img")).toBeVisible();
+  await noSideways(page);
+  await page.screenshot({ path: "test-results/phone-camera.png" });
+});
+
 test("the topic's and the conversation's menus open by touch, as a sheet that fits", async ({ page }) => {
   await seedSmall();
   await open(page);
