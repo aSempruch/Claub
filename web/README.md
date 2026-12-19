@@ -174,9 +174,11 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   between them ("After the dictation…") in their places (`Dictations.after`). On a new conversation's box
   the later ones (and typed ones) go into the conversation the first starts (`App.startedFrom`). Tests:
   `typed-during-dictation.test.ts` "queued dictations", `dictate.test.ts` "Dictations, queued",
-  `e2e/dictate.spec.ts` (another conversation's mic while one listens). **The `d` key** (Alan, 2026-12-10; a bare key, since it is pressed all day) starts a dictation
-  into the open conversation (a topic with none open: a new conversation's box) and, while one listens, stops it as Stop and send does;
-  in the message box it is a letter (`e2e/dictate.spec.ts`). A dropped socket keeps the words, audio waits in the page (up to
+  `e2e/dictate.spec.ts` (another conversation's mic while one listens). **Enter** (Alan, 2026-12-19; it replaced the bare `d` key of 2026-12-10) in the conversation pane, with no field or button focused,
+  starts a dictation into the open conversation (a topic with none open: a new conversation's box); in Home and the topic pane it still opens the row.
+  In the message box Enter dictates too while the box is empty (no text, no files: `MessageBox` `onKeyDown`), and sends otherwise.
+  While one listens, Enter anywhere (Ask's dialog too) is Stop and send, unless a field (a message typed meanwhile) or a focused button (Cancel) has the keys
+  (`DictationBar` catches it before the keys engine; `e2e/dictate.spec.ts` "Enter …"). A dropped socket keeps the words, audio waits in the page (up to
   ten minutes) and a new socket is opened with backoff; with `dictate_resume` every socket names the
   dictation (`?dictation=<id>`) and Claub's text replaces what was shown; a drop after Stop asks for the
   final again for up to four minutes, then sends what is known with "[dictation cut short: …]". A browser

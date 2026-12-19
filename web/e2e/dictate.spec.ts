@@ -191,26 +191,83 @@ test("a new conversation's first message by dictation", async ({ page }) => {
   expect(convs.some((c: { title: string }) => c.title.startsWith("remind me"))).toBe(true);
 });
 
-test("the d key starts a dictation and stops it (Stop and send), from the keyboard alone", async ({ page }) => {
+test("Enter in the conversation starts a dictation and stops it (Stop and send), from the keyboard alone", async ({ page }) => {
   const s = await seedSmall();
   await control.post("/_test/voice", { transcript: TRANSCRIPT });
   await open(page, `/#/c/${s.plan.id}`);
   await expect(page.locator('[data-pane="conv"] h2')).toHaveText("Plan the week");
 
   await page.locator("#message-box").focus();
-  await page.keyboard.type("d"); // in the box it is a letter
-  await expect(page.locator("#message-box")).toHaveValue("d");
+  await page.keyboard.type("hi"); // in the box Enter sends what was typed
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#message-box")).toHaveValue("");
   await expect(bar(page)).toHaveCount(0);
-  await page.locator("#message-box").fill("");
   await page.keyboard.press("Escape");
 
-  await keys(page, "d");
+  await keys(page, "Enter");
   await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind me/);
-  await keys(page, "d");
+  await keys(page, "Enter");
+  await expect(bar(page)).toHaveCount(0);
+  await expect(row(page, "conv", TRANSCRIPT).first()).toBeVisible();
+
+  // in the box with nothing in it (no text, no files), Enter dictates too
+  await page.locator("#message-box").focus();
+  await keys(page, "Enter");
+  await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind me/);
+  await keys(page, "Enter");
+  await expect(bar(page)).toHaveCount(0);
+  await expect.poll(async () => ((await control.get(`/conversations/${s.plan.id}/messages`)).messages as { role: string; text: string }[])
+    .filter((m) => m.role === "user" && m.text === TRANSCRIPT).length).toBe(2);
+});
+
+test("Enter in the box with a file picked sends the file, not a dictation", async ({ page }) => {
+  const s = await seedSmall();
+  await control.post("/_test/voice", { transcript: TRANSCRIPT });
+  await open(page, `/#/c/${s.plan.id}`);
+  await expect(page.locator('[data-pane="conv"] h2')).toHaveText("Plan the week");
+  await page.getByTestId("attach-input").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+  await expect(page.getByLabel("Files to send").locator(".pickedfile.ready")).toHaveCount(1);
+  await page.locator("#message-box").focus();
+  await keys(page, "Enter");
+  await expect(page.getByLabel("Files to send")).toHaveCount(0);
+  await expect(bar(page)).toHaveCount(0);
+});
+
+test("Enter stops a listening dictation and sends it, unless a field or a button has the keys", async ({ page }) => {
+  const s = await seedSmall();
+  await control.post("/_test/voice", { transcript: TRANSCRIPT });
+  await open(page, `/#/c/${s.plan.id}`);
+  await expect(page.locator('[data-pane="conv"] h2')).toHaveText("Plan the week");
+
+  await page.getByRole("button", { name: "Dictate" }).click();
+  await expect(bar(page)).toHaveAttribute("data-heard", /^remind me/);
+  // a focused button keeps Enter: on Cancel it cancels
+  await page.getByRole("button", { name: "Cancel dictation" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(bar(page)).toHaveCount(0);
+  await expect(page.getByTestId("dictating")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Dictate" }).click();
+  await expect(bar(page)).toHaveAttribute("data-heard", /^remind me/);
+  await page.keyboard.press("Enter");
   await expect(bar(page)).toHaveCount(0);
   await expect(row(page, "conv", TRANSCRIPT).first()).toBeVisible();
   const messages = (await control.get(`/conversations/${s.plan.id}/messages`)).messages;
   expect(messages.filter((m: { role: string; text: string }) => m.role === "user" && m.text === TRANSCRIPT)).toHaveLength(1);
+});
+
+test("Enter sends Ask's dictation", async ({ page }) => {
+  const s = await seedSmall();
+  await control.post("/_test/voice", { transcript: TRANSCRIPT });
+  await control.route({ topic_id: s.id("Main"), conversation_id: null, reason: "it is a reminder" });
+  await open(page);
+  await keys(page, "Space", "a");
+  const ask = page.getByRole("dialog", { name: "Ask" });
+  await ask.getByRole("button", { name: "Dictate" }).click();
+  await expect(ask.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind me/);
+  await page.keyboard.press("Enter");
+  await expect(ask).toHaveCount(0);
+  await expect(row(page, "conv", TRANSCRIPT).first()).toBeVisible();
 });
 
 test("starting a dictation in another conversation while one listens sends that one and queues the next behind it", async ({ page }) => {

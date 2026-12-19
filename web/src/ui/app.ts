@@ -989,17 +989,6 @@ export class App {
         this.redraw();
         return this.focusBox();
       case "focus-messages": return this.focusPane("conv");
-      case "dictate": {
-        if (this.dictations.active?.state.phase === "listening") return this.stopDictation();
-        const topic = this.shownTopicId();
-        const box = this.convId && !this.convId.startsWith("new:") ? this.convId : topic ? `draft:${topic}` : null;
-        if (!box) return this.say("Open a conversation or a topic to dictate into.");
-        if (!this.can("dictate")) return this.say("This server cannot hear dictation.");
-        if (box.startsWith("draft:") && this.convId !== box) this.draftConversation(topic!);
-        else { this.pane = "conv"; this.redraw(); }
-        this.dictate(box);
-        return;
-      }
       case "open": return this.open();
       case "unfold": return this.unfold();
       case "fold-or-parent": return this.foldOrParent();
@@ -1534,9 +1523,23 @@ export class App {
   }
 
   /** Enter or `l` on the cursor row; also a click on a row. */
+  /** Enter in the conversation pane: a dictation into the open conversation (a topic with none open: a new conversation's box); while one listens, Stop and send. */
+  dictateHere(): void {
+    if (this.dictations.active?.state.phase === "listening") return this.stopDictation();
+    const topic = this.shownTopicId();
+    const box = this.convId && !this.convId.startsWith("new:") ? this.convId : topic ? `draft:${topic}` : null;
+    if (!box) return this.say("Open a conversation or a topic to dictate into.");
+    if (!this.can("dictate")) return this.say("This server cannot hear dictation.");
+    if (box.startsWith("draft:") && this.convId !== box) this.draftConversation(topic!);
+    else { this.pane = "conv"; this.redraw(); }
+    this.dictate(box);
+  }
+
   open(pane: Pane = this.pane, key: string | null = this.cursorOf(pane)): void {
     if (pane === "conv") {
+      // Enter in the conversation (not in the box) dictates, as the d key did (Alan, 2026-12-19).
       if (key === "e:earlier") this.loadEarlier();
+      else this.dictateHere();
       return;
     }
     const row = (pane === "home" ? this.homeRows() : this.topicRows()).find((r) => r.key === key);

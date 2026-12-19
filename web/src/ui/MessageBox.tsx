@@ -128,7 +128,10 @@ export function MessageBox(props: { app: App; convId: string }) {
           // On a touch screen without a keyboard's Shift, Return is a new line and the send button sends.
           if (e.key === "Enter" && !e.shiftKey && !touchTyping(app)) {
             e.preventDefault();
-            send();
+            // An empty box (no text, no files) dictates, as Enter outside it does (Alan, 2026-12-19).
+            if (mic && !text.trim() && picked.length === 0) {
+              if (!app.dictations.starting) app.dictate(convId);
+            } else send();
           } else if (e.key === "Escape" || (e.ctrlKey && (e.key === "[" || e.key === "k"))) {
             e.preventDefault();
             e.stopPropagation();

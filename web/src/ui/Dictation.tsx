@@ -4,9 +4,11 @@
 // box's paperclip). It is always one line high and shows no preview of the words heard (Alan,
 // 2026-12-16: it grew the box and moved the send button); `data-heard` carries the message so far for
 // tests. From Stop and send the box is back and the words wait in the thread ("Transcribing…").
+// Enter is Stop and send too (Alan, 2026-12-19), unless a field or a button has the keys.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { App } from "./app.ts";
+import { isTyping } from "../keys/engine.ts";
 import { Mic, Send } from "./icons.tsx";
 
 /** Each bar is this wide with this gap, in CSS pixels, whatever the width: a wider bar shows more of the past. */
@@ -63,6 +65,23 @@ function Waveform(props: { app: App }) {
 export function DictationBar(props: { app: App; box: string; attach?: ComponentChildren }) {
   const { app, box } = props;
   const d = app.dictations.of(box);
+  const listening = d?.state.phase === "listening";
+  // Enter stops and sends, as the button does: caught before the keys engine (where Enter opens the row).
+  // A field keeps it (a message typed meanwhile is sent by it) and so does a focused button (Cancel cancels).
+  useEffect(() => {
+    if (!listening) return;
+    const enter = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (isTyping(target) || target?.closest?.("button, a")) return;
+      if (app.dictations.starting) return;
+      e.preventDefault();
+      e.stopPropagation();
+      app.stopDictation();
+    };
+    window.addEventListener("keydown", enter, true);
+    return () => window.removeEventListener("keydown", enter, true);
+  }, [app, listening]);
   if (!d || d.state.phase !== "listening") return null;
   const starting = app.dictations.starting;
   return (
@@ -76,7 +95,7 @@ export function DictationBar(props: { app: App; box: string; attach?: ComponentC
         </div>
       </div>
       {props.attach}
-      <button class="sendbtn" aria-label="Stop and send" title="Stop and send" disabled={starting} onClick={() => app.stopDictation()}>
+      <button class="sendbtn" aria-label="Stop and send" title="Stop and send (Enter)" disabled={starting} onClick={() => app.stopDictation()}>
         <Send size={16} />
       </button>
     </div>

@@ -31,7 +31,7 @@ export const KEYMAP: KeyDef[] = [
   { id: "pane-right", keys: ["<C-l>"], label: "Focus the pane to the right", section: "Moving" },
   { id: "focus-box", keys: ["<C-j>"], label: "Focus the message box", section: "Moving" },
   { id: "focus-messages", keys: ["<C-k>"], label: "Focus the messages", section: "Moving" },
-  { id: "open", keys: ["<cr>"], label: "Open the row", section: "Moving" },
+  { id: "open", keys: ["<cr>"], label: "Open the row; in a conversation: dictate, or stop and send", section: "Moving" },
   { id: "unfold", keys: ["l"], label: "Unfold the topic (a conversation: open it)", section: "Moving" },
   { id: "fold-or-parent", keys: ["h"], label: "Fold the topic, or go to its parent", section: "Moving" },
   { id: "fold-toggle", keys: ["za"], label: "Toggle the fold", section: "Moving" },
@@ -86,8 +86,6 @@ export const KEYMAP: KeyDef[] = [
   { id: "insert", keys: ["i", "a"], label: "Write a message", section: "Acting" },
   { id: "escape", keys: ["<esc>"], label: "Leave the message box, close a menu, clear a filter", section: "Acting" },
   { id: "stop", keys: ["<C-c>"], label: "Stop the running turn", section: "Acting" },
-  // A bare key, not under the leader: Alan presses it all day (2026-12-10). It starts and it stops (Stop and send).
-  { id: "dictate", keys: ["d"], label: "Dictate: start, or stop and send", section: "Acting" },
   { id: "toggle-read", keys: ["<leader><leader>"], label: "Read or unread", section: "Acting" },
   { id: "needs-you", keys: ["<leader>xx"], label: "Jump to what needs you (in Recent)", section: "Acting" },
   { id: "ask", keys: ["<leader>a"], label: "Ask: Claub sends it where it belongs", section: "Acting" },
