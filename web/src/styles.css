@@ -840,6 +840,10 @@ button.subagentcard:hover { border-color: var(--accent); }
 .usage { display: inline-flex; flex-direction: row; align-items: center; gap: 10px; margin-left: 4px; flex: none;
   font: 500 10.5px/13px var(--mono); color: var(--text-3); white-space: nowrap; cursor: default; }
 .usagegroup { display: inline-flex; align-items: center; gap: 4px; }
+/* The open conversation's provider: a rounded box around its mark and bars (Alan, 2026-12-19); the padding is
+   taken back with a negative margin so the meter doesn't move when the box comes and goes. */
+.usagegroup.current { padding: 2px 5px; margin: -3px -6px; border: 1px solid var(--hairline-2); border-radius: 7px;
+  background: color-mix(in srgb, var(--text) 4%, transparent); }
 .usagebadge { display: inline-flex; font-weight: 700; color: var(--text-3); }
 .usagebadge.current { color: var(--text); } /* the open conversation's provider: its colored mark (OpenAI's in the text color) */
 .usagebadge .modelmark { margin-right: 0; vertical-align: 0; }

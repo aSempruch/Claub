@@ -58,6 +58,8 @@ test("the open conversation's provider is in color", async ({ page }) => {
   await expect(page.locator('[data-pane="conv"] h2')).toHaveText("Plan the week");
   await expect(meter.locator(".usagebadge.current .modelmark-claude")).toHaveCount(1); // its topic's `opus`
   await expect(meter.locator(".usagebadge svg.providermark")).toHaveCount(1); // Codex stays gray
+  await expect(meter.locator(".usagegroup.current")).toHaveCount(1); // boxed: its mark and bars
+  await expect(meter.locator(".usagegroup.current .usagewin")).toHaveCount(2);
   await control.patch(`/conversations/${plan.id}`, { model_override: "gpt-6-luna" });
   await expect(meter.locator(".usagebadge.current .modelmark-codex")).toHaveCount(1);
   await expect(meter.locator(".usagebadge.current")).toHaveCount(1);
