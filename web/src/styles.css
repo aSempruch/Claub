@@ -672,6 +672,9 @@ button.subagentcard:hover { border-color: var(--accent); }
 .shell.narrow .composer.beam-working, .shell.narrow .composer.beam-writing, .shell.narrow .composer.beam-queued { padding: 3.5px; }
 .shell.narrow .composer textarea { padding: 11px 0; line-height: 22px; }
 .shell.narrow .sendbtn, .shell.narrow .attachbtn { width: 44px; height: 44px; }
+/* The paperclip and camera sit as a pair: narrower tap areas that touch, not two 44px circles with a gap (2026-12-19). */
+.shell.narrow .attachbtn { width: 36px; }
+.shell.narrow .attachbtn ~ .attachbtn { margin-left: -6px; }
 .shell.narrow .pickedfile { min-height: 40px; }
 .shell.narrow .pickedfile .x, .shell.narrow .pinlink .x { min-width: 40px; min-height: 40px; display: grid; place-items: center; padding: 0; }
 .shell.narrow .pinlink a { min-height: 40px; }
