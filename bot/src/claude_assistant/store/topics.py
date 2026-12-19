@@ -534,7 +534,7 @@ class Topics:
         if found is not None:
             return found
         with self._db.transaction():
-            topic = self.create_top_level(title, actor=actor, label=name)
+            topic = self.create_top_level(title, actor=actor, label=name, copy_grants=False)
             self._db.execute("UPDATE topics SET machine=? WHERE id=?", (name, topic.id))
             self._log(topic.id, actor, "set", "machine", None, name)
             return self._get(topic.id)
@@ -741,8 +741,9 @@ class Topics:
             self._log(topic_id, actor, "create", None, None, {"title": title, "parent": parent_id, "folder": folder})
             return self._get(topic_id)
 
-    def create_top_level(self, title: str, *, actor: str, label: str | None = None) -> Topic:
-        """A new open top-level topic, last below the root, with no connections (``grants: {}``). Logged.
+    def create_top_level(self, title: str, *, actor: str, label: str | None = None,
+                         copy_grants: bool = True) -> Topic:
+        """A new open top-level topic, last below the root, copying Inbox grants once by default.
 
         Its label (the name its processes answer to) comes from the title
         and is unique; its folder is the label and the id's end. The caller
@@ -756,6 +757,7 @@ class Topics:
             root = self._root_row()
             if root is None:
                 raise LookupError("the topic tree has no root yet")
+            grants = _topic(root).settings.get("grants", {}) if copy_grants else {}
             base = label or slug(title)
             label, n = base, 2
             while self._db.one("SELECT 1 FROM topics WHERE agent=?", (label,)) is not None:
@@ -765,7 +767,7 @@ class Topics:
             self._db.execute(
                 "INSERT INTO topics(id, parent_id, agent, title, position, settings, folder, created_at, updated_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (topic_id, root["id"], label, title, self._next_position(root["id"]), json.dumps({"grants": {}}),
+                (topic_id, root["id"], label, title, self._next_position(root["id"]), json.dumps({"grants": grants}),
                  folder, now, now),
             )
             self._log(topic_id, actor, "create", None, None,

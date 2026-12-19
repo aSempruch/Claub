@@ -30,7 +30,7 @@ Inside the instance's running container (`docker exec claub-<instance>-claub-1 /
 
 1. `create root "<Title>"` — the title is the name replies carry; the output shows the label and folder.
 2. `link <label> discord <channel id>` — its Discord channel.
-3. `grant <label> <server> '*'` for each `mcp_servers` connection it needs (`sandbox`, `playwright`, …): a new top-level topic starts with none. The built-in servers (`schedules`, `memory`, `voice`, `topics`, `reach`) need no grant. A server's secrets go in its `env` block in `claub.yaml` (`${VAR}`), since the process environment is an allowlist.
+3. `grant <label> <server> '*'` for each `mcp_servers` connection it needs (`sandbox`, `playwright`, …): a new agent copies the Inbox grants at creation (empty by default). Check `show <label>` first. Use `grant root <server> '*'` only to change the defaults for future agents. The built-in servers (`schedules`, `memory`, `voice`, `topics`, `reach`) need no grant. A server's secrets go in its `env` block in `claub.yaml` (`${VAR}`), since the process environment is an allowlist.
 4. `set <label> model=… effort=… avatar=… 'heartbeat={"enabled": true}' 'skills=["…"]'` as needed (`show <label>` lists its own and resolved settings).
 5. `instructions <label> <file>` — its `TOPIC.md`, **stable identity only**, plain Markdown, at most 4 KB.
 6. Browser: every agent has one through the shared base's `playwright` server once granted; nothing to add to the bridge config. Run `scripts/playwright-bridge/apply-zoom-prefs.py <instance>/<label>` on the host before its first browser call — see the `claub-playwright` skill.
