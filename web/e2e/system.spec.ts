@@ -171,3 +171,41 @@ test("with tabs the meter is in the tab strip, stacked, and every tab's header i
     expect(heads["Agents"], `header heights at ${width}px`).toBeCloseTo(heads["sMedia Faculty"], 0);
   }
 });
+
+// 2026-12-19: Find lists the open tab's matches first; each other tab's follow under its name, dimmer.
+// Enter on a found topic starts a conversation in it.
+test("the pickers put the open tab's matches first and the other tabs' in their own section", async ({ page }) => {
+  const s = await seedSmall();
+  const play = await control.machine("playground", "Playground");
+  const deploys = await control.post("/topics", { parent_id: play.id, title: "Main deploys" });
+  await control.chat(deploys.id, "Plan the deploy", "Planned.", { title: "Plan the deploy" });
+  expect(s.plan.id).toBeTruthy();
+
+  await open(page, "/");
+  await page.locator("body").click({ position: { x: 5, y: 600 } });
+  const picks = page.locator(".picker .results");
+  await keys(page, "Space", "f", "f");
+  await page.keyboard.type("main");
+  await expect(picks.locator(".pick").first()).toContainText("Main");
+  await expect(picks.locator(".pick").first()).not.toHaveClass(/elsewhere/);
+  await expect(picks.locator(".picksection")).toHaveText("Playground"); // the other tab, by name
+  await expect(picks.locator(".picksection + .pick")).toContainText("Main deploys");
+  await expect(picks.locator(".pick.elsewhere")).toContainText("Main deploys");
+
+  // conversations too: Live lists the agents' "Plan the week" before the machine's "Plan the deploy"
+  await keys(page, "Tab");
+  await page.keyboard.type("plan");
+  await expect(picks.locator(".pick").first()).toContainText("Plan the week");
+  await expect(picks.locator(".pick.elsewhere")).toContainText("Plan the deploy");
+
+  // from the machine's tab it is the other way round, and Enter on a topic starts a conversation there
+  await keys(page, "Escape", "Shift+L");
+  await keys(page, "Space", "f", "f");
+  await page.keyboard.type("main");
+  await expect(picks.locator(".pick").first()).toContainText("Main deploys");
+  await expect(picks.locator(".pick.elsewhere")).toContainText("Main");
+  await expect(picks.locator(".picksection")).toHaveText("Agents");
+  await keys(page, "Enter");
+  await expect(page.locator(".convhead h2")).toHaveText("New conversation");
+  await expect(page.locator(".convhead")).toContainText("Main deploys");
+});

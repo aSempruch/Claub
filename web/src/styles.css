@@ -549,6 +549,8 @@ button.subagentcard:hover { border-color: var(--accent); }
 .pick { display: flex; align-items: center; gap: 4px; padding: 5px 14px 5px 8px; min-height: 30px; border-left: 3px solid transparent; }
 .pick.on { background: var(--accent-tint); border-left-color: var(--accent); }
 .pick.dim .title { color: var(--text-3); }
+.picksection { padding: 8px 14px 3px 11px; margin-top: 4px; border-top: 1px solid var(--hairline); color: var(--text-3); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+.pick.elsewhere:not(.on) { opacity: 0.6; }
 .pick .line1 { align-items: baseline; }
 .pick .title { flex: 0 1 auto; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick .title b { color: var(--accent); font-weight: 600; }

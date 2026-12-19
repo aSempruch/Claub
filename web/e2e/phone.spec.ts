@@ -243,7 +243,9 @@ test("Search opens full screen and closes by a tap", async ({ page }) => {
   await noSideways(page);
   await page.locator(".pick").first().tap();
   await expect(picker).toHaveCount(0);
-  await expect(page.locator('[data-pane="home"] .row.active')).toContainText("Roth IRA");
+  await expect(page.locator(".convhead h2")).toHaveText("New conversation"); // a found topic starts one there
+  await expect(page.locator(".convhead")).toContainText("Roth IRA");
+  await page.getByRole("button", { name: "Back" }).tap();
 
   await page.getByRole("button", { name: "Search (Space f)" }).tap();
   await page.getByRole("button", { name: "Close" }).tap();

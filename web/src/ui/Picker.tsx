@@ -29,6 +29,12 @@ interface Item {
   swatch?: TopicColor | null;
   /** Is the current value (a colour, a notify level). */
   on?: boolean;
+  /** The Home tab its topic is in: one in another tab than the open one is listed after the rest, dimmer. */
+  tab?: string;
+  /** Ctrl-Enter: the other way to open it (a topic's row in the tree, where Enter starts a conversation). */
+  alt?: () => void;
+  /** In another Home tab than the open one (set by [byTab]). */
+  elsewhere?: boolean;
 }
 
 interface Spec {
@@ -57,11 +63,20 @@ function rank<T extends { title: string; path?: PathSegment[]; guides?: unknown 
   return scored.sort((a, b) => b.score - a.score).map((s) => s.item);
 }
 
+/** What the open Home tab has first, in its order; each other tab's after it, in the tabs' order, marked as
+ * elsewhere (Alan, 2026-12-19). */
+function byTab<T extends { tab?: string }>(tabs: string[], open: string, items: T[]): (T & { elsewhere?: boolean })[] {
+  const here = items.filter((i) => i.tab === undefined || i.tab === open);
+  if (here.length === items.length) return items;
+  const rest = tabs.filter((t) => t !== open).flatMap((t) => items.filter((i) => i.tab === t));
+  return [...here, ...rest.map((i) => ({ ...i, elsewhere: true }))];
+}
+
 function spec(app: App, mode: PickerMode, subject: string | undefined): Spec {
   const store = app.store, tree = app.tree, now = store.serverNow();
   const convItem = (c: NonNullable<ReturnType<App["conversation"]>>): Item => ({
     key: c.id, title: c.title, path: c.topic_path, meta: ago(c.last_activity_at, now), mark: conversationMark(c).mark,
-    dim: c.closed || !c.live, run: () => app.openConversation(c.id),
+    dim: c.closed || !c.live, run: () => app.openConversation(c.id), tab: tree.modeOf(c.topic_id),
   });
   /** Every topic, in the tree's own order; with nothing typed it is drawn as the tree (indented, guide lines in each ancestor's colour). */
   const topicItems = (run: (id: string) => void, skip: (id: string) => boolean = () => false): Item[] =>
@@ -69,14 +84,16 @@ function spec(app: App, mode: PickerMode, subject: string | undefined): Spec {
       const path = tree.path(t.id);
       return {
         key: t.id, title: t.title, path: path.slice(0, -1), mark: tree.mark(t.id).mark, guides: path.slice(0, -1).map((s) => s.color),
-        color: tree.color(t),
+        color: tree.color(t), tab: tree.modeOf(t.id),
         dim: t.state === "closed", meta: t.state === "closed" ? "closed" : undefined, run: () => run(t.id),
       };
     });
   switch (mode) {
     case "topics":
-      return { title: "Topics", placeholder: "Find a topic", empty: "No topic matches.",
-        items: (q) => rank(q, topicItems((id) => app.goToTopic(id))) };
+      // Enter starts a conversation in it (Alan, 2026-12-19); Ctrl-Enter, or Enter on a closed one, goes to its row.
+      return { title: "Topics", placeholder: "Find a topic; Enter starts a conversation in it", empty: "No topic matches.",
+        items: (q) => rank(q, topicItems((id) => app.goToTopic(id)).map((item) => item.dim ? item
+          : { ...item, run: () => app.draftConversation(item.key), alt: item.run })) };
     case "live":
       return { title: "Live conversations", placeholder: "Find among live conversations", empty: "No live conversation matches.",
         items: (q) => rank(q, [...store.conversations.values()].filter((c) => c.live).sort((a, b) => b.last_activity_at - a.last_activity_at).map(convItem)) };
@@ -91,7 +108,7 @@ function spec(app: App, mode: PickerMode, subject: string | undefined): Spec {
           if (q.trim().length < 2) return [];
           const hits = await app.requests.search(q.trim(), mode === "here" ? app.convId ?? undefined : undefined);
           return hits.filter((h) => h.conversation_id && h.message_id).map((h) => ({
-            key: h.message_id!, title: h.title ?? "", path: tree.path(h.topic_id), snippet: h.snippet,
+            key: h.message_id!, title: h.title ?? "", path: tree.path(h.topic_id), snippet: h.snippet, tab: tree.modeOf(h.topic_id),
             meta: `${h.role === "user" ? "you" : h.role ?? ""}${h.at ? " · " + ago(h.at, now) : ""}`,
             run: () => app.openConversation(h.conversation_id!, { messageId: h.message_id! }),
           }));
@@ -191,12 +208,14 @@ export function Picker(props: { mode: PickerMode; subject?: string }) {
   const input = useRef<HTMLInputElement>(null);
   const sp = useMemo(() => spec(app, mode, subject), [mode, subject, app.store.version]);
   const tabbed = TABS.some((t) => t.mode === mode);
+  const open = app.mode(), tabs = app.tree.modes();
+  const tabName = (tab: string | undefined) => (tab && app.tree.systemTopic(tab)?.title) || "Agents";
 
   useEffect(() => {
     let live = true;
     const result = sp.items(query);
     if (Array.isArray(result)) {
-      setItems(result);
+      setItems(byTab(tabs, open, result));
       setBusy(false);
       return;
     }
@@ -204,7 +223,7 @@ export function Picker(props: { mode: PickerMode; subject?: string }) {
     const timer = setTimeout(() => {
       result.then((found) => {
         if (!live) return;
-        setItems(found);
+        setItems(byTab(tabs, open, found));
         setBusy(false);
       }).catch(() => {
         if (!live) return;
@@ -224,10 +243,10 @@ export function Picker(props: { mode: PickerMode; subject?: string }) {
   }, [index, items]);
 
   const at = Math.min(index, Math.max(0, items.length - 1));
-  const choose = (item: Item | undefined) => {
+  const choose = (item: Item | undefined, alt = false) => {
     if (!item) return;
     app.overlay = null;
-    item.run();
+    (alt && item.alt ? item.alt : item.run)();
     app.redraw();
   };
   const movePin = (delta: number, item: Item | undefined = items[at]) => {
@@ -266,7 +285,7 @@ export function Picker(props: { mode: PickerMode; subject?: string }) {
               if (e.key === "Escape" || (ctrl && e.key === "[")) { e.preventDefault(); e.stopPropagation(); app.closeOverlay(); }
               else if (e.key === "ArrowDown" || (ctrl && e.key === "n")) { e.preventDefault(); setIndex(Math.min(items.length - 1, at + 1)); }
               else if (e.key === "ArrowUp" || (ctrl && e.key === "p")) { e.preventDefault(); setIndex(Math.max(0, at - 1)); }
-              else if (e.key === "Enter") { e.preventDefault(); choose(items[at]); }
+              else if (e.key === "Enter") { e.preventDefault(); choose(items[at], ctrl); }
               else if (e.key === "Tab" && tabbed) { e.preventDefault(); tab(e.shiftKey ? -1 : 1); }
               else if (mode === "pins" && e.altKey && (e.code === "KeyJ" || e.code === "KeyK")) { e.preventDefault(); movePin(e.code === "KeyJ" ? 1 : -1); }
               else if (mode === "pins" && ctrl && e.key === "x") { e.preventDefault(); removePin(items[at]); }
@@ -277,8 +296,10 @@ export function Picker(props: { mode: PickerMode; subject?: string }) {
         </div>
         <div class="results" ref={list} role="listbox">
           {items.length === 0 && !busy && <div class="empty">{(mode === "said" || mode === "here") && query.trim().length < 2 ? "Type two letters or more." : sp.empty}</div>}
-          {items.slice(0, 200).map((item, i) => (
-            <div key={item.key} class={"pick" + (i === at ? " on" : "") + (item.dim ? " dim" : "")} role="option" aria-selected={i === at}
+          {items.slice(0, 200).map((item, i) => [
+            item.elsewhere && (!items[i - 1]?.elsewhere || items[i - 1].tab !== item.tab)
+              && <div key={`-tab:${item.tab}`} class="picksection">{tabName(item.tab)}</div>,
+            <div key={item.key} class={"pick" + (i === at ? " on" : "") + (item.dim ? " dim" : "") + (item.elsewhere ? " elsewhere" : "")} role="option" aria-selected={i === at}
               onMouseMove={() => i !== at && setIndex(i)} onClick={() => choose(item)}>
               <span class="lead">{item.mark && <MarkGlyph mark={item.mark} />}</span>
               {item.guides && <Guides guides={item.guides} />}
@@ -301,11 +322,11 @@ export function Picker(props: { mode: PickerMode; subject?: string }) {
                   <button title="Remove (Ctrl-x)" onClick={(e) => { e.stopPropagation(); removePin(item); }}>×</button>
                 </span>
               )}
-            </div>
-          ))}
+            </div>,
+          ])}
         </div>
         <div class="pickerfoot meta">
-          <span>Ctrl-n / Ctrl-p move</span><span>Enter opens</span>{tabbed && <span>Tab switches</span>}<span>Esc cancels</span>
+          <span>Ctrl-n / Ctrl-p move</span><span>{mode === "topics" ? "Enter starts a conversation · Ctrl-Enter goes to it" : "Enter opens"}</span>{tabbed && <span>Tab switches</span>}<span>Esc cancels</span>
         </div>
       </div>
     </div>

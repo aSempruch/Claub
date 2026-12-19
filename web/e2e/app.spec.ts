@@ -226,8 +226,13 @@ test("a keyboard-only walk: open a topic, jump with a picker, send, pin and jump
   await expect(page.locator('[data-pane="home"] .pinpill')).toContainText("Plan the week");
   await keys(page, "Space", "f", "f");
   await page.keyboard.type("shop");
-  await keys(page, "Enter");
-  await expect(cursor("home")).toContainText("Shopping"); // a topic is found in the tree
+  await keys(page, "Enter"); // Enter starts a conversation in the topic
+  await expect(page.locator(".convhead h2")).toHaveText("New conversation");
+  await expect(page.locator("#message-box")).toBeFocused();
+  await keys(page, "Escape", "Space", "f", "f");
+  await page.keyboard.type("shop");
+  await keys(page, "Control+Enter");
+  await expect(cursor("home")).toContainText("Shopping"); // Ctrl-Enter finds it in the tree
   await expect(page.locator('[data-pane="home"]')).toHaveClass(/focused/);
   await keys(page, "g", "g");
   await expect(cursor("home")).toContainText("Plan the week");

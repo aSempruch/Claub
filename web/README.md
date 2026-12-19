@@ -454,7 +454,9 @@ Where it differs from section 8:
   steps to its first row; on a conversation row `l` opens it, as `Enter` does. A topic's details
   (child topics, all its conversations with older ones and the trash paged in, its schedules, the
   settings, call and menu buttons) open from the row menu's Details or `Space t d`, take the place
-  of the conversation, and close with their back arrow. A pin, Find topic (`Space f f`), a topic's
+  of the conversation, and close with their back arrow. Enter (or a tap) on a topic in Find topic (`Space f f`)
+  starts a new conversation in it (Alan, 2026-12-19); Ctrl-Enter, or Enter on a closed topic, goes to its row.
+  A pin, a topic's
   address (`#/t/…`) and a "sent to" line's path go to the topic's row in the tree, unfolded. A part of the
   conversation header's path starts a new conversation in that topic (Alan, 2026-12-16; the Android app starts
   it in the conversation's own topic from anywhere on the path).
@@ -544,6 +546,9 @@ Where it differs from section 8:
   close and reopen are one key (`Space t x`), as section 8 has it; `Space c x`, close's key before,
   moves a conversation to the trash or restores it. A topic's list ends with "Trash (N)" when it has
   some, after "Older (N)" (both counted by the server, left out at 0).
+- **Pickers follow the open tab** (Alan, 2026-12-19): with machine tabs, every picker lists the topics,
+  conversations and messages of the open Home tab first (in their own order) and the other tabs' after them,
+  each under its tab's name and dimmer (`byTab` in `src/ui/Picker.tsx`; test `e2e/system.spec.ts`).
 - **Move pickers** (`Space c m`, `Space t m`) list the tree as a tree (indented, a guide line per
   ancestor in its colour) until something is typed; then they rank matches with their paths.
   "Top level" is offered only when the server has `top_level`.

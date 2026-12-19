@@ -87,3 +87,27 @@ async function longPress(page: import("@playwright/test").Page, target: import("
   await page.waitForTimeout(650);
   await target.dispatchEvent("touchend", { touches: [], changedTouches: [{ identifier: 1, clientX: x, clientY: y }] });
 }
+
+// Search with a machine tab: the open tab's matches, then the other tab's under its name, dimmer (2026-12-19). Last: it adds a tab.
+for (const scheme of ["dark", "light"] as const) {
+  test(`iphone search other tabs ${scheme}`, async ({ browser }) => {
+    const play = await control.machine("playground", "Playground");
+    const topics: { title: string; parent_id: string | null }[] = await control.topics();
+    if (!topics.some((t) => t.title === "Research notes")) {
+      await control.post("/topics", { parent_id: play.id, title: "Research notes" });
+      await control.post("/topics", { parent_id: play.id, title: "Release checklist" });
+    }
+    const { defaultBrowserType: _, ...iphone } = devices["iPhone 13"];
+    const context = await browser.newContext({ ...iphone, colorScheme: scheme, serviceWorkers: "block" });
+    const page = await context.newPage();
+    await page.goto("/");
+    await expect(page.locator(".row.tree").first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await page.getByRole("button", { name: "Search (Space f)" }).tap();
+    await page.keyboard.type("re");
+    await expect(page.locator(".picksection")).toBeVisible();
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: join(dir, `iphone-search-tabs-${scheme}.png`) });
+    await context.close();
+  });
+}
