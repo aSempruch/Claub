@@ -115,6 +115,24 @@ test("long code and tool lines scroll inside their own blocks; the page never sc
   expect(await pre.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
 });
 
+test("a tapped tool step shows all of its command, not six lines of it", async ({ page }) => {
+  const s = await seedSmall();
+  const command = "cd claub; " + Array.from({ length: 40 }, (_, i) => `sed -n '${i},${i + 30}p' bot/src/file${i}.py`).join("; ") + "; echo END";
+  await control.script(s.plan.id, [{ outcome: "reply", text: "ok", run_s: 16, activity: [{ tool: "Bash", detail: command }] }]);
+  await open(page, `/#/c/${s.plan.id}`);
+  await page.getByRole("textbox", { name: "Message" }).fill("go");
+  await page.getByRole("button", { name: "Send" }).tap();
+  const step = page.locator("[data-live] .liveitem").first();
+  await expect(step).toBeVisible();
+  await step.tap();
+  await expect(step).toHaveClass(/whole/);
+  const detail = step.locator(".step-detail");
+  await expect(detail).toHaveText(command);
+  expect(await detail.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true); // nothing clipped
+  await noSideways(page);
+  await page.screenshot({ path: "test-results/phone-whole-command.png" });
+});
+
 test("a picture sent into a running turn sits at the right among its steps", async ({ page }) => {
   const s = await seedSmall();
   await control.script(s.plan.id, [{ outcome: "reply", text: "ok", run_s: 16, activity: [{ say: "Looking." }, { tool: "Read", detail: "notes.md" }, { say: "Still looking." }] }]);
