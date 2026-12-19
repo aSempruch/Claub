@@ -1,16 +1,17 @@
 // Conversation top bar (path, title, status chips, model/context button, actions) and the routed-send banner.
 import type { Conversation } from "@protocol";
 import type { Outgoing } from "../data/db.ts";
-import { headerModel, modelDefaultEffort, modelInfo } from "../model/modelinfo.ts";
+import { headerModel, modelDefaultEffort, modelInfo, modelProvider } from "../model/modelinfo.ts";
 import type { App } from "./app.ts";
 import { conversationMenu } from "./Home.tsx";
-import { Back, More, Phone } from "./icons.tsx";
+import { Back, More, Phone, ProviderMark } from "./icons.tsx";
 import { EFFORT_LABELS } from "./ModelChoices.tsx";
 import { DeployChip, IconButton, PathText } from "./parts.tsx";
 
 /**
  * The model its next turn runs on and how full its context is (2.17), plus its effort override (2.23) or the
- * default effort its own model brought (2.27). A button: it opens the Model and effort dialog.
+ * default effort its own model brought (2.27), its provider's mark in gray before the name (as the usage meter's).
+ * A button: it opens the Model and effort dialog.
  */
 function ModelInfo({ app, conv, topicModel }: { app: App; conv: Conversation; topicModel?: string | null }) {
   const { model, pct, level } = modelInfo(conv, topicModel);
@@ -18,9 +19,11 @@ function ModelInfo({ app, conv, topicModel }: { app: App; conv: Conversation; to
   if (model === null && pct === null && effort === null) return null;
   const effortText = effort ? (EFFORT_LABELS[effort] ?? effort) : null;
   const rawModel = headerModel(conv.model_override, conv.model, topicModel);
+  const provider = rawModel ? modelProvider(rawModel) : null;
   return (
     <button class="modelinfo" data-testid="model-info" onClick={() => app.act("conversation-model-effort", null, { convId: conv.id })}
       title={`${rawModel || "Model unknown"}${effort ? ` · effort: ${effort}` : ""}${pct === null ? "" : ` · ${pct}% of the context window in use`} · click to change the model and effort`}>
+      {model !== null && provider !== null && <ProviderMark provider={provider} size={11} />}
       {model !== null && <span class="m">{model}</span>}
       {effortText !== null && <span class="m">{effortText}</span>}
       {pct !== null && <span class={"pct " + level}>{pct}%</span>}

@@ -36,6 +36,8 @@ test("the top bar shows the model and how full the context is", async ({ page })
   const info = page.getByTestId("model-info");
   // before a first turn: the model it will run on, its topic's (the fake's default `opus`)
   await expect(info).toHaveText("Opus");
+  // its provider's mark, gray as in the usage meter, before the name
+  await expect(info.locator("svg.providermark")).toHaveCount(1);
   await control.context(convId, 41.6, "claude-opus-5-5");
   await expect(info).toHaveText("Opus 5.542%");
   await expect(info.locator(".pct")).not.toHaveClass(/warn|high/);
@@ -61,6 +63,7 @@ test("the header's model opens the model and effort dialog and shows a new pick 
   await expect.poll(async () => (await control.get(`/conversations/${convId}`))).toMatchObject({ model_override: "gemini-4-neon", effort_override: null });
   await expect(dialog.locator(".effort-choices").getByRole("button", { pressed: true })).toHaveText(["High"]);
   await expect(info).toHaveText("Gemini 4 NeonHigh20%");
+  await expect(info.locator("svg.providermark path")).toHaveAttribute("d", /^M12 1C12/);
   await dialog.locator(".effort-choices").getByRole("button", { name: "Max" }).click();
   await expect(info).toHaveText("Gemini 4 NeonMax20%");
   // a chosen one clicked again stays; the topic's (dashed) pill goes back to it

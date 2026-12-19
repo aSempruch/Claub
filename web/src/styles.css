@@ -228,6 +228,7 @@ button.seg:hover { text-decoration: underline; }
 button.modelinfo { background: none; border: 0; padding: 2px 6px; border-radius: 6px; cursor: pointer; }
 button.modelinfo:hover { background: var(--surface-2); }
 .modelinfo .m { color: var(--text-2); }
+.modelinfo .providermark { align-self: center; margin-right: -2px; } /* the model's provider, gray as in the usage meter */
 .modelinfo .pct.warn { color: var(--warning); }
 .modelinfo .pct.high { color: var(--danger); }
 .thread { width: 100%; max-width: 820px; margin: 0 auto; padding: 0 20px 0 0; }
