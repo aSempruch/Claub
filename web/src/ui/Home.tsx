@@ -298,7 +298,7 @@ export function UsageMeter({ app }: { app: App }) {
   return (
     <span class={"usage" + (multi ? " multi" : "")} role="img" aria-label={title} title={title}>
       {providers.map((p) => (
-        <span key={p.key} class="usagegroup">
+        <span key={p.key} class={"usagegroup" + (p.key === current ? " current" : "")}>
           {hasProviderMark(p.key)
             ? <span class={"usagebadge" + (p.key === current ? " current" : "")} aria-hidden="true">
                 {p.key === current ? <ModelMark provider={p.key} size={12} /> : <ProviderMark provider={p.key} />}

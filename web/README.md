@@ -252,7 +252,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   (Alan, 2026-12-13: stacked as in the Android app), each labelled with the time left until it resets (`3h05m`, `2d4h`; Alan, 2026-11-28), then a bar and a percent (amber from 80 %, red from 95 %;
   a window whose reset has passed shows 0 %); hovering it says when each resets and how old the numbers
   are. The provider the open conversation's next turn runs on (the model its top bar names; a draft's topic's) has its
-  mark in color, as on a model pill (`App.convProvider`; Alan, 2026-12-19; the phone hides the meter in a conversation,
+  mark in color, as on a model pill, and a rounded box around its mark and bars (`App.convProvider`; Alan, 2026-12-19; the phone hides the meter in a conversation,
   so only the wide layout shows it). On a wide window Home is always on screen, so the meter is too. Kept in memory only (the socket
   sends it again after `caught_up`). Rules: `src/model/usage.ts`; tests `tests/usage.test.ts`,
   `e2e/usage.spec.ts` (the fake's `POST /_test/usage`).
