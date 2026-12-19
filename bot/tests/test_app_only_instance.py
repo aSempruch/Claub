@@ -7,7 +7,9 @@ phone) whether or not a phone is ready; and an agent's
 """
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -112,7 +114,10 @@ def _notices(h: Harness) -> list:
 
 
 def test_an_alert_reaches_the_app_and_is_pushed(h) -> None:
-    h.run(h.core.alert, "Claub test: scheduler is failing: boom")
+    # This checks delivery outside quiet hours, even when the suite runs overnight.
+    with patch("claude_assistant.app_connector.datetime") as clock:
+        clock.now.return_value = datetime(2026, 11, 28, 12)
+        h.run(h.core.alert, "Claub test: scheduler is failing: boom")
     # The agent had no app conversation: on an instance without Discord one is opened for it.
     latest = _latest(h)
     assert latest is not None and latest.title == NOTICE_CONVERSATION_TITLE
