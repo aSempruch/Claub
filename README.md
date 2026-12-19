@@ -83,7 +83,7 @@ docker compose up -d
 topics() { docker compose exec claub /app/bot/.venv/bin/python -m claude_assistant.topics /claub/data "$@"; }
 topics create root "Main"
 topics link main discord <channel id>
-topics grant main sandbox '*'     # a new agent has no connections until granted
+topics grant main sandbox '*'     # new agents copy Inbox grants (empty by default)
 ```
 
 The agent answers in that channel at once; give it a `TOPIC.md` with

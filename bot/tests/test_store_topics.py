@@ -300,3 +300,15 @@ def test_narrowed_servers_add_to_what_is_known_of_them(store: Store, main: str) 
     store.topics.learn_tools({PW: ["a", "b"]}, reported={PW})
     store.topics.learn_tools({}, narrowed={PW: ["a", "c"], "new": ["x"]})
     assert store.topics.known_tools() == {PW: ["a", "b", "c"], "new": ["x"]}
+
+
+def test_new_agents_copy_inbox_grants_once_and_machines_start_empty(store: Store, tmp_path: Path) -> None:
+    make_topics(store, tmp_path)
+    root = store.topics.root()
+    store.topics.grant(root.id, "playwright", ["navigate"], actor="test")
+    agent = store.topics.create_top_level("Garden", actor="test")
+    store.topics.revoke(root.id, "playwright", actor="test")
+    assert store.topics.resolve(agent.id).grants == {"playwright": ["navigate"]}
+    assert store.topics.create_top_level("Other", actor="test").settings["grants"] == {}
+    store.topics.grant(root.id, "playwright", actor="test")
+    assert store.topics.ensure_machine("box", "Box").settings["grants"] == {}
