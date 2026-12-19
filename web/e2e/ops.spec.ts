@@ -490,3 +490,24 @@ test("model pickers show the pinned models, the rest behind More, and Settings c
   await pinned.getByRole("button", { name: "Default" }).click();
   await expect.poll(async () => (await control.get("/settings")).pinned_models).toEqual(["opus", "sonnet", "gemini-4-neon"]);
 });
+
+// Enter on a conversation shows it beside the list and leaves the cursor there; Enter on it again goes in (Alan, 2026-12-19).
+test("Enter on a conversation row opens it beside the list; Enter again goes into it", async ({ page }) => {
+  await seedSmall();
+  await open(page);
+  const conv = page.locator('[data-pane="conv"]');
+  await expect(cursor(page, "home")).toContainText("Compare index funds");
+  await keys(page, "Enter");
+  await expect(conv.locator(".row.msg", { hasText: "VT is the simplest choice." })).toBeVisible();
+  await expect(conv).not.toHaveClass(/focused/);
+  await expect(cursor(page, "home")).toContainText("Compare index funds");
+
+  await keys(page, "j");
+  await expect(cursor(page, "home")).not.toContainText("Compare index funds"); // j still moves in the list
+  await expect(conv).not.toHaveClass(/focused/);
+  await keys(page, "k");
+  await expect(cursor(page, "home")).toContainText("Compare index funds");
+
+  await keys(page, "Enter");
+  await expect(conv).toHaveClass(/focused/);
+});

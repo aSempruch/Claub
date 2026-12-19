@@ -453,7 +453,10 @@ Where it differs from section 8:
   on the title or the arrow) unfold it in place, `h`, `zc` and `Enter` again fold it; `Enter` on a
   topic with nothing below it starts a conversation there. The `+` beside every topic's title (and
   `Space c n` on its row) starts a new conversation in it. `l` on a topic that is already unfolded
-  steps to its first row; on a conversation row `l` opens it, as `Enter` does. A topic's details
+  steps to its first row; on a conversation row `l` opens it, as `Enter` does. On a wide window a conversation
+  opened from the keys (`Enter`, `l`, also a pinned one) shows beside the list while the cursor stays in the list, so
+  `j`/`k` keep moving and `i` starts typing; `Enter` on the conversation already open goes into it (Alan, 2026-12-19;
+  `e2e/ops.spec.ts`). A click, or a narrow window, goes straight into the conversation. A topic's details
   (child topics, all its conversations with older ones and the trash paged in, its schedules, the
   settings, call and menu buttons) open from the row menu's Details or `Space t d`, take the place
   of the conversation, and close with their back arrow. Enter (or a tap) on a topic in Find topic (`Space f f`)

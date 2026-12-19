@@ -1000,7 +1000,7 @@ export class App {
         this.dictate(box);
         return;
       }
-      case "open": return this.open();
+      case "open": return this.open(this.pane, this.cursorOf(this.pane), { keys: true });
       case "unfold": return this.unfold();
       case "fold-or-parent": return this.foldOrParent();
       case "fold-toggle": case "fold-open": case "fold-close": {
@@ -1533,20 +1533,29 @@ export class App {
     this.blurInput();
   }
 
-  /** Enter or `l` on the cursor row; also a click on a row. */
-  open(pane: Pane = this.pane, key: string | null = this.cursorOf(pane)): void {
+  /**
+   * Enter or `l` on the cursor row; also a click on a row. From the keys on a wide window a conversation opens beside
+   * the list and the cursor stays in the list, so j/k keep moving (`i` starts typing); Enter on the conversation that
+   * is already open gives it the keys (Alan, 2026-12-19). A click, or a narrow window, goes into the conversation.
+   */
+  open(pane: Pane = this.pane, key: string | null = this.cursorOf(pane), opts: { keys?: boolean } = {}): void {
     if (pane === "conv") {
       if (key === "e:earlier") this.loadEarlier();
       return;
     }
     const row = (pane === "home" ? this.homeRows() : this.topicRows()).find((r) => r.key === key);
     if (!row) return;
+    const openConv = (id: string) => {
+      if (!opts.keys || !this.wide) return this.openConversation(id);
+      if (this.convId === id) return this.focusPane("conv");
+      this.openConversation(id, { focus: false });
+    };
     switch (row.kind) {
       case "pin":
-        if (row.pin.kind === "conversation") this.openConversation(row.pin.id);
+        if (row.pin.kind === "conversation") openConv(row.pin.id);
         else this.goToTopic(row.pin.id);
         return;
-      case "conv": return this.openConversation(row.conv.id);
+      case "conv": return openConv(row.conv.id);
       // There is no topic screen to open: a topic folds and unfolds in place; one with nothing below it starts a conversation.
       case "topic": return row.foldable ? this.toggleFold(row.topic.id, pane as "home" | "topic") : this.draftConversation(row.topic.id);
       case "schedule": {
@@ -1592,7 +1601,7 @@ export class App {
     const pane = this.pane;
     if (pane === "conv") return;
     const row = this.rowAt(pane);
-    if (row?.kind !== "topic") return this.open();
+    if (row?.kind !== "topic") return this.open(pane, this.cursorOf(pane), { keys: true });
     if (!row.foldable) return;
     if (row.folded) return this.setFold(row.topic.id, false, pane);
     const keys = this.keysOf(pane);

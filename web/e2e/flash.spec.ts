@@ -86,7 +86,7 @@ test("s jumps across panes, into a conversation's text, and presses buttons", as
   await expect(row(page, "home", "Plan the week")).toBeVisible();
   await keys(page, "s");
   await page.keyboard.type("plan t");
-  await keys(page, "Enter", "Enter");
+  await keys(page, "Enter", "Enter", "Enter"); // the jump, the open, then into it
   await expect(page.locator(".convhead h2")).toHaveText("Plan the week");
   await expect(page.locator('[data-pane="conv"]')).toHaveClass(/focused/);
   await expect(row(page, "conv", "dentist")).toBeVisible();
