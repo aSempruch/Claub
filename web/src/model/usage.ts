@@ -59,7 +59,9 @@ export function usageView(frame: UsageFrame | null, now: number): WindowView[] {
 export function providerUsageViews(frame: UsageFrame | null, now: number): ProviderView[] {
   if (!frame) return [];
   if (frame.providers && Object.keys(frame.providers).length > 0) {
-    const order = (k: string) => (k === "claude" ? 0 : k === "gemini" ? 1 : 2);
+    // Anthropic, then OpenAI, then Google; anything else after them by name.
+    const known = ["claude", "codex", "gemini"];
+    const order = (k: string) => (known.includes(k) ? known.indexOf(k) : known.length);
     return Object.entries(frame.providers)
       .sort(([a], [b]) => order(a) - order(b) || a.localeCompare(b))
       .map(([key, p]: [string, ProviderUsage]) => ({

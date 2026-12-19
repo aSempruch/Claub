@@ -33,7 +33,7 @@ describe("usage meter", () => {
     expect([untilText(30), untilText(42 * 60), untilText(3 * 3600 + 5 * 60), untilText(2 * 86400 + 4 * 3600)])
       .toEqual(["1m", "42m", "3h 05m", "2d 4h"]);
   });
-  it("groups multi-provider usage with Claude first and Gemini second", () => {
+  it("groups multi-provider usage as Claude, then Codex, then Gemini", () => {
     const multi = {
       ...frame,
       providers: {
@@ -49,11 +49,18 @@ describe("usage meter", () => {
           seven_day: frame.seven_day,
           observed_at: 900,
         },
+        codex: {
+          label: "Codex",
+          five_hour: { utilization: 0.04, resets_at: 1000 + 3600 },
+          seven_day: null,
+          observed_at: 950,
+        },
       },
     };
     const views = providerUsageViews(multi, 1000);
     expect(views.map((v) => [v.key, v.badge, v.windows.map((w) => w.pct)])).toEqual([
       ["claude", "C", [16, 83]],
+      ["codex", "C", [4]],
       ["gemini", "G", [20, 7]],
     ]);
   });
