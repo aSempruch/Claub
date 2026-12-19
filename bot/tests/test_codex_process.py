@@ -41,10 +41,14 @@ for line in sys.stdin:
     msg = json.loads(line)
     method, req_id, params = msg.get("method"), msg.get("id"), msg.get("params") or {}
     if method == "initialize":
+        compact = "compaction" in params["clientCapabilities"].get("session", {})
         meta = {} if mode == "nosteer" else {"_meta": {"steering": {"supported": True}}}
         send({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": 1, "agentCapabilities": {}, **meta}})
     elif method == "_session/steering":  # with no turn running
         send({"jsonrpc": "2.0", "id": req_id, "result": {"outcome": "promptRequired", "reason": "noRunningTurn"}})
+    elif method == "session/load":
+        send({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32600, "message": "busy",
+              "data": {"reason": "thread_active_writer"}}})
     elif method == "session/new":
         state["params"] = params
         state["env"] = {k: os.environ.get(k) for k in ("NO_BROWSER", "INITIAL_AGENT_MODE")}
@@ -60,6 +64,19 @@ for line in sys.stdin:
         send({"jsonrpc": "2.0", "id": req_id, "result": quota})
     elif method == "session/prompt":
         sid = params["sessionId"]
+        if params["prompt"][0]["text"] == "/compact":
+            assert compact
+            def update(**fields):
+                send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": fields}})
+            if mode == "missing":
+                send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "other", "update": {
+                    "sessionUpdate": "compaction_update", "compactionId": "other", "status": "completed"}}})
+            else:
+                update(sessionUpdate="compaction_update", compactionId="c", status="completed" if mode != "failed" else "failed")
+            if mode == "ok":
+                update(sessionUpdate="usage_update", used=4, size=100)
+            send({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "cancelled" if mode == "cancel" else "end_turn"}})
+            continue
         if mode == "quota":
             send({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32003, "message": "Usage limit reached"}})
             continue
@@ -309,5 +326,38 @@ async def test_a_message_codex_cannot_take_mid_turn_is_left_to_queue(
         took, text = await _steer_into_turn(proc, steerable=steerable, message="also this")
         assert not took
         assert text == "working answered:"
+    finally:
+        await proc.stop()
+
+
+@pytest.mark.asyncio
+async def test_busy_codex_resume_preserves_session(tmp_path: Path, script: Path) -> None:
+    from claude_assistant.agent_process import SessionBusy
+
+    proc = _FakeCodex(script, workspace=_workspace(tmp_path), agent_name="main")
+    await proc.start("saved")
+    try:
+        with pytest.raises(SessionBusy):
+            await proc.send_message("/compact", raw=True)
+        assert proc._pending_resume == "saved"
+    finally:
+        await proc.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["ok", "unmetered", "failed", "missing", "cancel"])
+async def test_codex_compact_requires_confirmation(tmp_path: Path, script: Path, mode: str) -> None:
+    proc = _FakeCodex(script, workspace=_workspace(tmp_path), agent_name="main", fake_mode=mode)
+    await proc.start(None)
+    try:
+        assert proc.supports_idle_compaction
+        proc._context_pct = 65
+        result = await proc.send_message("/compact", raw=True)
+        if mode in ("ok", "unmetered"):
+            assert not result.text
+            assert proc.context_pct == (4 if mode == "ok" else None)
+        else:
+            assert result.text
+            assert proc.context_pct == 65
     finally:
         await proc.stop()

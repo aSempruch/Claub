@@ -430,6 +430,10 @@ class Conversations:
             (at, context_pct, model, conversation_id),
         )
 
+    def set_context(self, conversation_id: str, pct: float | None) -> None:
+        """Replace a stale reading after compaction without changing the last activity time."""
+        self._db.execute("UPDATE conversations SET context_pct=? WHERE id=?", (pct, conversation_id))
+
     def bump_generation(self, conversation_id: str) -> int:
         """Start the conversation's next generation (``/clear``); returns it."""
         with self._db.transaction():

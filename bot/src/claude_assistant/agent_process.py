@@ -35,6 +35,10 @@ class AuthenticationError(RuntimeError):
         self.backend = backend
 
 
+class SessionBusy(RuntimeError):
+    """A session still has a writer. No prompt has been submitted."""
+
+
 class ResumeFailed(RuntimeError):
     """The CLI was started to resume a session and reported that the session is gone."""
 

@@ -158,11 +158,11 @@ threads are never touched. `/compact` and `/model` never cut into a turn: if the
 thread is mid-turn, `/compact` queues behind it (and says so) and `/model` records
 the switch, applying it when the turn finishes.
 
-Claub also compacts a thread by itself when it has gone
-50 minutes without a turn and holds at least 40% of the context window, shortly
-before Anthropic's one-hour prompt cache for it expires. The summary is then built
-from the cache, and the next message starts from the summary instead of writing the
-whole conversation to the cache again. The thread gets a silent note when this happens.
+Claub automatically compacts Claude and Codex conversations after 50 minutes
+without a turn if at least 40% of the context window is in use. The next message
+continues in the same session with a summary. The thread gets a silent note on
+success. For Claude the timing targets the one-hour prompt cache. For Codex it
+leaves room for the next turn and can use some of your plan allowance.
 
 A message sent while the agent is answering you steers that answer instead of waiting
 for it. It joins the running turn after the current tool call, gets a ↪️ reaction, and

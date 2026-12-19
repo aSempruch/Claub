@@ -270,6 +270,7 @@ class AcpClient:
         self,
         *,
         protocol_version: int = 1,
+        compaction: bool = False,
         client_name: str = "claub",
         client_version: str = "1.0.0",
         timeout: float = 30.0,
@@ -281,6 +282,7 @@ class AcpClient:
                 "clientCapabilities": {
                     "fs": {"readTextFile": False, "writeTextFile": False},
                     "terminal": False,
+                    **({"session": {"compaction": {}}} if compaction else {}),
                 },
                 "clientInfo": {"name": client_name, "version": client_version},
             },

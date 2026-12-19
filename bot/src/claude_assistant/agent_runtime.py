@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from claude_assistant import browser
+from claude_assistant.agent_process import SessionBusy
 from claude_assistant.archive import ArchiveRegistry
 from claude_assistant.claude_process import (
     AgentProcess, AuthenticationError, BackgroundTask, ConfigurationError,
@@ -1398,6 +1399,9 @@ class AgentRuntime:
                 raise  # stopped on purpose
             raise await self._timed_out(slot, process, generation, exc) from exc
         self._turn_done(slot, process, generation)
+        if raw and content == "/compact" and not result.text.strip() and not result.limited:
+            self._idle_convs.pop(conv, None)
+            self.store.conversations.set_context(conv, process.context_pct)
         if result.limited and kind in _LIMIT_KINDS:
             result = self._continue_after_limit(conv, result)
         if kind is not None:
@@ -1523,7 +1527,7 @@ class AgentRuntime:
     def due_idle_compactions(self, now: float) -> list[tuple[str, IdleConversation]]:
         """Conversations idle long enough to compact now; the rest are forgotten once idle.
 
-        Each idle conversation is returned at most once per idle stretch: it
+        Except for a busy writer before submission, each idle conversation is returned once: it
         is dropped from tracking here, and only a later turn tracks it again.
         """
         due: list[tuple[str, IdleConversation]] = []
@@ -1552,7 +1556,11 @@ class AgentRuntime:
             return None
         async with self._holding(conv):  # free, so taken without waiting
             # A turn since then tracked the conversation again; /clear dropped its session.
-            if conv in self._idle_convs or self.store.sessions.current_id(conv) != idle.session_id:
+            session = self.store.sessions.current(conv)
+            if conv in self._idle_convs or session is None or session.session_id != idle.session_id:
+                return None
+            # A reaped process has no live fingerprint. Never switch backends for maintenance.
+            if session.backend != backend_of(self.models.effective_model(agent_name, conv)):
                 return None
             idle_secs = time.monotonic() - idle.ended
             if idle_secs > LATEST_S:
@@ -1577,7 +1585,8 @@ class AgentRuntime:
             try:
                 try:
                     process = await self._process_for(slot)
-                    result = (await process.send_message("/compact", raw=True)).text
+                    outcome = await process.send_message("/compact", raw=True)
+                    result = outcome.text
                 finally:
                     stopped = slot.stopped or slot.cleared
                     self._release(slot)
@@ -1587,10 +1596,19 @@ class AgentRuntime:
                 if stopped or isinstance(exc, Cleared):
                     log.info("Idle compaction of %s was stopped", conv)
                     return None
+                if isinstance(exc, SessionBusy):
+                    # A recently reaped writer may still hold the lease. The next pass
+                    # rechecks the deadline, session and user activity outside this lock.
+                    self._idle_convs[conv] = idle
+                    return None
                 log.exception("Idle compaction of %s failed", conv)
                 self.health.fail(f"idle_compaction:{agent_name}", f"{type(exc).__name__}: {exc}")
                 return None
             self.health.ok(f"idle_compaction:{agent_name}")
+            if stopped or outcome.limited:
+                return None
+            if not result.strip():
+                self.store.conversations.set_context(conv, process.context_pct)
             if process.session_id:
                 backend = getattr(process, "backend", FALLBACK.name)
                 self.store.sessions.set(conv, process.session_id, str(process.cwd), backend=backend)

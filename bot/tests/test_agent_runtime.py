@@ -515,6 +515,7 @@ async def test_idle_conversation_is_compacted_before_its_cache_expires(idle_runt
 
     assert _compactions(process) == [("/compact", {"raw": True})]
     assert notes == [Compacted(50.0, 3.0)]
+    assert runtime.store.conversations.get(thread(runtime, 300)).context_pct == 3
     assert notes[0].text == "Compacted while idle · context 50% → 3%"
     assert runtime.process_of(thread(runtime, 300)) is process, "a live process is left running"
     assert await _run_due_compactions(runtime, IDLE_S + 1) == []
@@ -624,6 +625,35 @@ async def test_idle_compaction_skips_a_conversation_with_a_later_turn(idle_runti
     assert await runtime.compact_idle(thread(runtime, 300), idle) is None
 
     assert _compactions(_FakeProcess.made[0]) == []
+
+
+@pytest.mark.asyncio
+async def test_idle_busy_writer_retries_only_before_submission(idle_runtime: AgentRuntime) -> None:
+    from claude_assistant.agent_process import SessionBusy
+    from claude_assistant.idle_compaction import IDLE_S
+
+    runtime = idle_runtime
+    conv = thread(runtime, 300)
+    await runtime.run_turn("main", "hello", conv=conv)
+    idle = runtime._idle_convs[conv]
+    with patch.object(runtime.process_of(conv), "send_message", side_effect=SessionBusy("busy")):
+        assert await _run_due_compactions(runtime, IDLE_S) == [None]
+    assert runtime._idle_convs[conv] == idle
+    assert await _run_due_compactions(runtime, IDLE_S + 60) == [Compacted(50.0, 3.0)]
+    assert conv not in runtime._idle_convs
+
+
+@pytest.mark.asyncio
+async def test_idle_skips_backend_change_after_reaping(idle_runtime: AgentRuntime) -> None:
+    runtime = idle_runtime
+    conv = thread(runtime, 300)
+    await runtime.run_turn("main", "hello", conv=conv)
+    idle = runtime._idle_convs.pop(conv)
+    await runtime._stop_slot(runtime._slots[conv])
+    runtime.models.set_agent_model("main", "gpt-6-luna")
+    assert await runtime.compact_idle(conv, idle) is None
+    assert runtime.store.sessions.current_id(conv) == idle.session_id
+    assert len(_FakeProcess.made) == 1
 
 
 @pytest.mark.asyncio

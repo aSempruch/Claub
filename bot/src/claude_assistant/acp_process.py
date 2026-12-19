@@ -28,6 +28,7 @@ from .agent_process import (
     AuthenticationError,
     BackgroundTask,
     ResumeFailed,
+    SessionBusy,
     TurnTimedOut,
     _apply_reply_sentinel,
     _capped,
@@ -125,6 +126,8 @@ class _AcpTurn:
         # Whether a message may be added to this turn while it runs (a chat or voice-request turn).
         self.steerable = steerable
         self.narrations: list[str] = []
+        self.compaction_status: str | None = None
+        self.context_pct: float | None = None
         self.pieces: list[str] = []
         self._current_chunks: list[str] = []
         self._seen_tools: set[str] = set()
@@ -163,12 +166,15 @@ class _AcpTurn:
                     self.running_tools.add(call_id)
             elif call_id and status in ("completed", "failed"):
                 self.running_tools.discard(call_id)
+        elif kind == "compaction_update":
+            self.compaction_status = upd.get("status")
         elif kind == "usage_update":
             used = upd.get("used")
             size = upd.get("size")
             if (isinstance(used, (int, float)) and not isinstance(used, bool)
                     and isinstance(size, (int, float)) and not isinstance(size, bool) and size > 0):
-                self.process._context_pct = 100.0 * float(used) / float(size)
+                self.context_pct = 100.0 * float(used) / float(size)
+                self.process._context_pct = self.context_pct
 
     def finish(self, *, limited: bool = False, limit_resets: float | None = None) -> TurnResult:
         tail = "".join(self._current_chunks).strip()
@@ -521,7 +527,7 @@ class AcpAgentProcess:
 
     def _on_update(self, msg: AcpUpdate) -> None:
         turn = self._active_turn
-        if turn is not None:
+        if turn is not None and msg.params.get("sessionId", self._session_id) == self._session_id:
             turn.feed(msg)
 
     async def start(self, session_id: str | None = None, run_hooks: bool = True) -> None:
@@ -549,7 +555,7 @@ class AcpAgentProcess:
             await client.start()
             self._client = client
             try:
-                self._initialized = await client.initialize(timeout=30.0)
+                self._initialized = await client.initialize(timeout=30.0, compaction=self.supports_idle_compaction)
             except BaseException:
                 await client.stop()
                 self._client = None
@@ -595,6 +601,8 @@ class AcpAgentProcess:
                 raise AuthenticationError(
                     f"{self.backend} authentication failed: {exc.error_message}", backend=self.backend,
                 ) from exc
+            if resuming and isinstance(exc.data, dict) and exc.data.get("reason") == "thread_active_writer":
+                raise SessionBusy(exc.error_message) from exc
             if resuming and self._is_resume_error(exc):
                 raise ResumeFailed(f"{self.backend} could not resume session {resuming}: {exc.error_message}") from exc
             raise RuntimeError(f"{self.backend} session start failed: {exc.error_message}") from exc
@@ -728,6 +736,12 @@ class AcpAgentProcess:
 
             result = turn.finish()
             self._after_turn_success(resp, result)
+            if raw and content == "/compact" and self.supports_idle_compaction:
+                # History replay happens before this turn. Only accept a fresh terminal event.
+                if resp.get("stopReason") != "end_turn" or turn.compaction_status != "completed":
+                    return TurnResult(result.text or "Compaction was not confirmed.")
+                self._context_pct = turn.context_pct
+                return TurnResult("")
             elapsed = asyncio.get_running_loop().time() - started
             log.info("send_message done (backend=%s, agent=%s, elapsed=%.1fs, result_len=%d)",
                      self.backend, self.agent_name, elapsed, len(result.text))
