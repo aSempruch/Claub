@@ -547,6 +547,8 @@ button.subagentcard:hover { border-color: var(--accent); }
 .prompt input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font-size: 15px; line-height: 22px; }
 .prompt input::placeholder, .dialog input::placeholder, .dialog textarea::placeholder { color: var(--text-3); }
 .results { overflow-y: auto; padding: 4px 0; min-height: 60px; }
+/* only the list gives way in a full picker: the tabs and footer (overflow set, so min-height 0) would shrink too */
+.picker > :not(.results) { flex-shrink: 0; }
 .pick { display: flex; align-items: center; gap: 4px; padding: 5px 14px 5px 8px; min-height: 30px; border-left: 3px solid transparent; }
 .pick.on { background: var(--accent-tint); border-left-color: var(--accent); }
 .pick.dim .title { color: var(--text-3); }
@@ -565,7 +567,7 @@ button.subagentcard:hover { border-color: var(--accent); }
 .pinops { display: inline-flex; gap: 2px; margin-left: 8px; }
 .pinops button { width: 22px; height: 22px; border-radius: 6px; color: var(--text-3); }
 .pinops button:hover { background: var(--surface-2); color: var(--text); }
-.pickerfoot { display: flex; gap: 16px; padding: 7px 14px; border-top: 1px solid var(--hairline); overflow: hidden; }
+.pickerfoot { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 7px 14px; border-top: 1px solid var(--hairline); }
 
 .dialog { width: min(520px, 100%); }
 .dialog input, .dialog textarea { margin: 10px 14px 4px; background: var(--bg); border: 1px solid var(--hairline-2); border-radius: 10px; padding: 8px 12px; outline: none; font-size: 14.5px; line-height: 20px; resize: none; }

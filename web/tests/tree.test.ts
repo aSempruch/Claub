@@ -315,14 +315,26 @@ describe("the tree's conversations: a busy topic lists the recent ones, Show old
     expect(treeConversations(new Tree(busy(5)), "main", { now: NOW }).older).toBeNull();
   });
 
-  it("with more, lists only the last four hours, plus anything marked, pinned or open", () => {
+  it("with more, lists what needs Alan, runs, is pinned or open, and fills up to five with the recent and unread", () => {
     const d = busy(12);
     expect(RECENT_S).toBe(4 * H);
     expect(ids(d, {})).toEqual(["c0", "c1", "c2", "c3"]);
     d.conversations.set("c9", { ...d.conversations.get("c9")!, attention: "unread", unread: 1 });
     d.conversations.set("c10", { ...d.conversations.get("c10")!, pinned: true });
-    expect(ids(d, { open: "c11" })).toEqual(["c0", "c1", "c2", "c3", "c9", "c10", "c11"]);
-    expect(treeConversations(new Tree(d), "main", { now: NOW, open: "c11" }).older?.label).toBe("Show older (5)");
+    // c10 pinned and c11 open always; the rest fills three rows, newest first: c9 (unread) waits under Show older
+    expect(ids(d, { open: "c11" })).toEqual(["c0", "c1", "c2", "c10", "c11"]);
+    expect(treeConversations(new Tree(d), "main", { now: NOW, open: "c11" }).older?.label).toBe("Show older (7)");
+  });
+
+  it("caps a topic where everything is recent at five rows, but never hides what needs Alan or runs", () => {
+    const d = busy(12);
+    for (let i = 0; i < 12; i++) d.conversations.set(`c${i}`, { ...d.conversations.get(`c${i}`)!, last_activity_at: NOW - 60 * (i + 1) });
+    expect(ids(d, {})).toEqual(["c0", "c1", "c2", "c3", "c4"]);
+    for (const id of ["c6", "c7", "c8"]) d.conversations.set(id, { ...d.conversations.get(id)!, run: "running" });
+    d.conversations.set("c9", { ...d.conversations.get("c9")!, bucket: "needs_you" });
+    expect(ids(d, {})).toEqual(["c0", "c6", "c7", "c8", "c9"]);
+    for (const id of ["c10", "c11"]) d.conversations.set(id, { ...d.conversations.get(id)!, run: "running" });
+    expect(ids(d, {})).toEqual(["c6", "c7", "c8", "c9", "c10", "c11"]);
   });
 
   it("Show older adds the left-out live ones first, then the older ones paged in, counting what is left", () => {

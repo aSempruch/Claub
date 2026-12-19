@@ -455,7 +455,10 @@ Where it differs from section 8:
   on the title or the arrow) unfold it in place, `h`, `zc` and `Enter` again fold it; `Enter` on a
   topic with nothing below it starts a conversation there. The `+` beside every topic's title (and
   `Space c n` on its row) starts a new conversation in it. `l` on a topic that is already unfolded
-  steps to its first row; on a conversation row `l` opens it, as `Enter` does. A topic's details
+  steps to its first row; on a conversation row `l` opens it, as `Enter` does. On a wide window a conversation
+  opened from the keys (`Enter`, `l`, also a pinned one) shows beside the list while the cursor stays in the list, so
+  `j`/`k` keep moving and `i` starts typing; `Enter` on the conversation already open goes into it (Alan, 2026-12-19;
+  `e2e/ops.spec.ts`). A click, or a narrow window, goes straight into the conversation. A topic's details
   (child topics, all its conversations with older ones and the trash paged in, its schedules, the
   settings, call and menu buttons) open from the row menu's Details or `Space t d`, take the place
   of the conversation, and close with their back arrow. Enter (or a tap) on a topic in Find topic (`Space f f`)
@@ -470,8 +473,10 @@ Where it differs from section 8:
   already on one of its rows (Recent, a pin) stays there (`App.followInHome`). Every row of the open
   conversation has its title in the accent and a thin accent edge, wherever the cursor is (`open` in `RowShell`).
 - **A busy topic shows only what is recent** (`treeConversations` in `src/model/tree.ts`). A topic
-  with more than five live conversations lists only those active in the last four hours, plus any
-  with a mark, pinned, or open; with five or fewer it lists them all. A "Show older (N)" row under
+  with more than five live conversations always lists those that need Alan, run or wait to send, the
+  pinned one and the open one; unread ones and those active in the last four hours only fill it up to
+  five rows, newest first (Alan, 2026-12-19: a day's worth of recent ones was too many). With five or
+  fewer it lists them all. A "Show older (N)" row under
   its conversations adds five at a time: first the live ones left out, then the topic's older
   conversations (no longer live), paged in from the server as they run out. N is what is left, from
   the topic's `older` count. What was added is kept while the tab lives.

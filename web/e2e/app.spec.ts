@@ -167,6 +167,8 @@ test("a keyboard-only walk: open a topic, jump with a picker, send, pin and jump
   await expect(cursor("home")).toContainText("Roth IRA");
   await keys(page, "j", "Enter");
   await expect(page.locator(".convhead h2")).toHaveText("Compare index funds");
+  await expect(page.locator('[data-pane="conv"]')).not.toHaveClass(/focused/); // shown beside the list; Enter again goes in
+  await keys(page, "Enter");
   await expect(page.locator('[data-pane="conv"]')).toHaveClass(/focused/);
   // back in the tree: h on a conversation goes to its topic, h folds it, h goes to the parent, h folds that
   await keys(page, "Control+h");

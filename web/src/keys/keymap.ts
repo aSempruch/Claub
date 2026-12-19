@@ -31,7 +31,7 @@ export const KEYMAP: KeyDef[] = [
   { id: "pane-right", keys: ["<C-l>"], label: "Focus the pane to the right", section: "Moving" },
   { id: "focus-box", keys: ["<C-j>"], label: "Focus the message box", section: "Moving" },
   { id: "focus-messages", keys: ["<C-k>"], label: "Focus the messages", section: "Moving" },
-  { id: "open", keys: ["<cr>"], label: "Open the row; in a conversation: dictate, or stop and send", section: "Moving" },
+  { id: "open", keys: ["<cr>"], label: "Open the row (an open conversation: go into it); in a conversation: dictate, or stop and send", section: "Moving" },
   { id: "unfold", keys: ["l"], label: "Unfold the topic (a conversation: open it)", section: "Moving" },
   { id: "fold-or-parent", keys: ["h"], label: "Fold the topic, or go to its parent", section: "Moving" },
   { id: "fold-toggle", keys: ["za"], label: "Toggle the fold", section: "Moving" },

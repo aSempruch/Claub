@@ -322,8 +322,9 @@ export interface TreeConversationOptions {
 
 /**
  * The conversations the tree lists below a topic, newest first, and the "Show older" entry after them.
- * A topic with at most [COMPACT_OVER] live conversations lists them all; one with more lists only those
- * with a mark, the pinned ones, the open one and those active in the last [RECENT_S]. "Show older" then
+ * A topic with at most [COMPACT_OVER] live conversations lists them all. One with more always lists those
+ * that need Alan, run or wait to send, the pinned ones and the open one; unread ones and those active in
+ * the last [RECENT_S] only fill it up to [COMPACT_OVER] rows, newest first. "Show older" then
  * adds [OLDER_STEP] at a time: the live ones left out, newest first, then the topic's older ones (not
  * live, not in the trash) as they are paged in. Its count is what is left, as far as the server counts.
  */
@@ -332,8 +333,15 @@ export function treeConversations(tree: Tree, topicId: string, opts: TreeConvers
   const all = tree.conversationsOf(topicId);
   const live = all.filter((c) => c.live);
   const recent = (c: Conversation) => opts.now === undefined || opts.now - c.last_activity_at < RECENT_S;
-  const keep = (c: Conversation) => live.length <= COMPACT_OVER || c.id === opts.open || c.pinned
-    || conversationMark(c).mark !== "none" || recent(c);
+  const must = (c: Conversation) => {
+    const m = conversationMark(c).mark;
+    return c.id === opts.open || c.pinned || m === "needs_you" || m === "running" || m === "waiting";
+  };
+  const musts = live.filter(must);
+  // The rest that is recent or unread fills the topic up to [COMPACT_OVER] rows, newest first (Alan, 2026-12-19).
+  const room = Math.max(0, COMPACT_OVER - musts.length);
+  const fill = new Set(live.filter((c) => !must(c) && (recent(c) || conversationMark(c).mark === "unread")).slice(0, room));
+  const keep = (c: Conversation) => live.length <= COMPACT_OVER || must(c) || fill.has(c);
   const kept = live.filter(keep);
   const held = all.filter((c) => !c.live && c.trashed_at === null);
   const rest = [...live.filter((c) => !keep(c)), ...held];
