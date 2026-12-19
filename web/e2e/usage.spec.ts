@@ -41,3 +41,26 @@ test("without usage there is no meter", async ({ page }) => {
   await expect(page.locator('[data-pane="home"] .panehead h1')).toHaveText("Claub");
   await expect(page.locator(".usage")).toHaveCount(0);
 });
+
+// The provider the open conversation's next turn runs on has its mark in color (ModelMark); the others stay gray.
+test("the open conversation's provider is in color", async ({ page }) => {
+  const { plan } = await seedSmall();
+  const now = Date.now() / 1000;
+  const five = { utilization: 0.16, resets_at: now + 7200 }, week = { utilization: 0.58, resets_at: now + 3 * 86400 };
+  await control.usage(five, week, {
+    claude: { label: "Claude", five_hour: five, seven_day: week, observed_at: now },
+    codex: { label: "Codex", five_hour: { utilization: 0.02, resets_at: now + 1800 }, seven_day: null, observed_at: now },
+  });
+  await open(page);
+  const meter = page.locator(".usage").first();
+  await expect(meter.locator(".usagebadge.current")).toHaveCount(0); // no conversation open
+  await page.locator('[data-pane="home"] .row[data-key^="rec:"]', { hasText: "Plan the week" }).click();
+  await expect(page.locator('[data-pane="conv"] h2')).toHaveText("Plan the week");
+  await expect(meter.locator(".usagebadge.current .modelmark-claude")).toHaveCount(1); // its topic's `opus`
+  await expect(meter.locator(".usagebadge svg.providermark")).toHaveCount(1); // Codex stays gray
+  await control.patch(`/conversations/${plan.id}`, { model_override: "gpt-6-luna" });
+  await expect(meter.locator(".usagebadge.current .modelmark-codex")).toHaveCount(1);
+  await expect(meter.locator(".usagebadge.current")).toHaveCount(1);
+  await control.patch(`/conversations/${plan.id}`, { model_override: null });
+  await expect(meter.locator(".usagebadge.current .modelmark-claude")).toHaveCount(1);
+});

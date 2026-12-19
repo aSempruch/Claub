@@ -217,7 +217,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   pill (these, a draft's, Settings' pinned and per-model effort lists) starts with its provider's mark in color
   (`modelProvider`, `ModelMark` in `src/ui/icons.tsx`: Claude orange, Gemini's gradient, OpenAI's for GPT/Codex in
   the text color; the same on a chosen pill, no disc behind it; the pill's left padding 3px less), 14px so the pill keeps its height (Alan 2026-12-13); the
-  usage meter uses the same marks in gray. Rules: `src/model/modelinfo.ts`; tests
+  usage meter uses the same marks in gray, except the open conversation's provider (below). Rules: `src/model/modelinfo.ts`; tests
   `tests/modelinfo.test.ts`, `e2e/pinned.spec.ts` (the fake's `POST /_test/context`).
 - **Secret requests** (2.18): when an agent asks for a password or token, the request is a card docked
   above the message box (outside the scrolling list, so it is in view however far the list is scrolled)
@@ -251,7 +251,9 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   header beside the title) shows the `usage` frame: providers side by side, each one's five-hour window over its week
   (Alan, 2026-12-13: stacked as in the Android app), each labelled with the time left until it resets (`3h05m`, `2d4h`; Alan, 2026-11-28), then a bar and a percent (amber from 80 %, red from 95 %;
   a window whose reset has passed shows 0 %); hovering it says when each resets and how old the numbers
-  are. On a wide window Home is always on screen, so the meter is too. Kept in memory only (the socket
+  are. The provider the open conversation's next turn runs on (the model its top bar names; a draft's topic's) has its
+  mark in color, as on a model pill (`App.convProvider`; Alan, 2026-12-19; the phone hides the meter in a conversation,
+  so only the wide layout shows it). On a wide window Home is always on screen, so the meter is too. Kept in memory only (the socket
   sends it again after `caught_up`). Rules: `src/model/usage.ts`; tests `tests/usage.test.ts`,
   `e2e/usage.spec.ts` (the fake's `POST /_test/usage`).
 - **Topic emoji** (2.14, Alan's request 2026-11-28): a topic's own `emoji` setting (never inherited) is drawn

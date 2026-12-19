@@ -841,6 +841,8 @@ button.subagentcard:hover { border-color: var(--accent); }
   font: 500 10.5px/13px var(--mono); color: var(--text-3); white-space: nowrap; cursor: default; }
 .usagegroup { display: inline-flex; align-items: center; gap: 4px; }
 .usagebadge { display: inline-flex; font-weight: 700; color: var(--text-3); }
+.usagebadge.current { color: var(--text); } /* the open conversation's provider: its colored mark (OpenAI's in the text color) */
+.usagebadge .modelmark { margin-right: 0; vertical-align: 0; }
 .usagewins { display: inline-flex; flex-direction: column; justify-content: center; gap: 2px; }
 .usagewin { display: inline-flex; align-items: center; gap: 5px; }
 .usagelabel { min-width: 5ch; text-align: right; }

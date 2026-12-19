@@ -10,7 +10,7 @@ import type { App } from "./app.ts";
 import { useApp, useTick } from "./hooks.ts";
 import { dismissPushOffer, enablePush, pushOffered } from "../push.ts";
 import { useState } from "preact/hooks";
-import { Chevron, Lock, Pin, Plus, Search, Sliders, Compose, ProviderMark, hasProviderMark } from "./icons.tsx";
+import { Chevron, Lock, Pin, Plus, Search, Sliders, Compose, ModelMark, ProviderMark, hasProviderMark } from "./icons.tsx";
 import { DeployChip, FilterLine, Guides, IconButton, MarkCell, MarkGlyph, PathText, RowShell, SectionLabel, Emoji, emojiOf, Trail, numbering, tint, type Numbering, type RowDrag } from "./parts.tsx";
 
 export function topicMenu(app: App, e: MouseEvent, topicId: string): void {
@@ -280,11 +280,13 @@ export function HomeRow(props: { app: App; row: Row; n: Numbering }) {
 
 /** The subscription's usage (2.10; multi-provider in 2.20): in the tab strip when there is one (Shell.tsx), else
  * beside Home's title. Providers side by side, each one's windows stacked behind its mark (even when it is the only
- * one, Alan 2026-12-16), as in the Android app. */
+ * one, Alan 2026-12-16), as in the Android app. The provider the open conversation's next turn runs on has its mark
+ * in color, as on a model pill (Alan, 2026-12-19; web only: the phone hides the meter inside a conversation). */
 export function UsageMeter({ app }: { app: App }) {
   const now = app.store.serverNow();
   const providers = providerUsageViews(app.store.usage, now);
   if (providers.length === 0) return null;
+  const current = app.wide || app.pane === "conv" ? app.convProvider() : null;
   const skew = app.store.skew;
   const multi = providers.length > 1;
   const title = providers.map((p) => {
@@ -298,7 +300,9 @@ export function UsageMeter({ app }: { app: App }) {
       {providers.map((p) => (
         <span key={p.key} class="usagegroup">
           {hasProviderMark(p.key)
-            ? <span class="usagebadge" aria-hidden="true"><ProviderMark provider={p.key} /></span>
+            ? <span class={"usagebadge" + (p.key === current ? " current" : "")} aria-hidden="true">
+                {p.key === current ? <ModelMark provider={p.key} size={12} /> : <ProviderMark provider={p.key} />}
+              </span>
             : <span class="usagebadge" aria-hidden="true">{p.badge}</span>}
           <span class="usagewins">
             {p.windows.map((w) => (
