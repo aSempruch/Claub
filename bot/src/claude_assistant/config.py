@@ -171,6 +171,9 @@ class AssistantConfig:
     # claub.yaml's embeds: name -> {"topic", "context", "replies"} (each endpoint {"url", "headers", "timeout"} or
     # None), the embedding apps whose conversations live in a topic (``embeds.Embeds``).
     embeds: dict[str, dict] = field(default_factory=dict)
+    # claub.yaml's local_models: the instance's own model server {"url", "key", "wake", "status", "models": id ->
+    # {"label", "context", "output", "vision"}}, or None (``local_llm``). Its models are ``local/<id>``.
+    local_models: dict | None = None
     # claub.yaml's dictation_words: words dictation should expect (names, jargon), ahead of the topics' titles.
     dictation_words: list[str] = field(default_factory=list)
     # claub.yaml's nightly_commit: commit the notes to the instance repository each night (opt-in).
@@ -322,6 +325,7 @@ def load_config(path: Path) -> AssistantConfig:
         dictation_words=list(raw.get("dictation_words") or []),
         machines={name: dict(spec) for name, spec in (raw.get("machines") or {}).items()},
         embeds={name: dict(spec) for name, spec in (raw.get("embeds") or {}).items()},
+        local_models=raw.get("local_models"),
         quiet_hours=_validate_quiet_hours(raw.get("quiet_hours")),
         app_enabled=app_enabled,
         app_access=app_access,

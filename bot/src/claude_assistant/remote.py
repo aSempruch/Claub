@@ -59,7 +59,7 @@ def remote_command(remote: Remote, cwd: Path, env: Mapping[str, str], argv: Sequ
     ]
 
 
-_SECRET_ASSIGNMENT = re.compile(r"(CLAUB_SECRET_TOKEN=)\S+")
+_SECRET_ASSIGNMENT = re.compile(r"((?:CLAUB_SECRET_TOKEN|ANTHROPIC_AUTH_TOKEN)=)\S+")
 
 
 def redact_secrets(text: str) -> str:

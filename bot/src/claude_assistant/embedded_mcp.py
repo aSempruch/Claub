@@ -315,11 +315,13 @@ def combine_mcp_apps(
     schedules_app, voice_app=None, memory_app=None, reach_app=None,
     status: Callable[[], dict] | None = None, topics_app=None, pages_app=None, *, auth: HarnessAuth,
     secret: Callable[[Request], Awaitable[Response]] | None = None, subagents_app=None,
+    llm: Callable[[Request], Awaitable[Response]] | None = None,
 ) -> Starlette:
     """Serve schedules at /mcp, the voice app at /voice/mcp, the memory app
     at /memory/mcp, topics at /topics/mcp, the reach app at /reach/mcp and
     the pages app at /pages/mcp, plus ``/healthz``, given *status*, ``/status``
-    (401 without *auth*'s instance key) and, given *secret*, ``POST /secret/{conversation}`` (``secret_endpoint``).
+    (401 without *auth*'s instance key), given *secret*, ``POST /secret/{conversation}`` (``secret_endpoint``) and,
+    given *llm*, the local model proxy at ``/llm/{conversation}/…`` (``local_llm``).
 
     ``schedules_app`` and ``memory_app`` may be None (the debug CLI may run
     without them), ``reach_app`` is None on instances without the app
@@ -347,6 +349,8 @@ def combine_mcp_apps(
         routes.append(Route("/status", status_route, methods=["GET"]))
     if secret is not None:
         routes.append(Route("/secret/{conversation}", secret, methods=["POST"]))
+    if llm is not None:
+        routes.append(Route("/llm/{conversation}/{path:path}", llm, methods=["GET", "POST"]))
     if voice_app:
         routes.append(Mount("/voice", app=voice_app))
     if memory_app:

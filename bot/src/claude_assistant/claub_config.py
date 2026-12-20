@@ -50,31 +50,62 @@ _COMMON = {'model', 'effort', 'compact_pct', 'heartbeat', 'skills', 'hooks', 'in
 _SHAREABLE = _COMMON | {'allowed_user_ids', 'files', 'voice_channel_id', 'quiet_hours', 'runtime'}
 # Top-level fields only the instance's own claub.yaml may set.
 _INSTANCE_ONLY = ('app', 'nightly_commit', 'dictation_words', 'schedules', 'titles', 'router', 'machines', 'providers',
-                  'embeds')
+                  'embeds', 'local_models')
 # A machine's host: an alias in remote/ssh_config, never an option, a user@ or a path.
 _HOST = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*\Z')
 
 
 def _machines(value):
-    """``machines``: name -> {host, title, private, models}. A machine's topics run its conversations' CLI on *host*.
+    """``machines``: name -> {host, title, private}. A machine's topics run their conversations' CLI on *host*.
 
-    A ``private`` machine's conversations stay off every cloud model and third party (``machines.is_private``);
-    ``models`` (model name -> label) are what its topics may pick in the apps, beside the instance's catalog."""
+    A ``private`` machine's conversations run only on the instance's local models (``local_models``) and stay off
+    every cloud model and third party (``machines.is_private``)."""
     out = {}
     for name, spec in _object(value, 'machines').items():
         _name(name, 'machines')
-        spec = _object(spec, f'machines.{name}', {'host', 'title', 'private', 'models'})
+        spec = _object(spec, f'machines.{name}', {'host', 'title', 'private'})
         host = _string(spec.get('host'), f'machines.{name}.host')
         if not _HOST.fullmatch(host):
             raise ValueError(f"machines.{name}.host: an SSH host alias (letters, digits, '.', '-' and '_')")
         machine = {'host': host, 'title': _string(spec.get('title', name), f'machines.{name}.title')}
         if 'private' in spec:
             machine['private'] = _boolean(spec['private'], f'machines.{name}.private')
-        if 'models' in spec:
-            models = _object(spec['models'], f'machines.{name}.models')
-            machine['models'] = {_string(k, f'machines.{name}.models'): _string(v, f'machines.{name}.models.{k}')
-                                 for k, v in models.items()}
         out[name] = machine
+    return out
+
+
+# A local model's id: what its server calls it (``local/<id>`` in Claub).
+_LOCAL_MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*\Z')
+
+
+def _local_models(value):
+    """``local_models``: the instance's own model server (``local_llm``). ``url`` its OpenAI- and Anthropic-compatible
+    base (without ``/v1``), ``key`` its bearer key, ``wake`` (optional) a URL POSTed to wake the computer it runs on,
+    ``status`` (optional) whether it is a llama-swap gate whose ``/_llm_gate/health``, ``/running`` and
+    ``/upstream/<model>/slots`` report progress (default true), and ``models``: id -> {label, context, output, vision}.
+    ``key`` and ``wake`` keep their ``${VAR}`` references, filled from the environment when used."""
+    value = _object(value, 'local_models', {'url', 'key', 'wake', 'status', 'models'})
+    url = _string(value.get('url'), 'local_models.url').rstrip('/')
+    if not url.startswith(('http://', 'https://')):
+        raise ValueError('local_models.url: must be an HTTP(S) URL')
+    out = {'url': url, 'key': _string(value.get('key'), 'local_models.key'),
+           'wake': _string(value['wake'], 'local_models.wake') if 'wake' in value else None,
+           'status': _boolean(value.get('status', True), 'local_models.status'), 'models': {}}
+    models = _object(value.get('models'), 'local_models.models')
+    if not models:
+        raise ValueError('local_models.models: name at least one model')
+    for name, spec in models.items():
+        if not _LOCAL_MODEL.fullmatch(name):
+            raise ValueError(f'local_models.models.{name}: the id its server uses (letters, digits, ".", "-", "_")')
+        spec = _object(spec, f'local_models.models.{name}', {'label', 'context', 'output', 'vision'})
+        model = {'label': _string(spec.get('label', name), f'local_models.models.{name}.label')}
+        for key, default in (('context', 32768), ('output', 8192)):
+            n = spec.get(key, default)
+            if type(n) is not int or not 1024 <= n <= 4_000_000:
+                raise ValueError(f'local_models.models.{name}.{key}: tokens, a whole number from 1024')
+            model[key] = n
+        model['vision'] = _boolean(spec.get('vision', False), f'local_models.models.{name}.vision')
+        out['models'][name] = model
     return out
 
 # An embed's name: also the connector name of its conversations' links, so never a connector's own.
@@ -410,6 +441,9 @@ def compile_config(source_dir: Path, output_dir: Path) -> Path:
     if 'embeds' in raw:
         # Instance-only: the embedding apps whose conversations live in a topic (embeds.py).
         compiled['embeds'] = _embeds(raw['embeds'])
+    if 'local_models' in raw:
+        # Instance-only: its own model server (local_llm.py), whose models are ``local/<id>``.
+        compiled['local_models'] = _local_models(raw['local_models'])
     if 'dictation_words' in raw:
         # Instance-only: the words the app's dictation should expect (dictation.vocabulary).
         compiled['dictation_words'] = _strings(raw['dictation_words'], 'dictation_words')

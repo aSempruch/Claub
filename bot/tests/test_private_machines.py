@@ -17,17 +17,19 @@ from claude_assistant.agy_policy import build_policy, evaluate_tool_call
 from claude_assistant.archive import ArchiveRegistry
 from claude_assistant.claub_config import compile_config
 from claude_assistant.machines import ensure_machines, is_private, private_refusal
-from claude_assistant.model_catalog import with_machine_models
+from claude_assistant.local_process import LocalClaudeProcess
+from claude_assistant.model_catalog import with_local_models
 from claude_assistant.opencode_process import OpenCodeProcess
-from claude_assistant.providers import CLAUDE, OPENCODE, PROVIDERS, ModelOption
+from claude_assistant.providers import CLAUDE, PROVIDERS, ModelOption
 from claude_assistant.store import Store
 from tests.fakes import V2Harness, make_topics
 from tests.test_moved_prompt import moved  # noqa: F401 (fixture)
 from tests.test_notifications_service import devices, fcm, say, web
 
-LOCAL = {"host": "local", "title": "Local", "private": True,
-         "models": {"opencode/local/qwen4": "Qwen4 (local)"}}
+LOCAL = {"host": "local", "title": "Local", "private": True}
 MACHINES = {"local": LOCAL, "playground": {"host": "playground", "title": "Playground"}}
+LOCAL_MODELS = {"url": "http://llm:8080", "key": "${LLM_KEY}", "wake": None, "status": True,
+                "models": {"qwen4": {"label": "Qwen4 (local)", "context": 110592, "output": 8192, "vision": True}}}
 
 
 def _w(path: Path, text: str) -> None:
@@ -37,17 +39,20 @@ def _w(path: Path, text: str) -> None:
 
 # --- Config ---
 
-def test_claub_yaml_takes_private_and_models_on_a_machine(tmp_path: Path) -> None:
+def test_claub_yaml_takes_a_private_machine_and_local_models(tmp_path: Path) -> None:
     source = tmp_path / "config"
-    _w(source / "claub.yaml", yaml.safe_dump({"version": 1, "machines": {"local": LOCAL}}))
+    _w(source / "claub.yaml", yaml.safe_dump({"version": 1, "machines": {"local": LOCAL}, "local_models": {
+        "url": "http://llm:8080/", "key": "${LLM_KEY}",
+        "models": {"qwen4": {"label": "Qwen4 (local)", "context": 110592, "vision": True}}}}))
     compile_config(source, tmp_path / "out")
     agents = yaml.safe_load((tmp_path / "out" / "agents.yaml").read_text())
     assert agents["machines"]["local"] == LOCAL
+    assert agents["local_models"] == LOCAL_MODELS
 
 
 @pytest.mark.parametrize(("spec", "error"), [
     ({"host": "local", "private": "yes"}, "machines.local.private"),
-    ({"host": "local", "models": ["opencode/x"]}, "machines.local.models"),
+    ({"host": "local", "models": {"local/x": "X"}}, "machines.local.models: unknown field"),
     ({"host": "local", "secret": True}, "machines.local.secret: unknown field"),
 ])
 def test_claub_yaml_refuses_a_bad_private_machine(tmp_path: Path, spec: dict, error: str) -> None:
@@ -65,8 +70,8 @@ def test_only_a_private_machine_is_private() -> None:
 
 # --- Models: only the machine's own ---
 
-def test_a_private_machine_runs_only_opencode() -> None:
-    assert private_refusal(MACHINES, "local", "opencode", "opencode/local/qwen4") is None
+def test_a_private_machine_runs_only_local_models() -> None:
+    assert private_refusal(MACHINES, "local", "local", "local/qwen4") is None
     for backend, model in (("claude", None), ("claude", "opus"), ("codex", "gpt-6-luna"), ("agy", "gemini-4")):
         assert "private machine 'local'" in private_refusal(MACHINES, "local", backend, model)
     assert private_refusal(MACHINES, "playground", "claude", "opus") is None
@@ -76,6 +81,7 @@ def test_a_private_machine_runs_only_opencode() -> None:
 def _private_runtime(moved):  # noqa: F811
     runtime, topics, _ = moved()
     runtime.config.machines.update(MACHINES)
+    object.__setattr__(runtime.config, "local_models", LOCAL_MODELS)
     ensure_machines(runtime.store, runtime.layout, runtime.config.machines)
     local = runtime.store.topics.machine_topic("local")
     child = runtime.store.topics.create_child(local.id, "Health", actor="test")
@@ -84,16 +90,46 @@ def _private_runtime(moved):  # noqa: F811
     return runtime, local, child
 
 
-def test_a_private_topic_refuses_a_cloud_model_and_builds_opencode(moved) -> None:  # noqa: F811
+def test_a_private_topic_refuses_a_cloud_model_and_runs_opencode_through_the_proxy(moved) -> None:  # noqa: F811
     runtime, local, child = _private_runtime(moved)
     conv = runtime.store.conversations.create(child.id, "chat").id
     with pytest.raises(ConfigurationError, match="private machine 'local'"):
         runtime.builder.build_process("local", conv)  # the instance's default model is Claude's
-    runtime.store.topics.set_setting(local.id, "model", "opencode/local/qwen4", actor="test")
+    runtime.store.topics.set_setting(local.id, "model", "local/qwen4", actor="test")
     process = runtime.builder.build_process("local", conv)
     assert isinstance(process, OpenCodeProcess) and process.remote is not None
+    assert process.local.base_url == f"http://127.0.0.1:{process.remote.port}/llm/{conv}"
+    assert process.local.token == runtime.builder.harness_auth.token("local", conv)
     assert process.hidden_roots == []  # a private machine's processes see everything
     process.discard_private_files()
+
+
+def test_an_agents_topic_runs_a_local_model_on_claude_code_through_the_proxy(moved, monkeypatch) -> None:  # noqa: F811
+    runtime, _, _ = _private_runtime(moved)
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "cloud-secret")
+    conv = runtime.new_conversation("research", "chat")
+    runtime.store.conversations.set_model_override(conv, "local/qwen4")
+    process = runtime.builder.build_process("research", conv)
+    assert isinstance(process, LocalClaudeProcess)
+    cmd = process._build_command(None)
+    assert cmd[cmd.index("--model") + 1] == "qwen4"
+    env = process._env()
+    process.discard_private_files()
+    assert env["ANTHROPIC_BASE_URL"] == f"http://127.0.0.1:9400/llm/{conv}"
+    assert env["ANTHROPIC_AUTH_TOKEN"] == runtime.builder.harness_auth.token("research", conv)
+    assert env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] == env["CLAUDE_CODE_SUBAGENT_MODEL"] == "qwen4"
+    assert env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] == "110592"
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in env  # no Anthropic credential reaches the local server
+    # Its generated config's rules hold as for any agent.
+    assert "--settings" in cmd
+
+
+def test_an_unknown_local_model_fails_naming_the_instances(moved) -> None:  # noqa: F811
+    runtime, _, _ = _private_runtime(moved)
+    conv = runtime.new_conversation("research", "chat")
+    runtime.store.conversations.set_model_override(conv, "local/nope")
+    with pytest.raises(ConfigurationError, match="no local model 'nope'.*local/qwen4"):
+        runtime.builder.build_process("research", conv)
 
 
 def test_other_topics_processes_are_kept_out_of_private_folders(moved) -> None:  # noqa: F811
@@ -125,11 +161,12 @@ def test_agy_policy_never_reads_a_hidden_root(tmp_path: Path) -> None:
     assert not allowed and "private machine" in reason
 
 
-def test_the_picker_lists_the_machines_models_on_the_instances_providers() -> None:
+def test_the_picker_lists_the_local_models_when_the_instance_uses_them() -> None:
     listed = [ModelOption("opus", "Opus")]
-    assert [o.value for o in with_machine_models(listed, MACHINES, PROVIDERS)] == ["opus", "opencode/local/qwen4"]
-    assert [o.value for o in with_machine_models(listed, MACHINES, (CLAUDE,))] == ["opus"]
-    assert OPENCODE.list_models is not None
+    got = with_local_models(listed, LOCAL_MODELS, PROVIDERS)
+    assert [(o.value, o.label, o.backend) for o in got][1:] == [("local/qwen4", "Qwen4 (local)", "local")]
+    assert [o.value for o in with_local_models(listed, LOCAL_MODELS, (CLAUDE,))] == ["opus"]
+    assert with_local_models(listed, None, PROVIDERS) == listed
 
 
 # --- Memory: one way ---
@@ -202,3 +239,14 @@ def test_a_private_conversation_is_titled_by_its_backend_never_by_the_one_shot(h
     assert conversation.title == "Blood test review" and not conversation.title_provisional
     h.app.core.runtime._backend_titled(slot, "Something else")  # only a provisional title is replaced
     assert h.store.conversations.get(cid).title == "Blood test review"
+
+
+def test_a_private_machines_topics_say_so_on_the_wire(h) -> None:
+    local = h.store.topics.machine_topic("local")
+    child = h.store.topics.create_child(local.id, "Health", actor="test")
+    for topic_id in (local.id, child.id):
+        body = h.client.get(f"/app/v2/topics/{topic_id}", headers=h.headers).json()
+        assert body["private"] is True and body["machine"] == "local"
+    play = h.store.topics.machine_topic("playground").id
+    assert "private" not in h.client.get(f"/app/v2/topics/{play}", headers=h.headers).json()
+    assert "private" not in h.client.get(f"/app/v2/topics/{h.topic()}", headers=h.headers).json()

@@ -36,6 +36,7 @@ from pathlib import Path
 
 import uvicorn
 
+from claude_assistant.local_llm import LocalModelProxy
 from claude_assistant.agent_runtime import AGENT_DIED, AgentRuntime, Cleared
 from claude_assistant.bridge_links import BridgeLinks
 from claude_assistant.browser import BrowserLeases
@@ -174,6 +175,8 @@ class ClaubCore:
         self._models_task: asyncio.Task | None = None
         # Secrets agents' tools ask the user for (``secret_requests``), with the app: set at start.
         self.secrets: SecretRequests | None = None
+        # The proxy to the instance's own model server (``local_llm``), served on the embedded server.
+        self.local_llm = LocalModelProxy(lambda: self.config.local_models, self._harness_token, self._local_status)
 
     def small_model_for(self, agent: str | None = None, conv: str | None = None) -> str | None:
         """One-shot model for *agent* / *conv*: a conversation on a provider with its own one-shot model (``agy``'s
@@ -460,6 +463,7 @@ class ClaubCore:
             return
         self._shutting_down = True
         log.info("Shutting down...")
+        await self.local_llm.close()
         await self.voice.shutdown()
         if self._supervisor_task:
             self._supervisor_task.cancel()
@@ -807,7 +811,20 @@ class ClaubCore:
             auth=auth,
             secret=secret_endpoint(auth, self._agent_of_conversation,
                                    lambda: self.secrets.ask if self.secrets is not None else None),
+            llm=self.local_llm.endpoint,
         )
+
+    def _harness_token(self, conversation_id: str) -> str | None:
+        agent = self._agent_of_conversation(conversation_id)
+        return self.runtime.builder.harness_auth.token(agent, conversation_id) if agent else None
+
+    def _local_status(self, conversation_id: str, status: dict | None) -> None:
+        """What a local model's request in *conversation_id* waits on (``local_llm``), for its live turn."""
+        for connector in self._connectors:
+            live = getattr(connector, "live_turn", None)
+            turn = live(conversation_id) if live is not None else None
+            if turn is not None:
+                turn.status(status)
 
     def _agent_of_conversation(self, conversation_id: str) -> str | None:
         conversation = self.runtime.store.conversations.get(conversation_id)

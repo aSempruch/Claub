@@ -138,6 +138,8 @@ class EventsSocket:
                 frame = live.reset_frame()
                 if frame is not None:
                     await self.ws.send_json(frame)
+                if live.waiting_on is not None and (status := live.status_frame()) is not None:
+                    await self.ws.send_json(status)  # what a local model's turn waits on (2.42)
             receiver = asyncio.create_task(self._receive(listener))
             try:
                 await self._live(listener, cursor, receiver)

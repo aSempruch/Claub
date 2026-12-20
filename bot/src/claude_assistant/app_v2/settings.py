@@ -94,7 +94,7 @@ class SettingsRoutes:
             log.warning("GET /models failed", exc_info=True)
             options = []
         options = model_catalog.with_pins(
-            model_catalog.with_machine_models(options, self.core.config.machines, self.core.config.providers),
+            model_catalog.with_local_models(options, self.core.config.local_models, self.core.config.providers),
             self.core.reach_engine.pinned_models())
         return JSONResponse({"models": [{"value": m.value, "label": m.label, "backend": m.backend, "pinned": m.pinned}
                                        for m in options]})

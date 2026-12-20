@@ -19,6 +19,7 @@ from typing import Any
 
 from starlette.responses import JSONResponse
 
+from claude_assistant.machines import is_private
 from claude_assistant.model_catalog import DEFAULT_PINNED_MODELS
 from claude_assistant.schedule_words import summary as schedule_summary
 from claude_assistant.store import Store
@@ -145,8 +146,11 @@ class Wire:
         self, store: Store, reach: Any, *, defaults: dict[str, Any], instance: str,
         grantable: Callable[[Topic, Tree], dict[str, list[str]]], avatar_url: Callable[[Topic, str], str | None],
         push: Callable[[], dict[str, str]], capabilities: Callable[[], list[str]],
+        machines: dict[str, dict] | None = None,
     ) -> None:
         self.store, self.reach = store, reach
+        # claub.yaml's machines: which are private (``Topic.private``).
+        self.machines = machines or {}
         self.defaults = defaults
         self.instance = instance
         self._grantable, self._avatar_url, self._push, self._capabilities = grantable, avatar_url, push, capabilities
@@ -183,6 +187,8 @@ class Wire:
             "older": tree.counts.get(topic.id, (0, 0))[0], "trashed": tree.counts.get(topic.id, (0, 0))[1],
             # The machine whose tree it is in (2.15; ``claub.yaml`` ``machines``), else absent: an agent's topic.
             **({"machine": machine} if (machine := self._machine(topic, tree)) else {}),
+            # Its machine is private (2.42; ``machines.is_private``): its pickers offer only local models.
+            **({"private": True} if machine and is_private(self.machines, machine) else {}),
             "seq": int(topic.seq),
         }
 

@@ -1,12 +1,13 @@
-"""OpenCode (``opencode acp``) process implementation over ``AcpAgentProcess``.
+"""OpenCode (``opencode acp``): how a private machine runs a local model (``local/<model>``).
 
-OpenCode runs on its machine's own config (``~/.config/opencode``: providers, keys, permissions), which is how a
-private machine keeps its conversations on a local model. Claub's prompt reaches it as an instructions file in the
-process's private files (the machine's run folder, mounted there at the same path), named by
-``OPENCODE_CONFIG_CONTENT``, which OpenCode merges over the machine's config; the topic's other folders go in as
-``additionalDirectories``, the model and effort as the session's ``model`` and ``effort`` config options. It runs
-only where the machine's own config applies (a machine topic, or an instance on the user's own config): Claub's
-generated config holds Claude and ``agy`` to tool and file rules OpenCode has no equivalent for.
+Claub gives OpenCode everything it needs in ``OPENCODE_CONFIG_CONTENT``, merged over the machine's own config: an
+OpenAI-compatible provider ``local`` whose base is Claub's local model proxy for this conversation (through the
+machine's forwarded port, ``local_llm``) with the conversation's harness token as its key and the model's limits,
+that one model as the default and small model, and Claub's prompt as an instructions file in the process's private
+files (the machine's run folder, mounted there at the same path). The topic's other folders go in as
+``additionalDirectories``, the effort as the session's ``effort`` config option. It runs only on a machine (its own
+config, ``host_config``): Claub's generated config holds Claude and ``agy`` to tool and file rules OpenCode has no
+equivalent for.
 """
 from __future__ import annotations
 
@@ -20,8 +21,8 @@ from .acp_client import AcpClient, AcpError
 from .acp_process import AcpAgentProcess
 from .agent_process import ConfigurationError
 from .codex_process import _config_options, _effort_option_id, _option_values, _pick_option
-from .providers import cli_model_of
-from .providers.opencode import NAME, PREFIX
+from .local_process import LocalEndpoint
+from .providers.local import NAME, PREFIX
 
 log = logging.getLogger(__name__)
 
@@ -29,10 +30,11 @@ log = logging.getLogger(__name__)
 CONFIG_ENV = "OPENCODE_CONFIG_CONTENT"
 
 SANDBOXED_REFUSAL = (
-    "OpenCode models run only on machine topics (or an instance on its own Claude config): "
-    "this topic is sandboxed by Claub's generated config, which OpenCode cannot honor. "
-    "Pick a Claude or Gemini model here."
+    "OpenCode runs only on machine topics: this topic is sandboxed by Claub's generated config, which OpenCode "
+    "cannot honor."
 )
+# OpenCode's id of the provider Claub defines for it.
+PROVIDER = "local"
 
 
 class OpenCodeProcess(AcpAgentProcess):
@@ -41,8 +43,11 @@ class OpenCodeProcess(AcpAgentProcess):
     backend: str = NAME
     supports_idle_compaction: bool = False
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, local: LocalEndpoint | None = None, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
+        if local is None:
+            raise ValueError("a local model's process needs its endpoint")
+        self.local = local
         self._prompt_path: Path | None = None
         self._additional_dirs: list[str] = []
 
@@ -55,11 +60,34 @@ class OpenCodeProcess(AcpAgentProcess):
         self._prompt_path = (self._write_private("opencode-prompt", ".md", self._instructions)
                              if self._instructions else None)
 
-    def _extra_env(self) -> dict[str, str]:
-        config: dict[str, Any] = {"autoupdate": False, "share": "disabled"}
+    def _model_id(self) -> str:
+        """OpenCode's ``<provider>/<model>`` for the local model."""
+        return f"{PROVIDER}/{self.local.model}"
+
+    def config(self) -> dict[str, Any]:
+        """What ``OPENCODE_CONFIG_CONTENT`` carries (see the module)."""
+        local = self.local
+        model = {"name": local.label, "tool_call": True, "reasoning": True,
+                 "limit": {"context": local.context, "output": local.output},
+                 "modalities": {"input": ["text", "image"] if local.vision else ["text"], "output": ["text"]},
+                 "variants": {e: {"reasoningEffort": e} for e in ("low", "medium", "high", "xhigh")}}
+        config: dict[str, Any] = {
+            "autoupdate": False, "share": "disabled",
+            "enabled_providers": [PROVIDER], "model": self._model_id(), "small_model": self._model_id(),
+            "provider": {PROVIDER: {
+                "name": "Local (Claub)", "npm": "@ai-sdk/openai-compatible",
+                "options": {"baseURL": f"{local.base_url}/v1", "apiKey": local.token,
+                            "timeout": False, "headerTimeout": False, "chunkTimeout": 86_400_000},
+                "models": {local.model: model},
+            }},
+        }
         if self._prompt_path is not None:
             config["instructions"] = [str(self._prompt_path)]
-        return {CONFIG_ENV: json.dumps(config, separators=(",", ":")), "OPENCODE_DISABLE_AUTOUPDATE": "1"}
+        return config
+
+    def _extra_env(self) -> dict[str, str]:
+        return {CONFIG_ENV: json.dumps(self.config(), separators=(",", ":")), "OPENCODE_DISABLE_AUTOUPDATE": "1",
+                "OPENCODE_DISABLE_MODELS_FETCH": "1"}
 
     def _acp_argv(self, extra_dirs: Sequence[Path]) -> list[str]:
         self._additional_dirs = [str(d) for d in extra_dirs]
@@ -75,8 +103,8 @@ class OpenCodeProcess(AcpAgentProcess):
         options = _config_options(session_resp)
         model_opt = options.get("model")
         current = model_opt.get("currentValue") if model_opt else None
-        wanted = cli_model_of(self.model)
-        if wanted and wanted != current:
+        wanted = self._model_id()
+        if wanted != current:
             offered = _option_values(model_opt) if model_opt is not None else set()
             if wanted not in offered:
                 # The machine's own config decides its models; say so rather than answer on another one.
@@ -96,8 +124,8 @@ class OpenCodeProcess(AcpAgentProcess):
                 except AcpError as exc:
                     log.debug("OpenCode could not set %s=%r for %s: %s", oid, self.effort, self.agent_name,
                               exc.error_message)
-        if isinstance(current, str) and current:
-            self._turn_model = f"{PREFIX}{current}"
+        if isinstance(current, str) and current.startswith(f"{PROVIDER}/"):
+            self._turn_model = f"{PREFIX}{current[len(PROVIDER) + 1:]}"
 
     def _decide_permission(self, params: dict[str, Any]) -> dict[str, Any]:
         """A machine's processes run unattended (``auto``): allow what its own config asks about; otherwise refuse."""

@@ -68,6 +68,8 @@ class LiveTurn:
         self._flusher: asyncio.Task | None = None
         self._markers = MarkerFilter()
         self.written = ""  # the reply so far, markers removed (the last WRITTEN_KEEP characters)
+        # What the turn waits on, from a local model's server (``local_llm``): {"status", "phase", "progress"}.
+        self.waiting_on: dict | None = None
 
     # --- what the runtime reports ---
 
@@ -92,6 +94,28 @@ class LiveTurn:
             self.flush()  # the steps before this text first (2.7)
             self.hub.ephemeral({"type": "reply_delta", "conversation_id": self.conversation_id,
                                 "turn_id": self.turn_id, "text": clean})
+
+    def status(self, status: dict | None) -> None:
+        """What the turn waits on now (``local_llm``), or None when it waits on nothing: a ``turn_status`` frame (2.42)
+        when it changed."""
+        if status == self.waiting_on:
+            return
+        self.waiting_on = status
+        frame = self.status_frame()
+        if frame is not None:
+            self.hub.ephemeral(frame)
+
+    def status_frame(self) -> dict | None:
+        """The ``turn_status`` frame of what the turn waits on now (a null status when nothing)."""
+        if not self.turn_id:
+            return None
+        waiting = self.waiting_on or {}
+        frame = {"type": "turn_status", "conversation_id": self.conversation_id, "turn_id": self.turn_id,
+                 "status": waiting.get("status")}
+        if waiting:
+            frame["phase"] = waiting.get("phase")
+            frame["progress"] = waiting.get("progress")
+        return frame
 
     # --- frames ---
 
@@ -129,6 +153,8 @@ class LiveTurn:
         if self._flusher is not None:
             self._flusher.cancel()
         self.flush()
+        if self.waiting_on is not None:
+            self.status(None)
         if not self.items:
             return None
         return json.dumps({"items": self.items, "summary": self.summary})

@@ -1,6 +1,6 @@
-"""``OpenCodeProcess`` (``opencode acp``) over a fake ACP stdio server: the prompt as an instructions file in
-``OPENCODE_CONFIG_CONTENT``, directories, model, effort, permissions, the session's title and steering, and the
-refusal on Claub's generated config."""
+"""``OpenCodeProcess`` (``opencode acp``, a private machine's local models) over a fake ACP stdio server: the provider
+Claub defines for the local model proxy and the prompt file in ``OPENCODE_CONFIG_CONTENT``, directories, model,
+effort, permissions, the session's title and steering, and the refusal on Claub's generated config."""
 from __future__ import annotations
 
 import json
@@ -11,13 +11,18 @@ from typing import Any
 import pytest
 
 from claude_assistant.agent_process import ConfigurationError
+from claude_assistant.local_process import LocalEndpoint
 from claude_assistant.opencode_process import OpenCodeProcess
+
+ENDPOINT = LocalEndpoint(base_url="http://127.0.0.1:19400/llm/c_1", token="tok", model="qwen3-ab",
+                         label="Qwen3 ab", context=110592, output=8192, vision=True)
 
 FAKE_OPENCODE = r'''
 import json, os, sys
 
 mode = os.environ.get("FAKE_ACP_MODE", "ok")
 state = {"model": "local/qwen4", "effort": "default", "params": None, "set": []}
+LISTED = ["local/qwen4"]
 
 def send(obj):
     sys.stdout.write(json.dumps(obj) + "\n")
@@ -26,7 +31,7 @@ def send(obj):
 def options():
     return [
         {"id": "model", "category": "model", "currentValue": state["model"], "options": [
-            {"value": "local/qwen4", "name": "Qwen4"}, {"value": "local/qwen3-ab", "name": "Qwen3 ab"}]},
+            {"value": v, "name": v} for v in LISTED]},
         {"id": "effort", "category": "thought_level", "currentValue": state["effort"], "options": [
             {"value": v, "name": v} for v in ("low", "medium", "high", "xhigh", "default")]},
         {"id": "mode", "category": "mode", "currentValue": "build", "options": [{"value": "build", "name": "Build"}]},
@@ -42,6 +47,7 @@ for line in sys.stdin:
         state["params"] = params
         config = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])
         state["config"] = config
+        LISTED += [f"local/{m}" for m in config["provider"]["local"]["models"]] if mode != "lacks" else []
         state["instructions"] = [open(p).read() for p in config.get("instructions", [])]
         send({"jsonrpc": "2.0", "id": req_id, "result": {"sessionId": "ses-1", "configOptions": options()}})
     elif method == "session/set_config_option":
@@ -90,8 +96,8 @@ def _process(tmp_path: Path, script: Path, **kwargs: Any) -> _FakeOpenCode:
     ws.mkdir(exist_ok=True)
     run = tmp_path / "run"
     run.mkdir(exist_ok=True)
-    kwargs = {"workspace": ws, "agent_name": "local", "model": "opencode/local/qwen3-ab", "permission_mode": "auto",
-              "config_dir": run, "host_config": True, **kwargs}
+    kwargs = {"workspace": ws, "agent_name": "local", "model": "local/qwen3-ab", "permission_mode": "auto",
+              "config_dir": run, "host_config": True, "local": ENDPOINT, **kwargs}
     return _FakeOpenCode(script, **kwargs)
 
 
@@ -106,21 +112,27 @@ async def test_a_turn_gets_the_prompt_file_directories_model_and_effort(tmp_path
         # Claub's prompt is a file in the process's private files, named by OpenCode's inline config.
         assert "persistent Claub assistant" in state["instructions"][0]
         assert state["config"]["instructions"][0].startswith(str(tmp_path / "run"))
-        assert state["config"]["autoupdate"] is False and state["config"]["share"] == "disabled"
+        config = state["config"]
+        assert config["autoupdate"] is False and config["share"] == "disabled"
+        assert config["enabled_providers"] == ["local"] and config["model"] == "local/qwen3-ab"
+        provider = config["provider"]["local"]
+        assert provider["options"]["baseURL"] == "http://127.0.0.1:19400/llm/c_1/v1"
+        assert provider["options"]["apiKey"] == "tok"
+        assert provider["models"]["qwen3-ab"]["limit"] == {"context": 110592, "output": 8192}
         assert str(extra) in state["params"]["additionalDirectories"]
         assert state["set"] == [["model", "local/qwen3-ab"], ["effort", "high"]]
-        assert proc.turn_model == "opencode/local/qwen3-ab"
+        assert proc.turn_model == "local/qwen3-ab"
     finally:
         await proc.stop()
     assert not list((tmp_path / "run").glob("opencode-prompt-*")), "the prompt file goes with the process"
 
 
 @pytest.mark.asyncio
-async def test_a_model_the_machine_lacks_fails_the_turn_naming_its_models(tmp_path: Path, script: Path) -> None:
-    proc = _process(tmp_path, script, model="opencode/cloud/big")
+async def test_a_model_opencode_does_not_offer_fails_the_turn_naming_its_models(tmp_path: Path, script: Path) -> None:
+    proc = _process(tmp_path, script, fake_mode="lacks")
     await proc.start(None)
     try:
-        with pytest.raises(ConfigurationError, match="offers no cloud/big.*local/qwen3-ab, local/qwen4"):
+        with pytest.raises(ConfigurationError, match="offers no local/qwen3-ab.*local/qwen4"):
             await proc.send_message("hello", raw=True)
     finally:
         await proc.stop()

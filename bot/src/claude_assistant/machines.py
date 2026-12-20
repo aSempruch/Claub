@@ -17,9 +17,9 @@ from claude_assistant.store import Store
 log = logging.getLogger(__name__)
 
 
-# The backends a private machine's conversations may run on: its own CLI on its own config, whose models the machine
-# chooses (a local model server). Every other backend is a cloud model.
-PRIVATE_BACKENDS = frozenset({"opencode"})
+# The backends a private machine's conversations may run on: the instance's local models (``local_models``), which
+# it runs with OpenCode on itself. Every other backend is a cloud model.
+PRIVATE_BACKENDS = frozenset({"local"})
 
 
 def is_private(machines: dict[str, dict], machine: str | None) -> bool:
@@ -35,7 +35,7 @@ def private_refusal(machines: dict[str, dict], machine: str | None, backend: str
         return None
     return (f"This topic is on the private machine {machine!r}, whose conversations run only on its own local "
             f"models ({', '.join(sorted(PRIVATE_BACKENDS))}), never on {backend} ({model or 'its default model'}). "
-            "Pick one of the machine's models.")
+            "Pick a local model.")
 
 
 def host_of(machines: dict[str, dict], machine: str | None) -> str | None:

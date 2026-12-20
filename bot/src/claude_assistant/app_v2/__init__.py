@@ -80,6 +80,7 @@ class AppV2:
         self.wire = Wire(
             self.store, connector.reach, defaults=self.defaults, instance=self.core.health.instance,
             grantable=self._grantable, avatar_url=self._avatar_url, push=self._push, capabilities=self.capabilities,
+            machines=config.machines,
         )
         # The /events sockets, woken after every commit to the store.
         self.events = EventsHub()

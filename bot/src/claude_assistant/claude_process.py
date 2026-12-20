@@ -926,8 +926,8 @@ class AgentProcess:
         disallowed = [*self.disallowed_tools, *(f"Skill({s})" for s in self.disallowed_skills)]
         if disallowed:
             cmd.extend(["--disallowedTools"] + disallowed)
-        if self.model:
-            cmd.extend(["--model", self.model])
+        if self._cli_model():
+            cmd.extend(["--model", self._cli_model()])
         if self.effort:
             cmd.extend(["--effort", self.effort])
         if self.debug:
@@ -1035,6 +1035,10 @@ class AgentProcess:
             # Past a secret request's longest wait (``CLI_MCP_TOOL_TIMEOUT_MS``).
             env.setdefault("MCP_TOOL_TIMEOUT", str(CLI_MCP_TOOL_TIMEOUT_MS))
         return env
+
+    def _cli_model(self) -> str | None:
+        """The model ``--model`` names (a local model's process names its server's id, ``LocalClaudeProcess``)."""
+        return self.model
 
     def _claub_env(self) -> dict[str, str]:
         """What Claub adds to any process's environment: its ``CLAUB_*`` identity and path names, and its

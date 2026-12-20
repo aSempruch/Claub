@@ -278,19 +278,14 @@ async def _listed(provider: Provider, timeout: float, providers: Sequence[Provid
         return kept
 
 
-def with_machine_models(
-    options: list[ModelOption], machines: dict[str, dict], providers: Sequence[Provider],
-) -> list[ModelOption]:
-    """*options* and, after them, the models the machines name (``claub.yaml`` ``machines.<name>.models``, model ->
-    label) that run on one of *providers* and are not listed already: a backend whose models are its machine's own
-    (OpenCode) lists none here."""
+def with_local_models(options: list[ModelOption], local: dict | None, providers: Sequence[Provider]) -> list[ModelOption]:
+    """*options* and, after them, the instance's local models (``claub.yaml`` ``local_models``) as ``local/<id>``,
+    labelled from the config, when the instance uses the local provider."""
+    if not local or not any(p.name == "local" for p in providers):
+        return list(options)
     seen = {o.value for o in options}
-    extra: list[ModelOption] = []
-    for spec in machines.values():
-        for value, label in (spec.get("models") or {}).items():
-            if value not in seen and provider_for(value) in providers:
-                seen.add(value)
-                extra.append(option(value, label))
+    extra = [option(f"local/{name}", spec.get("label") or name) for name, spec in (local.get("models") or {}).items()
+             if f"local/{name}" not in seen]
     return [*options, *extra]
 
 

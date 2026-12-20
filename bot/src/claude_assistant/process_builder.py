@@ -25,9 +25,10 @@ from claude_assistant.embedded_mcp import HARNESS_SERVERS, HarnessAuth, harness_
 from claude_assistant.grants import Granted, granted, reference_env, without_stdio
 from claude_assistant.instructions import ChainTopic
 from claude_assistant.layout import KEEP_WHOLE, Layout
+from claude_assistant.local_process import LocalEndpoint
 from claude_assistant.machines import MissingMachine, host_of, is_private, private_refusal, reset_run_dir, run_dir
 from claude_assistant.model_choice import ModelChoice, resolve_effort, resolve_model
-from claude_assistant.providers import backend_of, provider_for, refusal
+from claude_assistant.providers import LOCAL, backend_of, cli_model_of, provider_for, refusal
 from claude_assistant.remote import REMOTE_PERMISSION_MODE, REMOTE_PORTS, Remote
 from claude_assistant.secret_requests import secret_env
 from claude_assistant.store import Store
@@ -51,6 +52,21 @@ def disallowed_skills(config: AssistantConfig, settings: ResolvedSettings | None
     """The global skills a topic may not use: all but the instance's and its (inherited) ``skills``."""
     allowed = set(config.allowed_skills) | set((settings.skills if settings else None) or [])
     return [s for s in all_skills if s not in allowed]
+
+
+def local_endpoint(config: AssistantConfig, model: str | None, base: str | None, token: str | None) -> LocalEndpoint:
+    """Where a process of a local model (``local/<id>``) reaches it: Claub's proxy at *base* with *token*, and the
+    model's limits from ``claub.yaml`` ``local_models``. ``ConfigurationError`` when the instance has no such model."""
+    local = config.local_models or {}
+    name = cli_model_of(model)
+    spec = (local.get("models") or {}).get(name or "")
+    if spec is None:
+        known = ", ".join(f"local/{m}" for m in (local.get("models") or {})) or "none"
+        raise ConfigurationError(f"This instance has no local model {name!r} (claub.yaml local_models; it has {known}).")
+    if base is None or token is None:
+        raise ConfigurationError("A local model needs Claub's local model proxy, which this process cannot reach.")
+    return LocalEndpoint(base_url=base, token=token, model=name, label=spec["label"], context=spec["context"],
+                         output=spec["output"], vision=bool(spec.get("vision")))
 
 
 def build_agent_process(
@@ -83,6 +99,8 @@ def build_agent_process(
     remote: Remote | None = None,
     on_rate_limit: Callable[[dict], None] | None = None,
     hidden_roots: Sequence[Path] = (),
+    local_base: str | None = None,
+    local_token: str | None = None,
 ) -> AgentProcess:
     """Build an AgentProcess with production-matching flags.
 
@@ -116,8 +134,18 @@ def build_agent_process(
         config.machines, settings.machine if settings else None, provider_for(model).name, model)
     if problem:
         raise ConfigurationError(problem)
+    machine = settings.machine if settings else None
     process_cls = provider_for(model).process_class()
+    extra: dict = {}
+    if provider_for(model) is LOCAL:
+        extra["local"] = local_endpoint(config, model, local_base, local_token)
+        if is_private(config.machines, machine):
+            # A private machine runs OpenCode on itself; anywhere else Claude Code (``providers.local``).
+            from .opencode_process import OpenCodeProcess  # noqa: PLC0415
+
+            process_cls = OpenCodeProcess
     return process_cls(
+        **extra,
         config_dir=config_dir,
         host_config=remote is not None or not generated_config(config_dir),
         remote=remote,
@@ -406,6 +434,9 @@ class ProcessBuilder:
             add_dirs=[topic.dir(workspace) for topic in topic_chain or ()],
             # The private machines' folders, unless it is in one of them.
             hidden_roots=self.hidden_roots(settings.machine if settings else None),
+            # A local model's requests go through the proxy on the embedded server (``local_llm``).
+            local_base=f"http://127.0.0.1:{port or self.mcp_port}/llm/{conv}",
+            local_token=self.harness_auth.token(agent, conv),
             # Every process reports, remote ones too: a remote machine's processes run on the same
             # subscription as the instance's, so their rate-limit reports count toward the same windows.
             on_rate_limit=self.usage.observe,
