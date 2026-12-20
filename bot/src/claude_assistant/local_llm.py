@@ -6,7 +6,7 @@ Claude Code on an agent's topic (Anthropic's ``/v1/messages``), from OpenCode on
 harness token; the proxy sends the request on with the server's own key (``local_models.key``, never given to a
 process) and labels it ``X-LLM-Client: claub:<conversation>``, so the server's gate names the conversation.
 
-The server is a llama-swap gate on a computer that sleeps (``LLM-on-Bazzite``): a request that cannot connect POSTs
+The server is a llama-swap gate on a computer that sleeps: a request that cannot connect POSTs
 ``local_models.wake`` (at most once every 30 s) and is retried until the server answers (``WAKE_WAIT_S``). While a
 request is open the proxy polls the gate (``/_llm_gate/health``, ``/running``, ``/upstream/<model>/slots``) about once
 a second and reports what the conversation's turn waits on through *on_status* (``LiveTurn.status``, the protocol's

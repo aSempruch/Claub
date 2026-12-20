@@ -74,8 +74,8 @@ def _local(port: int, **extra) -> dict:
 
 def test_describe_names_each_wait() -> None:
     me = client_label(CONV)
-    assert describe({"current_client": "hermes-ab", "waiting_clients": [me]}, [], None, me, "Qwen4", None) == {
-        "status": "Waiting for hermes-ab", "phase": "queued", "progress": None}
+    assert describe({"current_client": "another-agent", "waiting_clients": [me]}, [], None, me, "Qwen4", None) == {
+        "status": "Waiting for another-agent", "phase": "queued", "progress": None}
     assert describe({"current_client": "claub:c_other", "waiting_clients": [me]}, [], None, me, "Qwen4", None)[
         "status"] == "Waiting for another conversation"
     assert describe({"gaming_hold_seconds": 30}, [], None, me, "Qwen4", None)["phase"] == "queued"
