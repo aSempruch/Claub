@@ -87,7 +87,7 @@ function Connections(props: { grantable: string[]; tools: Record<string, string[
  * (`parent`: its parent's, the effort else medium), and a click on one of those or on its own value takes its own out
  * again. The voice name is kept as it is.
  */
-function VoiceSetting(props: { own: Json; value: Json; parent: Json; set: (value: Json) => void }) {
+function VoiceSetting(props: { own: Json; value: Json; parent: Json; set: (value: Json) => void; localOnly?: boolean }) {
   const obj = (v: Json): Record<string, Json> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Json>) : {});
   const own = obj(props.own);
   const value = obj(props.value);
@@ -102,7 +102,7 @@ function VoiceSetting(props: { own: Json; value: Json; parent: Json; set: (value
   const model = text(value["model"]);
   return (
     <div class="model-field voice-field">
-      <ModelChoices current={model} topic={inherited.model} onPick={(v) => write("model", v)} />
+      <ModelChoices current={model} topic={inherited.model} onPick={(v) => write("model", v)} localOnly={props.localOnly} />
       <input key={`voice:${model ?? ""}`} defaultValue={model ?? ""} aria-label="Voice model" spellcheck={false}
         placeholder="custom voice model id"
         onKeyDown={(e) => {
@@ -173,7 +173,7 @@ export function TopicSettings(props: { topicId: string }) {
                     <Connections grantable={t.grantable} tools={t.tools ?? {}} value={value} set={(v) => set("grants", v)} />
                   ) : key === "model" ? (
                     <div class="model-field">
-                      <ModelChoices current={typeof value === "string" ? value : null} onPick={(v) => set("model", v)} />
+                      <ModelChoices current={typeof value === "string" ? value : null} onPick={(v) => set("model", v)} localOnly={t.private === true} />
                       <input key={`model:${show(value)}`} defaultValue={typeof value === "string" ? value : ""} aria-label={NAMES[key]} spellcheck={false}
                         placeholder="custom model id"
                         onKeyDown={(e) => {
@@ -183,7 +183,7 @@ export function TopicSettings(props: { topicId: string }) {
                         }} />
                     </div>
                   ) : key === "voice" ? (
-                    <VoiceSetting own={t.settings[key] ?? null} value={value} set={(v) => set("voice", v)}
+                    <VoiceSetting own={t.settings[key] ?? null} value={value} set={(v) => set("voice", v)} localOnly={t.private === true}
                       parent={app.store.topics.get(t.parent_id ?? "")?.root ? null : app.store.topics.get(t.parent_id ?? "")?.resolved.voice?.value ?? null} />
                   ) : key === "start_dir" || key === "emoji" ? (
                     <input key={`${key}:${show(value)}`} defaultValue={typeof value === "string" ? value : ""} aria-label={NAMES[key]} spellcheck={false}

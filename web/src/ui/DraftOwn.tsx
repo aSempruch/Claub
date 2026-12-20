@@ -46,6 +46,7 @@ export function DraftOwn(props: { app: App; draftId: string }) {
         <ModelChoices
           current={shownModel}
           topic={topicChoice}
+          localOnly={app.store.topics.get(draftId.slice(6))?.private === true}
           onPick={(v) => {
             if (pickOrFollow(v, topicChoice, shownModel === v) === null) app.draftModels.delete(draftId);
             else if (app.draftModels.get(draftId) !== v) {

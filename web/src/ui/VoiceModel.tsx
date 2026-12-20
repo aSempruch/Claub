@@ -65,7 +65,7 @@ export function VoiceModel(props: { target: { conversationId: string } | { topic
       <div class="dialog prompt-dialog model-effort voice-model" role="dialog" aria-label={title}>
         <div class="pickertitle">{title}</div>
         <div class="draft-models">
-          <ModelChoices current={shown} topic={topicChoice} onPick={pickModel} />
+          <ModelChoices current={shown} topic={topicChoice} onPick={pickModel} localOnly={app.store.topics.get(topicId)?.private === true} />
         </div>
         <div class="startsin" aria-label="Effort">
           <span class="meta">Effort</span>

@@ -29,14 +29,15 @@ export function EffortChoices(props: { current: string | null; onPick: (value: s
   );
 }
 
-/** Clickable model pills from `GET /models` (Claude, Gemini, `agy/…`), shared by conversation prompt, draft and topic settings.
- *  The pinned ones (2.24) show; the rest wait behind a "More" pill. Expanded, they scroll in a bounded box
- *  (`.model-choices.expanded`), since every model can be more than a screen holds. */
-export function ModelChoices(props: { current: string | null; onPick: (value: string) => void; clearLabel?: string; onClear?: () => void; topic?: string | null }) {
+/** Clickable model pills from `GET /models` (Claude, Gemini, `agy/…`, `local/…`), shared by conversation prompt, draft and
+ *  topic settings. The pinned ones (2.24) show; the rest wait behind a "More" pill. Expanded, they scroll in a bounded
+ *  box (`.model-choices.expanded`), since every model can be more than a screen holds. *localOnly* (a private machine's
+ *  topic, 2.42) offers only the local models, all of them unless some are pinned. */
+export function ModelChoices(props: { current: string | null; onPick: (value: string) => void; clearLabel?: string; onClear?: () => void; topic?: string | null; localOnly?: boolean }) {
   const app = useApp();
   useEffect(() => { void app.loadModels(); }, []);
   const [expanded, setExpanded] = useState(false);
-  const list = app.models;
+  const list = props.localOnly ? localModels(app.models) : app.models;
   if (!list.length && !props.clearLabel) return null;
   const { shown, more } = visibleModels(list, props.current, expanded);
   const pins = list.some((m) => m.pinned);
@@ -63,6 +64,11 @@ export function ModelChoices(props: { current: string | null; onPick: (value: st
       )}
     </span>
   );
+}
+
+/** The local models of *list* (backend `local`, 2.42): what a private machine's topic may run on. */
+export function localModels<M extends { backend: string }>(list: M[]): M[] {
+  return list.filter((m) => m.backend === "local");
 }
 
 /** A model pill's label: its provider's mark (when known), then its short name. */

@@ -99,6 +99,21 @@ describe("store", () => {
     expect(s.liveTurn("c1")).toBeUndefined();
   });
 
+  it("holds a local model's turn status until it is cleared (2.42)", () => {
+    const s = new Store();
+    s.bootstrap(syncResponse());
+    s.applyConversation(conversation("c1", "main", { run: "running", turn_id: "u4", seq: 8100 }));
+    s.applyTurnStatus({ type: "turn_status", conversation_id: "c1", turn_id: "u4", status: "Waking the PC", phase: "waking", progress: null });
+    expect(s.liveTurn("c1")?.status).toEqual({ text: "Waking the PC", phase: "waking", progress: null });
+    s.applyTurnStatus({ type: "turn_status", conversation_id: "c1", turn_id: "u4", status: "Reading the prompt · 1,000 of 4,000 tokens", phase: "prompt", progress: 0.25 });
+    expect(s.liveTurn("c1")?.status?.progress).toBe(0.25);
+    s.applyTurnStatus({ type: "turn_status", conversation_id: "c1", turn_id: "u4", status: null });
+    expect(s.liveTurn("c1")?.status).toBeNull();
+    // a clear for a turn the client never saw makes none
+    s.applyTurnStatus({ type: "turn_status", conversation_id: "c2", turn_id: "u9", status: null });
+    expect(s.live.has("c2")).toBe(false);
+  });
+
   it("takes the server's clock from now, ahead or behind", () => {
     const s = new Store(undefined, () => 1000);
     s.bootstrap(syncResponse({ now: 4600 }));

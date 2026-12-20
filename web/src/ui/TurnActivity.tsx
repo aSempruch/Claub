@@ -148,7 +148,9 @@ export function LiveTurn(props: { app: App; convId: string; waiting: ConvRow[] }
   const entries = withSteers(steps.slice(hidden), steers);
   const lastEntry = entries[entries.length - 1];
   const toolActive = state === "working" && lastEntry?.kind === "item" && lastEntry.item.kind === "tool";
-  const showFrontier = state === "queued" || (state === "working" && !toolActive);
+  // A local model's server says what the turn waits on (2.42): it replaces "Thinking…", and shows while text streams too.
+  const waitingOn = state !== "queued" ? turn?.status ?? null : null;
+  const showFrontier = state === "queued" || (state === "working" && !toolActive) || !!waitingOn;
   return (
     <div class="liveturn" data-live data-run={state} role="status" aria-label={statusLabel}>
       {(steps.length > 0 || steers.length > 0 || props.waiting.length > 0) && (
@@ -162,7 +164,15 @@ export function LiveTurn(props: { app: App; convId: string; waiting: ConvRow[] }
       {showFrontier && (
         <div class={"frontier" + (state === "queued" ? " queued" : "")} data-frontier>
           <Spark size={14} queued={state === "queued"} />
-          <span class={"shimmer" + (state === "queued" ? " queued" : "")}>{state === "queued" ? "Queued…" : "Thinking…"}</span>
+          <span class={"shimmer" + (state === "queued" ? " queued" : "")}>
+            {state === "queued" ? "Queued…" : waitingOn ? waitingOn.text : "Thinking…"}
+          </span>
+          {waitingOn?.phase === "prompt" && waitingOn.progress !== null && (
+            <span class="waitbar" role="progressbar" aria-valuemin={0} aria-valuemax={100}
+              aria-valuenow={Math.round(waitingOn.progress * 100)}>
+              <span style={{ width: `${Math.round(waitingOn.progress * 100)}%` }} />
+            </span>
+          )}
         </div>
       )}
     </div>

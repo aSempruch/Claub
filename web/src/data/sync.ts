@@ -250,6 +250,7 @@ export class Sync {
           break;
         case "activity": this.store.applyActivity(frame); break;
         case "reply_delta": this.store.applyReplyDelta(frame); break;
+        case "turn_status": this.store.applyTurnStatus(frame); break;
         case "call": this.onCall?.(frame.call); break;
         case "usage": this.store.setUsage(frame); break;
         case "presence_ack": break;

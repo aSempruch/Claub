@@ -32,7 +32,7 @@ export function ModelEffort(props: { convId: string }) {
       <div class="dialog prompt-dialog model-effort" role="dialog" aria-label="Model and effort">
         <div class="pickertitle">Model and effort</div>
         <div class="draft-models">
-          <ModelChoices current={shownModel} topic={topicChoice} onPick={(v) => {
+          <ModelChoices current={shownModel} topic={topicChoice} localOnly={app.store.topics.get(conv.topic_id)?.private === true} onPick={(v) => {
             const own = pickOrFollow(v, topicChoice, shownModel === v);
             if (own === (conv.model_override ?? null)) return; // already its model: its effort stays
             const paired = own !== null && modelDefaultEffort(own, efforts) !== null && !!conv.effort_override;

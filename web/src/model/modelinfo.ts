@@ -23,8 +23,7 @@ export function modelName(id: string): string {
     return inner.startsWith("gemini-") ? named : `${named} (agy)`;
   }
   if (id.startsWith("codex/")) return id.length > 6 ? modelName(id.slice(6)) : "Codex";
-  // OpenCode's `<provider>/<model>`, as its machine's config names them: the model's own id.
-  if (id.startsWith("opencode/")) return id.slice(9).split("/").pop() || "OpenCode";
+  if (id.startsWith("local/")) return localModelName(id.slice(6));
   if (id.startsWith("gpt-")) {
     const [version, ...rest] = id.slice(4).split("-");
     return [`GPT-${version}`, ...rest.map(cap)].join(" ");
@@ -62,11 +61,35 @@ export function modelName(id: string): string {
   return id;
 }
 
+/** Quantization and context words of a local model's id, which its name leaves out (`iq4xs`, `q6`, `108k`). */
+const LOCAL_NOISE = /^(i?q\d\w*|mixed|cache|\d+k|gguf|ud|f16|bf16|fp\d+)$/i;
+
+/**
+ * A local model's name from its server id (2.42), the same on Android: `qwen4-35b-a3b-iq4xs-108k` is
+ * "Qwen4 35B-A3B", `qwen4-35b-a3b-abliterated-iq4xs-108k` "Qwen4 35B-A3B ab", `qwen3.8-27b-q6-mixed-108k`
+ * "Qwen3.8 27B". The first word is capitalized, sizes are upper-cased (an active size joins its total with "-"),
+ * `abliterated` is "ab", quantization and context words go.
+ */
+export function localModelName(id: string): string {
+  const parts = id.split("-").filter((p) => p && !LOCAL_NOISE.test(p));
+  if (!parts.length) return id;
+  const out: string[] = [cap(parts[0])];
+  for (const p of parts.slice(1)) {
+    if (/^a\d+(\.\d+)?b$/i.test(p) && /B$/.test(out[out.length - 1])) out[out.length - 1] += `-${p.toUpperCase()}`;
+    else if (/^\d+(\.\d+)?[bm]$/i.test(p)) out.push(p.toUpperCase());
+    else if (/^abliterated$/i.test(p)) out.push("ab");
+    else out.push(p);
+  }
+  return out.join(" ");
+}
+
 /**
  * Whose model *id* is, as the usage meter's provider keys: `claude` (Claude, also through agy), `gemini`, or `codex`
- * (OpenAI's GPT models, through Codex or agy). Null for anything else. Model pills show that provider's mark.
+ * (OpenAI's GPT models, through Codex or agy); a local model (2.42) is `qwen` for a Qwen and `local` otherwise.
+ * Null for anything else. Model pills show that provider's mark.
  */
-export function modelProvider(id: string): "claude" | "gemini" | "codex" | null {
+export function modelProvider(id: string): "claude" | "gemini" | "codex" | "qwen" | "local" | null {
+  if (id.startsWith("local/")) return /^qwen/i.test(id.slice(6)) ? "qwen" : "local";
   const bare = id.replace(/^agy\//, "");
   if (bare.startsWith("codex/") || bare === "codex" || bare.startsWith("gpt-")) return "codex";
   if (bare.startsWith("gemini-")) return "gemini";

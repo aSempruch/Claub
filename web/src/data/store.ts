@@ -2,7 +2,7 @@
 // outbox, drafts, read marks not yet sent, the running turns' live activity). Feed items are
 // state, not events, so applying one twice or out of order is safe: the higher `seq` wins.
 import type {
-  ActivityFrame, ActivityItem, Conversation, FeedItem, Message, ModelOption, Pin, PinsChange, Reminder, ReplyDeltaFrame, Routed, Schedule,
+  ActivityFrame, ActivityItem, Conversation, FeedItem, Message, ModelOption, Pin, PinsChange, Reminder, ReplyDeltaFrame, Routed, Schedule, TurnStatusFrame,
   Server, Settings, SyncResponse, Topic, UsageFrame,
 } from "@protocol";
 import { applyPinnedModels } from "../model/modelinfo.ts";
@@ -28,6 +28,9 @@ export interface LiveTurn {
   ended?: boolean;
   /** When it ended (this clock); a reply that never comes (a stop, a failure) stops being shown after a while. */
   ended_at?: number;
+  /** What the turn waits on, from a local model's server (2.42 `turn_status`): "Waking the PC", "Reading the
+   *  prompt · …". Shown in place of "Thinking…"; gone when cleared or the turn ends. */
+  status?: { text: string; phase: string | null; progress: number | null } | null;
 }
 
 /** Where a routed send went, as the answer to `POST /route` said. */
@@ -400,6 +403,17 @@ export class Store {
     }
     // 2.7: steps arrive before the text written after them, so the text held now was narration (an item has it).
     if (f.items.length) turn.text = "";
+    this.notify();
+  }
+
+  applyTurnStatus(f: TurnStatusFrame): void {
+    let turn = this.live.get(f.conversation_id);
+    if (!turn || turn.turn_id !== f.turn_id) {
+      if (f.status === null) return;
+      turn = { turn_id: f.turn_id, items: [], text: "", seen_at: this.serverNow() };
+      this.live.set(f.conversation_id, turn);
+    }
+    turn.status = f.status === null ? null : { text: f.status, phase: f.phase ?? null, progress: f.progress ?? null };
     this.notify();
   }
 

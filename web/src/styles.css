@@ -391,6 +391,9 @@ button.subagentcard:hover { border-color: var(--accent); }
 
 /* The Shimmer Frontier at the foot of a live turn when queued or thinking before/between tools. */
 .frontier { display: inline-flex; align-items: center; gap: 8px; padding: 4px 2px; font: 500 12.5px/18px var(--sans); color: var(--text-3); }
+/* A local model's prompt being read (2.42 turn_status `prompt`): a thin bar after the words. */
+.frontier .waitbar { width: 72px; height: 3px; border-radius: 2px; background: var(--hairline); overflow: hidden; flex: none; }
+.frontier .waitbar > span { display: block; height: 100%; background: var(--accent); transition: width .8s ease; }
 .spark { flex: none; animation: spark-breath 2.2s ease-in-out infinite; }
 .spark.queued { color: var(--text-3); animation: spark-queued 3.2s ease-in-out infinite; }
 @keyframes spark-breath { 0%, 100% { transform: scale(0.86) rotate(0deg); opacity: 0.82; } 50% { transform: scale(1.08) rotate(45deg); opacity: 1; } }
