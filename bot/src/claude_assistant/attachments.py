@@ -80,6 +80,11 @@ def footer_for(files: Sequence[SavedFile | FailedFile], *, voice: bool = False) 
     """The footer appended to a message listing its attachments, in order; "" when there are none."""
     if not files:
         return ""
+    return _build_footer(file_lines(files), voice=voice)
+
+
+def file_lines(files: Sequence[SavedFile | FailedFile]) -> list[str]:
+    """One line per file, in order: its path, type and size, or why it failed."""
     lines = []
     for f in files:
         if isinstance(f, FailedFile):
@@ -87,7 +92,7 @@ def footer_for(files: Sequence[SavedFile | FailedFile], *, voice: bool = False) 
             continue
         content_type = f.content_type if f.content_type is not None else mimetypes.guess_type(f.path.name)[0]
         lines.append(_format_line(f.path, content_type, f.size if f.size is not None else f.path.stat().st_size))
-    return _build_footer(lines, voice=voice)
+    return lines
 
 
 def _build_footer(lines: list[str], *, voice: bool = False) -> str:

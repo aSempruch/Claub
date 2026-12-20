@@ -7,7 +7,9 @@ for the object the conversation is about (``app_v2/embeds.py`` finds or makes it
 - **Context before every turn** (``Embeds.context``): ``AgentRuntime._turn_on`` asks each linked embed with a
   ``context`` endpoint, whatever started the turn, and puts the answer before the message the agent receives,
   after the turn header, never in what the conversation records as said. A failure or a timeout is one line
-  saying so, and the turn goes on.
+  saying so, and the turn goes on. The answer may carry files (2.41: images the agent should see, like a
+  customer's photos): they are saved where the agent reads its attachments, in one folder per conversation
+  replaced every turn, and listed at the end of the block (``Embeds._save_files``).
 - **Replies after every turn** (``Embeds.replied``): each turn that ends with a reply is posted to the
   ``replies`` endpoint in the background, retried twice, a last failure logged.
 
@@ -18,15 +20,19 @@ servers' headers are (``grants.fill_references``).
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import logging
 import os
 import re
+import shutil
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import aiohttp
 
+from claude_assistant.attachments import FailedFile, SavedFile, file_lines, sanitize_filename
 from claude_assistant.file_sender import extract_files
 from claude_assistant.grants import fill_references
 from claude_assistant.reply_summary import split_summary
@@ -37,6 +43,9 @@ log = logging.getLogger(__name__)
 EMBED_SOURCE = "embed"
 # The most of an app's context a turn takes (UTF-8 bytes); the rest is cut.
 CONTEXT_MAX_BYTES = 64 * 1024
+# The most files a context answer brings (more are listed as not saved), and their most bytes in all (decoded).
+CONTEXT_MAX_FILES = 12
+CONTEXT_FILES_MAX_BYTES = 24 * 1024 * 1024
 # A reply post is tried once and then this many times more, this long apart (doubling).
 REPLY_RETRIES = 2
 RETRY_DELAY_S = 2.0
@@ -49,9 +58,13 @@ class _Unavailable(Exception):
 class Embeds:
     """The instance's embeds (``AssistantConfig.embeds``) and their requests to the embedding apps."""
 
-    def __init__(self, embeds: Mapping[str, dict], store: Any, *, environ: Mapping[str, str] | None = None) -> None:
+    def __init__(self, embeds: Mapping[str, dict], store: Any, *, files_dir: Path | None = None,
+                 environ: Mapping[str, str] | None = None) -> None:
         self._embeds = dict(embeds)
         self.store = store
+        # Where a context's files go (the instance's attachments, ``Layout.attachments_dir``), as
+        # <files_dir>/<agent>/embed-<name>-<conversation>/; None: files are not saved, the block says so.
+        self.files_dir = files_dir
         self._environ = environ
         # The reply posts under way, kept until done.
         self._tasks: set[asyncio.Task] = set()
@@ -76,9 +89,10 @@ class Embeds:
         """Whether a turn in *conv* asks an embedding app for context."""
         return bool(self._linked(conv, "context"))
 
-    async def context(self, conv: str, text: str, *, auto: bool) -> str:
-        """What goes before *text* (the message about to be sent) in *conv*: a block per linked embed with a context
-        endpoint, each ending in a blank line; "" for none. Never raises: a failure is a line naming it."""
+    async def context(self, conv: str, text: str, *, auto: bool, agent: str) -> str:
+        """What goes before *text* (the message about to be sent) in *conv*, a conversation of *agent*: a block per
+        linked embed with a context endpoint, each ending in a blank line; "" for none. Never raises: a failure is a
+        line naming it."""
         linked = self._linked(conv, "context")
         if not linked:
             return ""
@@ -86,26 +100,78 @@ class Embeds:
         topic_id = conversation.topic_id if conversation is not None else None
         first = not self.store.turns.replied_in_generation(conv)
         blocks = await asyncio.gather(*(
-            self._context_block(name, endpoint, {"conversation_id": conv, "topic_id": topic_id, "key": key,
+            self._context_block(name, endpoint, agent, {"conversation_id": conv, "topic_id": topic_id, "key": key,
                                                  "text": text, "first": first, "auto": auto})
             for name, key, endpoint in linked))
         return "".join(blocks)
 
-    async def _context_block(self, name: str, endpoint: dict, payload: dict) -> str:
+    async def _context_block(self, name: str, endpoint: dict, agent: str, payload: dict) -> str:
         try:
             answer = await self._post(name, endpoint, payload, read=True)
             if not isinstance(answer, dict) or not isinstance(answer.get("context", 0), (str, type(None))):
                 raise _Unavailable("its answer has no context string")
             context = answer["context"]
+            files = answer.get("files") or []
+            if not isinstance(files, list):
+                raise _Unavailable("its files are not a list")
         except _Unavailable as exc:
             log.warning("Embed %s: no context for conversation %s (%s)", name, payload["conversation_id"], exc)
             return f"[context from {name} unavailable: {exc}]\n\n"
         except Exception:  # noqa: BLE001 (whatever went wrong, the turn goes on)
             log.exception("Embed %s: asking for the context of conversation %s failed", name, payload["conversation_id"])
             return f"[context from {name} unavailable: Claub could not ask for it]\n\n"
-        if not context or not context.strip():
+        try:
+            listing = await asyncio.to_thread(self._save_files, name, agent, payload["conversation_id"], files)
+        except Exception:  # noqa: BLE001 (the context still goes)
+            log.exception("Embed %s: saving the files of conversation %s failed", name, payload["conversation_id"])
+            listing = f"[{len(files)} files from {name} could not be saved]" if files else ""
+        body = _cut(context).strip() if context and context.strip() else ""
+        body = "\n\n".join(part for part in (body, listing) if part)
+        if not body:
             return ""
-        return f"[context from {name} — fresh this turn; not written by the user]\n{_cut(context)}\n[/context]\n\n"
+        return f"[context from {name} — fresh this turn; not written by the user]\n{body}\n[/context]\n\n"
+
+    def _save_files(self, name: str, agent: str, conv: str, files: list) -> str:
+        """Save a context answer's *files* (``EmbedFile``: name, base64 data, optional media type) in the
+        conversation's folder, emptied first (an answer without files leaves none), and list them; "" for none."""
+        if self.files_dir is None:
+            return f"[{len(files)} files from {name} not saved: this server keeps no attachments]" if files else ""
+        folder = self.files_dir / sanitize_filename(agent) / sanitize_filename(f"embed-{name}-{conv}")
+        if folder.exists():
+            shutil.rmtree(folder)
+        if not files:
+            return ""
+        folder.mkdir(parents=True)
+        saved: list[SavedFile | FailedFile] = []
+        total = 0
+        used: set[str] = set()
+        for index, item in enumerate(files):
+            label = item.get("name") if isinstance(item, dict) and isinstance(item.get("name"), str) else f"#{index + 1}"
+            if index >= CONTEXT_MAX_FILES:
+                saved.append(FailedFile(label, f"more than {CONTEXT_MAX_FILES} files"))
+                continue
+            data = item.get("data") if isinstance(item, dict) else None
+            try:
+                content = base64.b64decode(data, validate=True) if isinstance(data, str) else None
+            except (binascii.Error, ValueError):
+                content = None
+            if content is None:
+                saved.append(FailedFile(label, "no base64 data"))
+                continue
+            if total + len(content) > CONTEXT_FILES_MAX_BYTES:
+                saved.append(FailedFile(label, f"past {CONTEXT_FILES_MAX_BYTES // (1024 * 1024)} MiB in all"))
+                continue
+            total += len(content)
+            filename = sanitize_filename(label)
+            if filename in used:
+                filename = f"{index + 1}-{filename}"
+            used.add(filename)
+            path = folder / filename
+            path.write_bytes(content)
+            media_type = item.get("media_type") if isinstance(item.get("media_type"), str) else None
+            saved.append(SavedFile(path, media_type, len(content)))
+        return (f"Files from {name} for this turn (open them with Read; replaced every turn):\n"
+                + "\n".join(file_lines(saved)))
 
     # --- Replies ---
 

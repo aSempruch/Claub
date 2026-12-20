@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 40
+    "minor": 41
   },
   "$defs": {
     "Step": {
@@ -3985,10 +3985,40 @@
             "string",
             "null"
           ]
+        },
+        "files": {
+          "description": "Files the agent should see this turn (2.41), such as the object's photos: saved where the agent reads its attachments, in one folder per conversation that every answer replaces, and listed at the end of the context. At most 12, 24 MiB in all (decoded); the rest are listed as not saved.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EmbedFile"
+          }
         }
       },
       "required": [
         "context"
+      ],
+      "additionalProperties": false
+    },
+    "EmbedFile": {
+      "description": "A file in `EmbedContextResponse.files` (2.41).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Its file name; anything outside letters, digits, `.`, `_` and `-` becomes `_`.",
+          "type": "string"
+        },
+        "data": {
+          "description": "Its bytes, base64.",
+          "type": "string"
+        },
+        "media_type": {
+          "description": "Its MIME type; guessed from the name when absent.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "data"
       ],
       "additionalProperties": false
     },

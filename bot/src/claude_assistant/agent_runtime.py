@@ -243,7 +243,7 @@ class AgentRuntime:
         )
         self.max_processes = config.max_processes
         # The embedding apps: asked for context before each turn of their conversations, told of each reply.
-        self.embeds = Embeds(config.embeds, store)
+        self.embeds = Embeds(config.embeds, store, files_dir=layout.attachments_dir)
         # Told (conversation, the limit's reset or None) when the usage limit stops a turn of a ``_LIMIT_KINDS`` kind;
         # returns when the conversation continues (``ClaubCore.continue_after_limit``), or None for not at all.
         self.on_limited: Callable[[str, float | None], float | None] | None = None
@@ -1384,7 +1384,7 @@ class AgentRuntime:
         # The embedding apps' context, asked while the process starts; it goes after the turn header the process
         # adds, before the message, and is never recorded.
         context = None if raw or not self.embeds.asks(conv) else asyncio.ensure_future(
-            self.embeds.context(conv, content if said is None else said, auto=auto))
+            self.embeds.context(conv, content if said is None else said, auto=auto, agent=agent))
         try:
             process = await self._process_for(slot)
             if cleared():

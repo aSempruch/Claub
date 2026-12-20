@@ -5,6 +5,7 @@ The embedding app's endpoints are a local HTTP server on a free port (``App``), 
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import threading
 import time
@@ -123,7 +124,7 @@ async def test_the_context_request_and_its_block(app, store, linked_conv, monkey
     topic, conv = linked_conv
     app.answers["/context"] = [(200, {"context": "Customer: Ada\nOpen orders: 2"})]
     embeds = Embeds({"shop": _spec(app, topic)}, store)
-    block = await embeds.context(conv, "what's up?", auto=False)
+    block = await embeds.context(conv, "what's up?", auto=False, agent="main")
     assert block == ("[context from shop — fresh this turn; not written by the user]\n"
                      "Customer: Ada\nOpen orders: 2\n[/context]\n\n")
     (request,) = app.posts("/context")
@@ -138,12 +139,12 @@ async def test_first_is_false_once_a_turn_replied_in_this_generation(app, store,
     embeds = Embeds({"shop": _spec(app, topic)}, store)
     turn = store.turns.queue(conv, "chat")
     store.turns.end(turn, "failed")
-    await embeds.context(conv, "a", auto=True)
+    await embeds.context(conv, "a", auto=True, agent="main")
     turn = store.turns.queue(conv, "chat")
     store.turns.end(turn, "replied")
-    await embeds.context(conv, "b", auto=True)
+    await embeds.context(conv, "b", auto=True, agent="main")
     store.conversations.bump_generation(conv)  # /clear: the agent no longer has what it was told
-    await embeds.context(conv, "c", auto=True)
+    await embeds.context(conv, "c", auto=True, agent="main")
     assert [(r["body"]["first"], r["body"]["auto"]) for r in app.posts("/context")] == [
         (True, True), (False, True), (True, True)]
 
@@ -152,7 +153,7 @@ async def test_first_is_false_once_a_turn_replied_in_this_generation(app, store,
 async def test_the_context_is_cut_at_64_kb(app, store, linked_conv) -> None:
     topic, conv = linked_conv
     app.answers["/context"] = [(200, {"context": "é" * CONTEXT_MAX_BYTES})]
-    block = await Embeds({"shop": _spec(app, topic)}, store).context(conv, "hi", auto=False)
+    block = await Embeds({"shop": _spec(app, topic)}, store).context(conv, "hi", auto=False, agent="main")
     inner = block.split("\n", 1)[1].rsplit("\n[/context]", 1)[0]
     assert len(inner.encode()) <= CONTEXT_MAX_BYTES + 100
     assert inner.endswith("[cut at 64 KB]") and inner.startswith("é" * 100)
@@ -167,7 +168,7 @@ async def test_the_context_is_cut_at_64_kb(app, store, linked_conv) -> None:
 async def test_a_failed_context_is_one_line_and_the_turn_goes_on(app, store, linked_conv, answer, reason) -> None:
     topic, conv = linked_conv
     app.answers["/context"] = [answer]
-    block = await Embeds({"shop": _spec(app, topic)}, store).context(conv, "hi", auto=False)
+    block = await Embeds({"shop": _spec(app, topic)}, store).context(conv, "hi", auto=False, agent="main")
     assert block == f"[context from shop unavailable: {reason}]\n\n"
 
 
@@ -176,7 +177,7 @@ async def test_a_context_past_its_timeout_is_unavailable(app, store, linked_conv
     topic, conv = linked_conv
     app.delay["/context"] = 2
     started = time.monotonic()
-    block = await Embeds({"shop": _spec(app, topic, timeout=0.3)}, store).context(conv, "hi", auto=False)
+    block = await Embeds({"shop": _spec(app, topic, timeout=0.3)}, store).context(conv, "hi", auto=False, agent="main")
     assert block == "[context from shop unavailable: no answer within 0.3 s]\n\n"
     assert time.monotonic() - started < 1.5
 
@@ -186,11 +187,58 @@ async def test_an_empty_context_adds_nothing_and_unlinked_or_contextless_convers
         app, store, linked_conv) -> None:
     topic, conv = linked_conv
     app.answers["/context"] = [(200, {"context": ""})]
-    assert await Embeds({"shop": _spec(app, topic)}, store).context(conv, "hi", auto=False) == ""
+    assert await Embeds({"shop": _spec(app, topic)}, store).context(conv, "hi", auto=False, agent="main") == ""
     other = store.conversations.create(topic, "chat").id
-    assert await Embeds({"shop": _spec(app, topic)}, store).context(other, "hi", auto=False) == ""
-    assert await Embeds({"shop": _spec(app, topic, context=False)}, store).context(conv, "hi", auto=False) == ""
+    assert await Embeds({"shop": _spec(app, topic)}, store).context(other, "hi", auto=False, agent="main") == ""
+    assert await Embeds({"shop": _spec(app, topic, context=False)}, store).context(conv, "hi", auto=False, agent="main") == ""
     assert len(app.posts("/context")) == 1
+
+
+@pytest.mark.asyncio
+async def test_context_files_are_saved_per_conversation_and_listed_in_the_block(app, store, linked_conv,
+                                                                                 tmp_path) -> None:
+    topic, conv = linked_conv
+    jpeg, png = b"\xff\xd8jpeg", b"\x89PNGpng"
+    app.answers["/context"] = [
+        (200, {"context": "Her profile", "files": [
+            {"name": "photo-1.jpg", "media_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()},
+            {"name": "../photo 2.png", "data": base64.b64encode(png).decode()},
+            {"name": "broken.jpg", "data": "not base64!"}]}),
+        (200, {"context": "Her profile"})]
+    embeds = Embeds({"shop": _spec(app, topic)}, store, files_dir=tmp_path / "attachments")
+    block = await embeds.context(conv, "hi", auto=False, agent="main")
+    folder = tmp_path / "attachments" / "main" / f"embed-shop-{conv}"
+    assert (folder / "photo-1.jpg").read_bytes() == jpeg
+    assert (folder / "photo_2.png").read_bytes() == png
+    assert block == ("[context from shop — fresh this turn; not written by the user]\nHer profile\n\n"
+                     "Files from shop for this turn (open them with Read; replaced every turn):\n"
+                     f"- {folder / 'photo-1.jpg'} (image/jpeg, 6 B)\n"
+                     f"- {folder / 'photo_2.png'} (image/png, 7 B)\n"
+                     "- (failed: broken.jpg — no base64 data)\n[/context]\n\n")
+    # The next turn's answer has no files: the folder is emptied, nothing listed.
+    block = await embeds.context(conv, "again", auto=False, agent="main")
+    assert not folder.exists()
+    assert "Files from" not in block
+
+
+@pytest.mark.asyncio
+async def test_context_files_have_limits_and_need_a_files_dir(app, store, linked_conv, tmp_path, monkeypatch) -> None:
+    topic, conv = linked_conv
+    monkeypatch.setattr(embeds_module, "CONTEXT_MAX_FILES", 2)
+    monkeypatch.setattr(embeds_module, "CONTEXT_FILES_MAX_BYTES", 10)
+    files = [{"name": f"{i}.jpg", "data": base64.b64encode(b"x" * 6).decode()} for i in range(3)]
+    app.answers["/context"] = [(200, {"context": None, "files": files})]
+    block = await Embeds({"shop": _spec(app, topic)}, store, files_dir=tmp_path).context(
+        conv, "hi", auto=False, agent="main")
+    assert "0.jpg (image/jpeg, 6 B)" in block
+    assert "(failed: 1.jpg — past 0 MiB in all)" in block
+    assert "(failed: 2.jpg — more than 2 files)" in block
+    block = await Embeds({"shop": _spec(app, topic)}, store).context(conv, "hi", auto=False, agent="main")
+    assert block == ("[context from shop — fresh this turn; not written by the user]\n"
+                     "[3 files from shop not saved: this server keeps no attachments]\n[/context]\n\n")
+    app.answers["/context"] = [(200, {"context": "x", "files": "nope"})]
+    block = await Embeds({"shop": _spec(app, topic)}, store).context(conv, "hi", auto=False, agent="main")
+    assert block == "[context from shop unavailable: its files are not a list]\n\n"
 
 
 @pytest.mark.asyncio
