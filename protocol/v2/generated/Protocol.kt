@@ -1630,7 +1630,7 @@ data class ModelOption(
     val value: String,
     /** Human-readable name (and short description, if any). */
     val label: String,
-    /** Which CLI backend runs this model (`claude` or `agy`). */
+    /** Which CLI backend runs this model (`claude`, `agy`, `codex` or `opencode`). */
     val backend: String,
     /** One of `Settings.pinned_models`, which a picker shows first; the rest go behind a "More" toggle. Pinned models come first in `ModelsResponse.models`, in that setting's order. Added in 2.24 (an older server leaves it out: show every model). */
     val pinned: Boolean? = null,
