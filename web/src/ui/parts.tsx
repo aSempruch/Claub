@@ -194,18 +194,19 @@ export function SectionLabel(props: { label: string; count: number | null }) {
  * A round icon button. With `onHold`, holding it (a long press with a finger or the mouse) or a right click does that
  * instead of its click: the click that ends the hold is swallowed.
  */
-export function IconButton(props: { label: string; onClick: (e: MouseEvent) => void; onHold?: (e: MouseEvent) => void; children: JSX.Element }) {
+export function IconButton(props: { label: string; onClick: (e: MouseEvent) => void; onHold?: (e: MouseEvent) => void; class?: string; children: JSX.Element }) {
   // Kept across redraws: the hold's own overlay redraws before the click that ends it arrives.
   const press = useRef<{ timer?: ReturnType<typeof setTimeout>; held: boolean; down: boolean }>({ held: false, down: false });
   const { onHold } = props;
-  if (!onHold) return <button class="iconbtn" title={props.label} aria-label={props.label} onClick={props.onClick}>{props.children}</button>;
+  const cls = props.class ? `iconbtn ${props.class}` : "iconbtn";
+  if (!onHold) return <button class={cls} title={props.label} aria-label={props.label} onClick={props.onClick}>{props.children}</button>;
   const p = press.current;
   const stop = () => { clearTimeout(p.timer); p.timer = undefined; };
   const up = () => { p.down = false; stop(); };
   const hold = (e: MouseEvent) => { stop(); p.held = true; onHold(e); };
   return (
     <button
-      class="iconbtn" title={props.label} aria-label={props.label}
+      class={cls} title={props.label} aria-label={props.label}
       onPointerDown={(e) => {
         p.held = false;
         p.down = true;

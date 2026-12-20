@@ -1,6 +1,6 @@
 // `npm run screenshots`, the phone: the iPhone 13 (390×844, WebKit, touch) driven by taps only, as the
-// installed PWA is on an iPhone. Home, the tree, a running conversation, its menu, Search, Settings and a
-// topic's menu and settings, dark and light, from the demo's seed. SHOTS_DIR says where.
+// installed PWA is on an iPhone. Home, the tree, a running conversation, its menu, Search, Settings, a new
+// conversation and a topic's menu and settings, dark and light, from the demo's seed. SHOTS_DIR says where.
 import { devices, expect, test } from "@playwright/test";
 import { join } from "node:path";
 // @ts-expect-error plain JavaScript, shared with the demo
@@ -76,6 +76,12 @@ for (const scheme of ["dark", "light"] as const) {
     await page.getByRole("dialog", { name: "Settings" }).locator(".pinned-models").scrollIntoViewIfNeeded();
     await page.waitForTimeout(200);
     await shot("settings-models");
+    await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Close" }).first().tap();
+    // a new conversation: its header's Back, and the model and effort pills above the message box
+    await page.getByRole("button", { name: /^New conversation in / }).first().tap();
+    await expect(page.locator(".convhead h2")).toHaveText("New conversation");
+    await page.waitForTimeout(300);
+    await shot("new-conversation");
     await context.close();
   });
 }

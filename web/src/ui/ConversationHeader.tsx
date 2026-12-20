@@ -46,7 +46,7 @@ export function ConversationHeader(props: { app: App; id: string; conv: Conversa
   const title = conv ? conv.title : id.startsWith("draft:") ? "New conversation" : pending?.text.slice(0, 60) ?? "New conversation";
   return (
     <header class="panehead convhead">
-      {!app.wide && <IconButton label="Back" onClick={() => app.goBack()}><Back /></IconButton>}
+      {!app.wide && <IconButton label="Back" class="back" onClick={() => app.goBack()}><Back /></IconButton>}
       <div class="convtitle">
         <div class="pathline">{routing && !path.length
           ? <span class="meta">{app.store.conn === "online" ? "Ask · finding where it belongs…" : "Ask · routed when there is a connection"}</span>

@@ -355,7 +355,9 @@ try those too. A layout bug found this way gets a test in `e2e/phone.spec.ts`.
 - **iOS.** `viewport-fit=cover`, and the frame is padded by `env(safe-area-inset-*)` (the notch, the
   home indicator, landscape's sides; `--safe-bottom` is 0 while the keyboard is up). Fields are 16 px, so
   iOS does not zoom into them. Tap targets are at least 44 px (icon buttons, send and attach, pills, the
-  `+` beside a topic, menu items, search results). The `apple-mobile-web-app-*` tags in `index.html` name
+  `+` beside a topic, menu items, search results), but what shows is the Android app's size (Alan, 2026-12-20: the 44 px
+  circles and pills looked chunky): icon buttons draw a 40 px circle, Back none, pills are 40 px and the model and effort
+  pills 32 px, each with an invisible tap area around it; the effort pills are one row that scrolls sideways. The `apple-mobile-web-app-*` tags in `index.html` name
   it Claub on the Home Screen, with the `default` status bar (dark text on light; `black-translucent`
   would put white text over the light theme).
 - **Touch.** A long press on a row (500 ms, `RowShell`) opens its menu, as a right click does, since iOS

@@ -20,7 +20,7 @@ export function TopicPane() {
     return (
       <section class={"pane topicpane empty" + (app.pane === "topic" ? " focused" : "")} data-pane="topic" aria-label="Topic">
         <header class="panehead">
-          {!app.wide && <IconButton label="Back" onClick={() => app.goBack()}><Back /></IconButton>}
+          {!app.wide && <IconButton label="Back" class="back" onClick={() => app.goBack()}><Back /></IconButton>}
           <h2 class="dim">No topic open</h2>
         </header>
         <div class="placeholder">
@@ -33,7 +33,7 @@ export function TopicPane() {
   return (
     <section class={"pane topicpane" + (app.pane === "topic" ? " focused" : "")} data-pane="topic" aria-label="Topic">
       <header class="panehead">
-        <IconButton label={app.wide ? "Close the details" : "Back"} onClick={() => app.closeDetails()}><Back /></IconButton>
+        <IconButton label={app.wide ? "Close the details" : "Back"} class="back" onClick={() => app.closeDetails()}><Back /></IconButton>
         <div class="headpath">
           {path.length > 1 && <PathText path={path.slice(0, -1)} onOpen={(t) => app.showTopic(t)} />}
           {path.length > 1 && <span class="sep"> › </span>}
