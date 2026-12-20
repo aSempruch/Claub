@@ -23,6 +23,8 @@ export function modelName(id: string): string {
     return inner.startsWith("gemini-") ? named : `${named} (agy)`;
   }
   if (id.startsWith("codex/")) return id.length > 6 ? modelName(id.slice(6)) : "Codex";
+  // OpenCode's `<provider>/<model>`, as its machine's config names them: the model's own id.
+  if (id.startsWith("opencode/")) return id.slice(9).split("/").pop() || "OpenCode";
   if (id.startsWith("gpt-")) {
     const [version, ...rest] = id.slice(4).split("-");
     return [`GPT-${version}`, ...rest.map(cap)].join(" ");

@@ -56,8 +56,10 @@ def build_policy(
     allowed_tools_additional: Iterable[str] = (),
     disallowed_tools: Iterable[str] = (),
     mcp_servers_allowed: frozenset[str] | None = None,
+    hidden_roots: Iterable[Path] = (),
 ) -> dict[str, Any]:
-    """Compile a per-process generated-config policy JSON object from Claub's compiled settings."""
+    """Compile a per-process generated-config policy JSON object from Claub's compiled settings. *hidden_roots*
+    (the private machines' folders) are never read, though they are inside the machines' folder."""
     ws = workspace.resolve()
     machines = ws.parent / "machines"
     allow_set: set[str] = set()
@@ -124,6 +126,7 @@ def build_policy(
         "allow_delegation": "Agent" in allow_set,
         "webfetch_guard": webfetch_guard,
         "deny_file_patterns": deny_patterns,
+        "hidden_roots": [str(Path(p).resolve()) for p in hidden_roots],
         "configured_mcp_servers": sorted(configured_servers),
         "allowed_mcp": sorted(set(allowed_mcp)),
         "denied_mcp": sorted(set(denied_mcp)),
@@ -275,6 +278,8 @@ def evaluate_tool_call(
             resolved = _resolve_path(raw_path, workspace)
             if not _inside_any(resolved, policy.get("read_roots") or ()):
                 return False, f"Reading outside allowed directories is denied: {raw_path}"
+            if _inside_any(resolved, policy.get("hidden_roots") or ()):
+                return False, f"A private machine's folder is never read: {raw_path}"
             if pat := _matches_topic_deny(resolved, Path(workspace), Path(machines), deny_patterns):
                 return False, f"Path {raw_path} matches files.deny ({pat})."
         return True, ""

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -296,8 +297,11 @@ class ConversationArchive:
 class ArchiveRegistry:
     """Archive views: one agent's topics (heartbeat, tidy-ups), or every topic ranked for a conversation."""
 
-    def __init__(self, store: Store) -> None:
+    def __init__(self, store: Store, private_machines: Callable[[], Iterable[str]] = tuple) -> None:
         self.store = store
+        # The names of the private machines (``machines.is_private``): their topics are hidden from every other
+        # topic's conversations, while theirs see everything.
+        self.private_machines = private_machines
 
     def get(self, agent: str) -> ConversationArchive:
         """The agent's top-level topic and the topics below it."""
@@ -307,14 +311,27 @@ class ArchiveRegistry:
         return ConversationArchive(self.store, topic_id, scope=self.store.topics.subtree(topic_id))
 
     def for_conversation(self, agent: str, conversation: str | None) -> ConversationArchive:
-        """Every topic of the instance, ranked for *conversation*: its topic, then its ancestors, then the rest.
+        """Every topic of the instance (but the private machines' unless it is in one), ranked for *conversation*: its
+        topic, then its ancestors, then the rest.
 
         A conversation the store does not know (the debug CLI's) ranks from the agent's top-level topic.
         """
         found = self.store.conversations.get(conversation) if conversation else None
         topic_id = found.topic_id if found else self.store.topics.id_of(agent)
         rank = [t.id for t in reversed(self.store.topics.chain(topic_id))]
-        return ConversationArchive(self.store, topic_id, scope=None, rank=rank)
+        return ConversationArchive(self.store, topic_id, scope=self._visible_from(topic_id), rank=rank)
+
+    def _visible_from(self, topic_id: str) -> list[str] | None:
+        """The topics *topic_id*'s conversations may search and read: all of them (None) from a private machine's
+        topic or when there is none, else every topic outside the private machines' trees."""
+        hidden: set[str] = set()
+        for name in self.private_machines():
+            top = self.store.topics.machine_topic(name)
+            if top is not None:
+                hidden.update(self.store.topics.subtree(top.id))
+        if not hidden or topic_id in hidden:
+            return None
+        return [t.id for t in self.store.topics.all() if t.id not in hidden]
 
     def note_path(self, layout, topic_id: str, path: str) -> Path | None:
         """The file a note of *topic_id* is in (its *path* is relative to that topic's folder)."""

@@ -208,7 +208,7 @@ def provider_for(model: str | None) -> Provider:
 
 
 def backend_of(model: str | None) -> str:
-    """Which backend runs *model* (``"claude"``, ``"agy"`` or ``"codex"``)."""
+    """Which backend runs *model* (``"claude"``, ``"agy"``, ``"codex"`` or ``"opencode"``)."""
     return route(model)[0].name
 
 
@@ -258,8 +258,9 @@ def triage_fallback_model(model: str | None, providers: Sequence[Provider]) -> s
 from .agy import AGY  # noqa: E402
 from .claude import CLAUDE  # noqa: E402
 from .codex import CODEX  # noqa: E402
+from .opencode import OPENCODE  # noqa: E402
 
 # Every provider, in routing order: Claude last, since it runs every model no other provider claims.
-PROVIDERS: tuple[Provider, ...] = (AGY, CODEX, CLAUDE)
+PROVIDERS: tuple[Provider, ...] = (AGY, CODEX, OPENCODE, CLAUDE)
 # The provider of a model no other claims, and of the one-shot calls' default model.
 FALLBACK = CLAUDE

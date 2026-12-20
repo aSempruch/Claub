@@ -34,12 +34,6 @@ log = logging.getLogger(__name__)
 _MODE_FOR_PERMISSION = {"auto": "agent-full-access", "bypassPermissions": "agent-full-access"}
 _DEFAULT_MODE = "workspace-write"
 
-# ``codex-acp``'s mid-turn input extension: the prompt joins the running Codex turn (``{"outcome": "injected"}``).
-# ``promptRequired`` makes it answer ``{"outcome": "promptRequired"}`` instead of starting a turn of its own when
-# none runs, so the runtime queues the message as usual.
-STEERING_METHOD = "_session/steering"
-_STEER_TIMEOUT_S = 30.0
-
 # Minimum seconds between ``quota/status`` reads per process.
 _QUOTA_INTERVAL_S = 15.0
 
@@ -159,42 +153,6 @@ class CodexProcess(AcpAgentProcess):
                     log.debug("Codex could not set %s=%r for %s: %s", oid, effort, self.agent_name, exc.error_message)
         if isinstance(current, str) and current:
             self._turn_model = f"{PREFIX}{current}" if not current.startswith(FAMILY) else current
-
-    @property
-    def _steering_supported(self) -> bool:
-        meta = self._initialized.get("_meta")
-        steering = meta.get("steering") if isinstance(meta, dict) else None
-        return isinstance(steering, dict) and steering.get("supported") is True
-
-    async def steer(self, content: str) -> bool:
-        """Add a message to the running chat turn through ``_session/steering``.
-
-        Codex takes it in at its next step (after the running tool call), in the same turn, so the turn's reply
-        answers both. Returns False when no steerable turn runs, the adapter lacks the extension, or the turn
-        ended before Codex took the message (``promptRequired``); the runtime then queues it as a turn.
-        """
-        turn = self._active_turn
-        client = self._client
-        session_id = self._session_id
-        if (turn is None or not turn.steerable or client is None or not client.is_alive or not session_id
-                or not self._steering_supported):
-            return False
-        params = {
-            "sessionId": session_id,
-            "prompt": [{"type": "text", "text": content}],
-            "_meta": {"steering": {"idleBehavior": "promptRequired"}},
-        }
-        try:
-            resp = await client.call(STEERING_METHOD, params, timeout=_STEER_TIMEOUT_S)
-        except (AcpError, AcpClosed, TimeoutError, OSError) as exc:
-            log.warning("Codex steering failed for %s; queueing the message: %r", self.agent_name, exc)
-            return False
-        if resp.get("outcome") != "injected":
-            log.info("Codex took no steer for %s (%s); queueing the message", self.agent_name, resp)
-            return False
-        log.info("Steered message into running turn (backend=%s, agent=%s, len=%d)",
-                 self.backend, self.agent_name, len(content))
-        return True
 
     def _decide_permission(self, params: dict[str, Any]) -> dict[str, Any]:
         """Codex asks only to leave its sandbox: full access never asks; otherwise refuse (unattended)."""

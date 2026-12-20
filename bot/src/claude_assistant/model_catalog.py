@@ -22,7 +22,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 
-from .providers import FALLBACK, PROVIDERS, ModelOption, Provider, listing_order
+from .providers import FALLBACK, PROVIDERS, ModelOption, Provider, listing_order, option, provider_for
 
 log = logging.getLogger(__name__)
 
@@ -276,6 +276,22 @@ async def _listed(provider: Provider, timeout: float, providers: Sequence[Provid
         else:
             log.debug("Could not list models from %s", provider.cli, exc_info=True)
         return kept
+
+
+def with_machine_models(
+    options: list[ModelOption], machines: dict[str, dict], providers: Sequence[Provider],
+) -> list[ModelOption]:
+    """*options* and, after them, the models the machines name (``claub.yaml`` ``machines.<name>.models``, model ->
+    label) that run on one of *providers* and are not listed already: a backend whose models are its machine's own
+    (OpenCode) lists none here."""
+    seen = {o.value for o in options}
+    extra: list[ModelOption] = []
+    for spec in machines.values():
+        for value, label in (spec.get("models") or {}).items():
+            if value not in seen and provider_for(value) in providers:
+                seen.add(value)
+                extra.append(option(value, label))
+    return [*options, *extra]
 
 
 def with_pins(options: list[ModelOption], pinned: Sequence[str]) -> list[ModelOption]:

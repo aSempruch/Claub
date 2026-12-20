@@ -63,6 +63,9 @@ log = logging.getLogger(__name__)
 NEEDS_YOU, UNREAD = "needs_you", "unread"
 # Notices that are never a notification: a turn's tool activity, Claub's own remark, a call's marker.
 _QUIET_NOTICES = ("activity", "note", "call", "compaction", "wake")
+# What a private machine's message and reminder pushes say in place of their text.
+PRIVATE_BODY = "New message"
+PRIVATE_REMINDER = "Reminder"
 
 Payload = tuple[dict[str, str], int]  # (data, ttl_s)
 
@@ -184,8 +187,11 @@ class Notifications:
         self, store: Any, wire: Any, reach: Any, senders: dict[str, PushSender], *,
         clock: Callable[[], float] | None = None, on_failing: Callable[[str], None] | None = None,
         on_sent: Callable[[Device, dict[str, str], int, str], None] | None = None,
+        is_private: Callable[[str], bool] = lambda conversation_id: False,
     ) -> None:
         self.store, self.wire, self.reach = store, wire, reach
+        # Whether a conversation is a private machine's: its pushes carry no text of it (FCM is Google's).
+        self.is_private = is_private
         self.senders = senders
         self.presence = Presence()
         self.presence.on_change = self.wake
@@ -301,6 +307,12 @@ class Notifications:
         topic = tree.topics[body["topic_id"]]
         path = tree.path(topic.id)
         avatar = self.wire.topic_json(topic, tree).get("avatar_url") or ""
+        if self.is_private(conversation_id):
+            # Only the machine's name: titles are made from the conversation's own words.
+            top = tree.chain(topic.id)[1] if len(tree.chain(topic.id)) > 1 else topic
+            where = Where(conversation_id=conversation_id, topic_id=topic.id, title="", topic_title=top.title,
+                          topic_path=(top.title,), topic_colors=("",), avatar_url="", private=True)
+            return where, body, tree.resolved(topic.id)["notify"].value
         where = Where(
             conversation_id=conversation_id, topic_id=topic.id, title=body["title"] or "", topic_title=topic.title,
             topic_path=tuple(p["title"] for p in path), topic_colors=tuple(p["color"] or "" for p in path),
@@ -341,7 +353,8 @@ class Notifications:
             return
         where, conversation, notify = found
         level = NEEDS_YOU if alert else conversation["attention"]
-        body = message.summary or message.shown or ", ".join(a.name for a in message.attachments)
+        body = (PRIVATE_BODY if where.private
+                else message.summary or message.shown or ", ".join(a.name for a in message.attachments))
         args = dict(message_id=message_wire_id(message.id), seq=message.seq, body=body, level=level,
                     unread=max(1, int(conversation.get("unread") or 0)))
         payload, silent = message_push(where, **args), message_push(where, silent=True, **args)
@@ -424,7 +437,8 @@ class Notifications:
         carrier = self.store.messages.carrying(reminder.id)
         payload = reminder_push(
             found[0], message_id=message_wire_id(carrier) if carrier is not None else "",
-            reminder_id=reminder.id, step=step.label, body=reminder.text, one_off=not reminder.reminder,
+            reminder_id=reminder.id, step=step.label, body=PRIVATE_REMINDER if found[0].private else reminder.text,
+            one_off=not reminder.reminder,
         )
         await self.deliver(plan_reminder(devices, step=step.label, payload=payload))
 

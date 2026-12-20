@@ -4316,7 +4316,7 @@
           "type": "string"
         },
         "backend": {
-          "description": "Which CLI backend runs this model (`claude` or `agy`).",
+          "description": "Which CLI backend runs this model (`claude`, `agy`, `codex` or `opencode`).",
           "type": "string"
         },
         "pinned": {

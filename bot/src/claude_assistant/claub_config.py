@@ -56,15 +56,25 @@ _HOST = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*\Z')
 
 
 def _machines(value):
-    """``machines``: name -> {host, title}. A machine's topics run its conversations' ``claude`` on *host*."""
+    """``machines``: name -> {host, title, private, models}. A machine's topics run its conversations' CLI on *host*.
+
+    A ``private`` machine's conversations stay off every cloud model and third party (``machines.is_private``);
+    ``models`` (model name -> label) are what its topics may pick in the apps, beside the instance's catalog."""
     out = {}
     for name, spec in _object(value, 'machines').items():
         _name(name, 'machines')
-        spec = _object(spec, f'machines.{name}', {'host', 'title'})
+        spec = _object(spec, f'machines.{name}', {'host', 'title', 'private', 'models'})
         host = _string(spec.get('host'), f'machines.{name}.host')
         if not _HOST.fullmatch(host):
             raise ValueError(f"machines.{name}.host: an SSH host alias (letters, digits, '.', '-' and '_')")
-        out[name] = {'host': host, 'title': _string(spec.get('title', name), f'machines.{name}.title')}
+        machine = {'host': host, 'title': _string(spec.get('title', name), f'machines.{name}.title')}
+        if 'private' in spec:
+            machine['private'] = _boolean(spec['private'], f'machines.{name}.private')
+        if 'models' in spec:
+            models = _object(spec['models'], f'machines.{name}.models')
+            machine['models'] = {_string(k, f'machines.{name}.models'): _string(v, f'machines.{name}.models.{k}')
+                                 for k, v in models.items()}
+        out[name] = machine
     return out
 
 # An embed's name: also the connector name of its conversations' links, so never a connector's own.

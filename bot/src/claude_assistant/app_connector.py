@@ -175,7 +175,8 @@ class AppConnector:
         self.v2 = AppV2(self, v2_auth, min_clients=min_clients, router=router)
         # Every push (who is told what: ``notifications``).
         self.notifications = Notifications(
-            core.runtime.store, self.v2.wire, reach, self._senders, on_failing=self._push_started_failing)
+            core.runtime.store, self.v2.wire, reach, self._senders, on_failing=self._push_started_failing,
+            is_private=core.runtime.is_private)
         # Hosted pages (``pages``), beside the app's files in data/; only with app.url, which their links,
         # CSP and the Origin check need. The runtime gives processes the ``pages`` server when they exist.
         self.pages: PageHost | None = None
@@ -597,6 +598,8 @@ class AppConnector:
         conversation = self.store.conversations.get(conversation_id)
         if conversation is not None and conversation.ephemeral:
             return  # an ephemeral one keeps its first words as its title; Keep titles it (``retitle_kept``)
+        if self.core.runtime.is_private(conversation_id):
+            return  # a private machine's text never goes to the one-shot (cloud) model; its backend may name it
         title = await generate_title(title_source, self.core.small_model_for(agent, conversation_id),
                                     self.core.config.providers)
         if title:

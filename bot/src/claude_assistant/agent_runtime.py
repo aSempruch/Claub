@@ -36,6 +36,7 @@ from claude_assistant.embeds import EMBED_SOURCE, Embeds
 from claude_assistant.health import Health
 from claude_assistant.idle_compaction import IDLE_S, LATEST_S, MIN_CONTEXT_PCT, Compacted, IdleConversation
 from claude_assistant.layout import Layout
+from claude_assistant.machines import is_private
 from claude_assistant.model_choice import ModelChoice
 from claude_assistant.process_builder import Fingerprint, ProcessBuilder
 from claude_assistant.providers import FALLBACK, backend_of, refusal
@@ -225,7 +226,8 @@ class AgentRuntime:
         # Topics, conversations and their sessions.
         self.store = store
         # Every conversation, searchable by its agent through the memory MCP.
-        self.archives = ArchiveRegistry(store)
+        self.archives = ArchiveRegistry(
+            store, lambda: [name for name in self.config.machines if is_private(self.config.machines, name)])
         # ``labels()`` as a live container, for the servers and loops that check a caller's name.
         self.known = Labels(self.labels)
 
@@ -471,7 +473,21 @@ class AgentRuntime:
         process.on_turn_begun = functools.partial(self._own_turn_begun, slot, process)
         process.on_background = functools.partial(self._background_changed, slot)
         process.on_steers = functools.partial(self._steers_changed, slot)
+        process.on_title = functools.partial(self._backend_titled, slot)
         return process
+
+    def is_private(self, conv: str) -> bool:
+        """Whether conversation *conv* is in a private machine's tree (``machines.is_private``)."""
+        found = self.store.conversations.get(conv)
+        return found is not None and is_private(self.config.machines, self.store.topics.machine_of(found.topic_id))
+
+    def _backend_titled(self, slot: _Slot, title: str) -> None:
+        """*slot*'s backend named its session: a private conversation still under its provisional title (its first
+        words: no one-shot model titles it) takes that name, made on the machine's own model."""
+        found = self.store.conversations.get(slot.conv)
+        if found is None or not found.title_provisional or not self.is_private(slot.conv):
+            return
+        self.set_title(slot.agent, slot.conv, title[:100])
 
     def _steers_changed(self, slot: _Slot) -> None:
         # Counted from the conversation's current process: one that left the pool waits for nothing any more.

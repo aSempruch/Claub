@@ -8,12 +8,14 @@ import pytest
 from claude_assistant.agy_process import AgyProcess
 from claude_assistant.claude_process import AgentProcess
 from claude_assistant.codex_process import CodexProcess
+from claude_assistant.opencode_process import OpenCodeProcess
 from claude_assistant.config import AssistantConfig, resolve_voice_model
 from claude_assistant.providers import (
     AGY,
     CLAUDE,
     CODEX,
     FALLBACK,
+    OPENCODE,
     PROVIDERS,
     authentication_message,
     listing_order,
@@ -43,6 +45,8 @@ from claude_assistant.providers import (
     ("codex/", CODEX, None),
     ("gpt-6.3-astra", CODEX, "gpt-6.3-astra"),
     ("GPT-6.3-astra", CODEX, "GPT-6.3-astra"),
+    # OpenCode's prefix: the rest is its provider/model, as its machine's config names them.
+    ("opencode/local/qwen4-35b", OPENCODE, "local/qwen4-35b"),
     # Anything else is Claude's, stripped.
     ("opus", CLAUDE, "opus"),
     (" claude-opus-5-5 ", CLAUDE, "claude-opus-5-5"),
@@ -58,12 +62,12 @@ def test_routing_table(model, provider, cli_model) -> None:
 def test_claude_is_last_and_the_fallback() -> None:
     assert PROVIDERS[-1] is CLAUDE is FALLBACK
     assert CLAUDE.prefix is None and CLAUDE.families == ()
-    assert listing_order() == (CLAUDE, AGY, CODEX)
+    assert listing_order() == (CLAUDE, AGY, CODEX, OPENCODE)
     assert len({p.name for p in PROVIDERS}) == len(PROVIDERS)
 
 
 def test_named_looks_up_the_stored_backend() -> None:
-    assert [named(name) for name in ("claude", "agy", "codex")] == [CLAUDE, AGY, CODEX]
+    assert [named(name) for name in ("claude", "agy", "codex", "opencode")] == [CLAUDE, AGY, CODEX, OPENCODE]
     assert named("gemini") is None and named(None) is None
 
 
@@ -71,6 +75,7 @@ def test_each_provider_names_its_process_class() -> None:
     assert CLAUDE.process_class() is AgentProcess
     assert AGY.process_class() is AgyProcess
     assert CODEX.process_class() is CodexProcess
+    assert OPENCODE.process_class() is OpenCodeProcess
     for provider in PROVIDERS:
         assert provider.process_class().backend == provider.name
 

@@ -21,6 +21,8 @@ describe("the model and context in a conversation's top bar", () => {
     expect(modelName("gpt-5.5")).toBe("GPT-5.5");
     expect(modelName("gpt-5.3-codex-spark")).toBe("GPT-5.3 Codex Spark");
     expect(modelName("codex/gpt-5.5")).toBe("GPT-5.5");
+    expect(modelName("opencode/local/qwen4-35b-a3b-iq4xs-108k")).toBe("qwen4-35b-a3b-iq4xs-108k");
+    expect(modelProvider("opencode/local/qwen4-35b-a3b-iq4xs-108k")).toBeNull();
     expect(modelName("gpt-5")).toBe("GPT-5");
     expect(modelName("opus")).toBe("Opus");
     expect(modelName("opus[1m]")).toBe("Opus");

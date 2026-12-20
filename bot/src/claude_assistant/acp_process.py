@@ -46,6 +46,13 @@ from .turn_events import Narration, OnEvent, TextDelta, ToolUse, TurnResult
 
 log = logging.getLogger(__name__)
 
+# The mid-turn input extension ``codex-acp`` and OpenCode offer (``initialize`` ``_meta.steering.supported``): the
+# prompt joins the running turn (``{"outcome": "injected"}``). ``promptRequired`` makes it answer
+# ``{"outcome": "promptRequired"}`` instead of starting a turn of its own when none runs, so the runtime queues the
+# message as usual. A backend without it gets False from ``steer``: plain ACP turns are sequential.
+STEERING_METHOD = "_session/steering"
+_STEER_TIMEOUT_S = 30.0
+
 
 def acp_mcp_servers(
     granted_mcp: Mapping[str, Any] | None,
@@ -229,6 +236,7 @@ class AcpAgentProcess:
         read_roots: Iterable[Path] = (),
         cwd: Path | None = None,
         add_dirs: Sequence[Path] = (),
+        hidden_roots: Sequence[Path] = (),
         permission_mode: str = "acceptEdits",
         host_config: bool = True,
         remote: Remote | None = None,
@@ -242,6 +250,8 @@ class AcpAgentProcess:
         self.add_dirs = list(add_dirs)
         self.permission_mode = permission_mode
         self.read_roots = list(read_roots)
+        # The private machines' folders (``machines.is_private``), inside the machines' folder but never read.
+        self.hidden_roots = list(hidden_roots)
         self.mcp_configs = mcp_configs or []
         self.agent_name = agent_name
         self.allowed_tools_additional = allowed_tools_additional or []
@@ -293,6 +303,8 @@ class AcpAgentProcess:
         self.on_background: Callable[[list[BackgroundTask]], None] | None = None
         # A steer an ACP backend accepts is in its turn already (``steer``), so none ever wait in the process.
         self.on_steers: Callable[[], None] | None = None
+        # Told the title a backend gives the session (``session_info_update``), each time it does.
+        self.on_title: Callable[[str], None] | None = None
 
     # --- Subclass hooks ---
 
@@ -405,7 +417,7 @@ class AcpAgentProcess:
             self.workspace, self._chain(), self.config_dir, self.disallowed_skills,
             base_instructions=base_instructions(
                 self.workspace, self.cwd, tools=limits, keep_whole=self.keep_whole,
-                machine=self._chain()[-1].machine,
+                machine=self._chain()[-1].machine, hidden=self.hidden_roots,
                 secrets="CLAUB_SECRET_URL" in self.layout_env,
             ),
             keep_whole=self.keep_whole, label=label,
@@ -526,6 +538,13 @@ class AcpAgentProcess:
     # --- Lifecycle ---
 
     def _on_update(self, msg: AcpUpdate) -> None:
+        update = msg.params.get("update") if msg.method == "session/update" else None
+        if (isinstance(update, dict) and update.get("sessionUpdate") == "session_info_update"
+                and isinstance(update.get("title"), str) and update["title"].strip() and self.on_title is not None):
+            try:
+                self.on_title(update["title"].strip())
+            except Exception:
+                log.exception("Could not take the title %s gave %s", self.backend, self.agent_name)
         turn = self._active_turn
         if turn is not None and msg.params.get("sessionId", self._session_id) == self._session_id:
             turn.feed(msg)
@@ -762,10 +781,41 @@ class AcpAgentProcess:
     def steers_waiting(self) -> int:
         return 0
 
+    @property
+    def _steering_supported(self) -> bool:
+        meta = self._initialized.get("_meta")
+        steering = meta.get("steering") if isinstance(meta, dict) else None
+        return isinstance(steering, dict) and steering.get("supported") is True
+
     async def steer(self, content: str) -> bool:
-        """Plain ACP ``session/prompt`` turns are sequential; return False so the runtime queues the message.
-        A backend with a mid-turn input extension overrides this (``CodexProcess``)."""
-        return False
+        """Add a message to the running chat turn through ``_session/steering``.
+
+        The backend takes it in at its next step (after the running tool call), in the same turn, so the turn's reply
+        answers both. Returns False when no steerable turn runs, the backend does not offer the extension, or the turn
+        ended before the backend took the message (``promptRequired``); the runtime then queues it as a turn.
+        """
+        turn = self._active_turn
+        client = self._client
+        session_id = self._session_id
+        if (turn is None or not turn.steerable or client is None or not client.is_alive or not session_id
+                or not self._steering_supported):
+            return False
+        params = {
+            "sessionId": session_id,
+            "prompt": [{"type": "text", "text": content}],
+            "_meta": {"steering": {"idleBehavior": "promptRequired"}},
+        }
+        try:
+            resp = await client.call(STEERING_METHOD, params, timeout=_STEER_TIMEOUT_S)
+        except (AcpError, AcpClosed, TimeoutError, OSError) as exc:
+            log.warning("%s steering failed for %s; queueing the message: %r", self.backend, self.agent_name, exc)
+            return False
+        if resp.get("outcome") != "injected":
+            log.info("%s took no steer for %s (%s); queueing the message", self.backend, self.agent_name, resp)
+            return False
+        log.info("Steered message into running turn (backend=%s, agent=%s, len=%d)",
+                 self.backend, self.agent_name, len(content))
+        return True
 
     def discard_private_files(self) -> None:
         for path in self._private_files.values():

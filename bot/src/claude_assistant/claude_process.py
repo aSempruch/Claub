@@ -468,6 +468,7 @@ class AgentProcess:
         read_roots: Iterable[Path] = (),
         cwd: Path | None = None,
         add_dirs: Sequence[Path] = (),
+        hidden_roots: Sequence[Path] = (),
         permission_mode: str = "acceptEdits",
         host_config: bool = True,
         remote: Remote | None = None,
@@ -490,6 +491,8 @@ class AgentProcess:
         self.permission_mode = permission_mode
         # What it may read outside the workspace (``Layout.read_roots``): its attachments, the browser's output.
         self.read_roots = list(read_roots)
+        # The private machines' folders (``machines.is_private``), inside the machines' folder but never read.
+        self.hidden_roots = list(hidden_roots)
         self.mcp_configs = mcp_configs or []
         self.agent_name = agent_name
         self.allowed_tools_additional = allowed_tools_additional or []
@@ -558,6 +561,7 @@ class AgentProcess:
         self._unconsumed_steers: set[str] = set()
         # Told whenever that set changes (``steers_waiting``): the runtime shows how many messages wait.
         self.on_steers: Callable[[], None] | None = None
+        self.on_title: Callable[[str], None] | None = None
         # Its stdout, read all the time (``_pump``) from its start, and the task reading it.
         self._lines: _Lines | None = None
         self._pump_task: asyncio.Task | None = None
@@ -668,6 +672,10 @@ class AgentProcess:
         machines = (self.workspace.resolve().parent / 'machines').as_posix()
         permissions['deny'] = [*permissions.get('deny', []), *(
             f'{tool}(/{machines}/**)' for tool in ('Write', 'Edit'))]
+        # A private machine's folder is not read either, though the machines' folder is.
+        permissions['deny'] = [*permissions.get('deny', []), *(
+            f'{tool}(/{root.resolve().as_posix()}/**)'
+            for root in self.hidden_roots for tool in ('Read', 'Glob', 'Grep'))]
         # A repository's .git/config names programs (core.fsmonitor, filters,
         # aliases) that the git MCP's git would run as root in the bot
         # container, so .git is never written by the file tools.
@@ -865,6 +873,7 @@ class AgentProcess:
         instructions, skill_roots = load_instructions(
             self.workspace, self._chain(), self.config_dir, self.disallowed_skills,
             base_instructions=base_instructions(self.workspace, self.cwd, tools=limits, keep_whole=self.keep_whole,
+                                                hidden=self.hidden_roots,
                                                 machine=self._chain()[-1].machine,
                                                 secrets="CLAUB_SECRET_URL" in self.layout_env),
             keep_whole=self.keep_whole, label=label,

@@ -71,6 +71,7 @@ class ScriptedProcess:
         self.background: list = []  # the CLI's background tasks: a script runs none
         self.on_background = None
         self.on_steers = None
+        self.on_title = None
         self._inputs: list[str] | None = None
         self._steered: list[str] = []
         self._interrupted: asyncio.Event | None = None

@@ -80,6 +80,7 @@ class Where:
     topic_colors: tuple[str, ...]  # each of those topics' resolved colour name ("" when none)
     avatar_url: str = ""
     topic_emoji: str = ""  # the topic's own emoji ("" when none), drawn instead of its monogram's letter
+    private: bool = False  # a private machine's conversation: nothing of its text goes in the push
 
     def keys(self) -> dict[str, str]:
         return {

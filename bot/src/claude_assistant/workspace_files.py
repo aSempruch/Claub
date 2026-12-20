@@ -15,7 +15,7 @@ MAX_FILE_BYTES = 1024 * 1024
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_LIST_ENTRIES = 1000
 _PROTECTED = {
-    ".codex", ".claude", ".agents", ".git", ".ssh",
+    ".codex", ".claude", ".agents", ".opencode", ".git", ".ssh",
     "auth.json", "config.toml", ".credentials.json", ".mcp.json",
     "settings.json", "settings.local.json", ".env",
 }

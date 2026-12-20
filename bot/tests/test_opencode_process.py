@@ -1,0 +1,174 @@
+"""``OpenCodeProcess`` (``opencode acp``) over a fake ACP stdio server: the prompt as an instructions file in
+``OPENCODE_CONFIG_CONTENT``, directories, model, effort, permissions, the session's title and steering, and the
+refusal on Claub's generated config."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from claude_assistant.agent_process import ConfigurationError
+from claude_assistant.opencode_process import OpenCodeProcess
+
+FAKE_OPENCODE = r'''
+import json, os, sys
+
+mode = os.environ.get("FAKE_ACP_MODE", "ok")
+state = {"model": "local/qwen4", "effort": "default", "params": None, "set": []}
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+def options():
+    return [
+        {"id": "model", "category": "model", "currentValue": state["model"], "options": [
+            {"value": "local/qwen4", "name": "Qwen4"}, {"value": "local/qwen3-ab", "name": "Qwen3 ab"}]},
+        {"id": "effort", "category": "thought_level", "currentValue": state["effort"], "options": [
+            {"value": v, "name": v} for v in ("low", "medium", "high", "xhigh", "default")]},
+        {"id": "mode", "category": "mode", "currentValue": "build", "options": [{"value": "build", "name": "Build"}]},
+    ]
+
+for line in sys.stdin:
+    msg = json.loads(line)
+    method, req_id, params = msg.get("method"), msg.get("id"), msg.get("params") or {}
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": 1, "agentCapabilities": {},
+                                                         "_meta": {"steering": {"supported": True}}}})
+    elif method == "session/new":
+        state["params"] = params
+        config = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])
+        state["config"] = config
+        state["instructions"] = [open(p).read() for p in config.get("instructions", [])]
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"sessionId": "ses-1", "configOptions": options()}})
+    elif method == "session/set_config_option":
+        state["set"].append([params["configId"], params["value"]])
+        state["model" if params["configId"] == "model" else "effort"] = params["value"]
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"configOptions": options()}})
+    elif method == "session/prompt":
+        sid = params["sessionId"]
+        if mode == "permission":
+            send({"jsonrpc": "2.0", "id": "perm-1", "method": "session/request_permission", "params": {
+                "sessionId": sid, "toolCall": {"toolCallId": "t1", "title": "rm -rf /tmp/x"},
+                "options": [{"optionId": "yes", "kind": "allow_once", "name": "Allow"},
+                            {"optionId": "no", "kind": "reject_once", "name": "Reject"}]}})
+            state["permission"] = json.loads(sys.stdin.readline())["result"]["outcome"]
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+            "sessionUpdate": "session_info_update", "title": "Fibonacci script"}}})
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+            "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": json.dumps(state)}}}})
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "end_turn"}})
+'''
+
+
+class _FakeOpenCode(OpenCodeProcess):
+    def __init__(self, script: Path, *args: Any, fake_mode: str = "ok", **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._script = script
+        self._fake_mode = fake_mode
+
+    def _acp_argv(self, extra_dirs):
+        assert super()._acp_argv(extra_dirs) == ["opencode", "acp"]
+        return [sys.executable, "-u", str(self._script)]
+
+    def _extra_env(self) -> dict[str, str]:
+        return {**super()._extra_env(), "FAKE_ACP_MODE": self._fake_mode}
+
+
+@pytest.fixture
+def script(tmp_path: Path) -> Path:
+    path = tmp_path / "fake_opencode.py"
+    path.write_text(FAKE_OPENCODE)
+    return path
+
+
+def _process(tmp_path: Path, script: Path, **kwargs: Any) -> _FakeOpenCode:
+    ws = tmp_path / "ws"
+    ws.mkdir(exist_ok=True)
+    run = tmp_path / "run"
+    run.mkdir(exist_ok=True)
+    kwargs = {"workspace": ws, "agent_name": "local", "model": "opencode/local/qwen3-ab", "permission_mode": "auto",
+              "config_dir": run, "host_config": True, **kwargs}
+    return _FakeOpenCode(script, **kwargs)
+
+
+@pytest.mark.asyncio
+async def test_a_turn_gets_the_prompt_file_directories_model_and_effort(tmp_path: Path, script: Path) -> None:
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    proc = _process(tmp_path, script, effort="high", add_dirs=[extra])
+    await proc.start(None)
+    try:
+        state = json.loads((await proc.send_message("hello", raw=True)).text)
+        # Claub's prompt is a file in the process's private files, named by OpenCode's inline config.
+        assert "persistent Claub assistant" in state["instructions"][0]
+        assert state["config"]["instructions"][0].startswith(str(tmp_path / "run"))
+        assert state["config"]["autoupdate"] is False and state["config"]["share"] == "disabled"
+        assert str(extra) in state["params"]["additionalDirectories"]
+        assert state["set"] == [["model", "local/qwen3-ab"], ["effort", "high"]]
+        assert proc.turn_model == "opencode/local/qwen3-ab"
+    finally:
+        await proc.stop()
+    assert not list((tmp_path / "run").glob("opencode-prompt-*")), "the prompt file goes with the process"
+
+
+@pytest.mark.asyncio
+async def test_a_model_the_machine_lacks_fails_the_turn_naming_its_models(tmp_path: Path, script: Path) -> None:
+    proc = _process(tmp_path, script, model="opencode/cloud/big")
+    await proc.start(None)
+    try:
+        with pytest.raises(ConfigurationError, match="offers no cloud/big.*local/qwen3-ab, local/qwen4"):
+            await proc.send_message("hello", raw=True)
+    finally:
+        await proc.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("permission_mode", "outcome"), [
+    ("auto", {"outcome": "selected", "optionId": "yes"}),
+    ("acceptEdits", {"outcome": "selected", "optionId": "no"}),
+])
+async def test_permissions_are_allowed_only_unattended(
+    tmp_path: Path, script: Path, permission_mode: str, outcome: dict,
+) -> None:
+    proc = _process(tmp_path, script, permission_mode=permission_mode, fake_mode="permission")
+    await proc.start(None)
+    try:
+        state = json.loads((await proc.send_message("hello", raw=True)).text)
+        assert state["permission"] == outcome
+    finally:
+        await proc.stop()
+
+
+@pytest.mark.asyncio
+async def test_the_session_title_reaches_on_title(tmp_path: Path, script: Path) -> None:
+    proc = _process(tmp_path, script)
+    titles: list[str] = []
+    proc.on_title = titles.append
+    await proc.start(None)
+    try:
+        await proc.send_message("hello", raw=True)
+    finally:
+        await proc.stop()
+    assert titles == ["Fibonacci script"]
+
+
+@pytest.mark.asyncio
+async def test_steering_is_offered_like_codex(tmp_path: Path, script: Path) -> None:
+    proc = _process(tmp_path, script)
+    await proc.start(None)
+    try:
+        assert proc._steering_supported
+        assert await proc.steer("more") is False  # no turn runs: the runtime queues it
+    finally:
+        await proc.stop()
+
+
+@pytest.mark.asyncio
+async def test_generated_config_refuses_opencode(tmp_path: Path, script: Path) -> None:
+    proc = _process(tmp_path, script, host_config=False)
+    with pytest.raises(ConfigurationError, match="machine topics"):
+        await proc.start(None)

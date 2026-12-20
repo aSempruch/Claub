@@ -17,7 +17,28 @@ from claude_assistant.store import Store
 log = logging.getLogger(__name__)
 
 
-def host_of(machines: dict[str, dict[str, str]], machine: str | None) -> str | None:
+# The backends a private machine's conversations may run on: its own CLI on its own config, whose models the machine
+# chooses (a local model server). Every other backend is a cloud model.
+PRIVATE_BACKENDS = frozenset({"opencode"})
+
+
+def is_private(machines: dict[str, dict], machine: str | None) -> bool:
+    """Whether *machine* is a private one (``claub.yaml`` ``machines.<name>.private``): its conversations, notes and
+    titles stay off every cloud model and third party, and other topics' agents never see them. False for an agent's
+    topic and for a machine no longer configured."""
+    return bool(machine and (machines.get(machine) or {}).get("private"))
+
+
+def private_refusal(machines: dict[str, dict], machine: str | None, backend: str, model: str | None) -> str | None:
+    """Why a conversation of *machine* cannot run *model* on *backend* (None: it can)."""
+    if not is_private(machines, machine) or backend in PRIVATE_BACKENDS:
+        return None
+    return (f"This topic is on the private machine {machine!r}, whose conversations run only on its own local "
+            f"models ({', '.join(sorted(PRIVATE_BACKENDS))}), never on {backend} ({model or 'its default model'}). "
+            "Pick one of the machine's models.")
+
+
+def host_of(machines: dict[str, dict], machine: str | None) -> str | None:
     """The SSH host of *machine*; None for an agent's topic. ``MissingMachine`` for one no longer configured."""
     if machine is None:
         return None

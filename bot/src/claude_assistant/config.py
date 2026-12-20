@@ -165,8 +165,9 @@ class AssistantConfig:
     # claub.yaml's app.url: the instance's public origin (https://claub.example.com). v2 and the page socket
     # refuse a request whose Origin is any other (``Origin: null`` included); pages build their links from it.
     app_url: str | None = None
-    # claub.yaml's machines: name -> {"host", "title"} (each machine's topic tree runs on that SSH host).
-    machines: dict[str, dict[str, str]] = field(default_factory=dict)
+    # claub.yaml's machines: name -> {"host", "title"} and optionally "private" (bool) and "models" (name -> label):
+    # each machine's topic tree runs on that SSH host (``machines``).
+    machines: dict[str, dict[str, Any]] = field(default_factory=dict)
     # claub.yaml's embeds: name -> {"topic", "context", "replies"} (each endpoint {"url", "headers", "timeout"} or
     # None), the embedding apps whose conversations live in a topic (``embeds.Embeds``).
     embeds: dict[str, dict] = field(default_factory=dict)

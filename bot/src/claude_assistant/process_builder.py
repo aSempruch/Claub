@@ -25,7 +25,7 @@ from claude_assistant.embedded_mcp import HARNESS_SERVERS, HarnessAuth, harness_
 from claude_assistant.grants import Granted, granted, reference_env, without_stdio
 from claude_assistant.instructions import ChainTopic
 from claude_assistant.layout import KEEP_WHOLE, Layout
-from claude_assistant.machines import MissingMachine, host_of, reset_run_dir, run_dir
+from claude_assistant.machines import MissingMachine, host_of, is_private, private_refusal, reset_run_dir, run_dir
 from claude_assistant.model_choice import ModelChoice, resolve_effort, resolve_model
 from claude_assistant.providers import backend_of, provider_for, refusal
 from claude_assistant.remote import REMOTE_PERMISSION_MODE, REMOTE_PORTS, Remote
@@ -82,6 +82,7 @@ def build_agent_process(
     add_dirs: Sequence[Path] = (),
     remote: Remote | None = None,
     on_rate_limit: Callable[[dict], None] | None = None,
+    hidden_roots: Sequence[Path] = (),
 ) -> AgentProcess:
     """Build an AgentProcess with production-matching flags.
 
@@ -111,7 +112,8 @@ def build_agent_process(
     )
     compact_pct = None if default_compaction else (
         (settings.compact_pct if settings else None) or config.compact_pct)
-    problem = refusal(model, config.providers)
+    problem = refusal(model, config.providers) or private_refusal(
+        config.machines, settings.machine if settings else None, provider_for(model).name, model)
     if problem:
         raise ConfigurationError(problem)
     process_cls = provider_for(model).process_class()
@@ -150,6 +152,7 @@ def build_agent_process(
         on_tools=on_tools,
         read_roots=read_roots,
         on_rate_limit=on_rate_limit,
+        hidden_roots=hidden_roots,
     )
 
 
@@ -237,6 +240,14 @@ class ProcessBuilder:
         if not machine and not path.is_dir():
             raise ConfigurationError(f"The starting directory {path} does not exist")
         return path
+
+    def hidden_roots(self, machine: str | None) -> list[Path]:
+        """The folders a process of *machine* (None: an agent's) never reads: every private machine's
+        (``machines.is_private``), unless it is one of them, whose processes see everything."""
+        if is_private(self.config.machines, machine):
+            return []
+        return [self.layout.machine_dir(name) for name in self.config.machines
+                if is_private(self.config.machines, name)]
 
     def machine_host(self, settings: ResolvedSettings | None) -> str | None:
         """The SSH host a topic with *settings* runs on: its machine's (``claub.yaml`` ``machines``), None for an
@@ -393,6 +404,8 @@ class ProcessBuilder:
             # wherever it starts.
             cwd=cwd,
             add_dirs=[topic.dir(workspace) for topic in topic_chain or ()],
+            # The private machines' folders, unless it is in one of them.
+            hidden_roots=self.hidden_roots(settings.machine if settings else None),
             # Every process reports, remote ones too: a remote machine's processes run on the same
             # subscription as the instance's, so their rate-limit reports count toward the same windows.
             on_rate_limit=self.usage.observe,

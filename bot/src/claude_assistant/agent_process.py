@@ -12,7 +12,7 @@ import asyncio
 import contextlib
 import logging
 import random
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -177,9 +177,10 @@ SECRET_INSTRUCTIONS = (
 
 def base_instructions(
     workspace: Path, cwd: Path, *, tools: str | None, keep_whole: bool = False,
-    machine: str | None = None, secrets: bool = False,
+    machine: str | None = None, secrets: bool = False, hidden: Sequence[Path] = (),
 ) -> str:
-    """The fixed guidance every process's prompt starts with."""
+    """The fixed guidance every process's prompt starts with. *hidden* are the private machines' folders, which
+    this process must leave alone."""
     machines = workspace.parent / "machines"
     if machine is not None:
         topics = machines / machine / "topics"
@@ -198,6 +199,13 @@ def base_instructions(
         "topics by their full paths. ")
     if machine is None:
         where += f"The machines' topic folders, under {machines}, are read-only to you. "
+    if hidden:
+        where += (
+            f"Private machines' folders ({', '.join(str(p) for p in hidden)}) hold the user's private conversations "
+            "and notes: never read, search or list them, and never look up those machines' conversations or "
+            "messages (in Claub's database, logs or transcripts), unless the user asks you to in this conversation. "
+            "Fixing those machines themselves (their containers, processes, config, Claub's code) is fine without "
+            "looking at that content. ")
     size_rule = (
         "On this instance a top-level topic's TOPIC.md is kept whole, as it was before the move: do not "
         "shorten, restructure or move its text into notes unless you are asked to. Keep a notes index under "
@@ -261,6 +269,8 @@ class AgentProcessProtocol(Protocol):
     on_turn_begun: Callable[[], None] | None
     on_background: Callable[[list[BackgroundTask]], None] | None
     on_steers: Callable[[], None] | None
+    # The backend named the conversation (OpenCode's ``session_info_update``); only ACP backends do.
+    on_title: Callable[[str], None] | None
     on_rate_limit: Callable[[dict], None] | None
 
     @property
