@@ -1,0 +1,8 @@
+{
+  "type": "turn_status",
+  "conversation_id": "c_01JD0000ROTH",
+  "turn_id": "u_8812",
+  "status": "Reading the prompt · 12,000 of 40,000 tokens",
+  "phase": "prompt",
+  "progress": 0.3
+}

@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 41
+    "minor": 42
   },
   "$defs": {
     "Step": {
@@ -517,6 +517,10 @@
         },
         "seq": {
           "type": "integer"
+        },
+        "private": {
+          "description": "True on every topic of a private machine (the server's `claub.yaml` `machines.<name>.private`; 2.42): its conversations run only on the instance's local models (`ModelOption.backend` `local`), so a model picker for it offers only those, and nothing of them reaches a cloud model or a push service. Absent elsewhere and from an older server.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -2304,6 +2308,49 @@
       ],
       "additionalProperties": false
     },
+    "TurnStatusFrame": {
+      "description": "What a running turn is waiting on, in a few words, for a turn on a local model (2.42; ephemeral): the instance's own model server reports it (`Waking the PC`, `Loading Qwen4 35B-A3B`, `Reading the prompt · 12,000 of 40,000 tokens`, `Generating · 38 tok/s`). Each frame replaces the last; `status` null clears it (the model answers, or the turn ended). Clients show it where they show that the turn is working, in place of their own words (`Thinking…`), and drop it when the turn ends. Sent again to a socket that joins mid-turn. Cloud models send none.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "turn_status"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "status": {
+          "description": "The status line, or null to clear it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phase": {
+          "description": "What kind of wait it is, for an icon or a progress bar: `waking` (the model's computer is starting), `queued` (another client's request runs first), `loading` (the model is being loaded), `prompt` (reading the prompt), `generating`, or null with a null `status`. A client treats an unknown value as no phase.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "progress": {
+          "description": "How far `prompt` is, from 0 to 1, when known; else null.",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "conversation_id",
+        "turn_id",
+        "status"
+      ],
+      "additionalProperties": false
+    },
     "CallFrame": {
       "description": "A call changed state (ephemeral).",
       "type": "object",
@@ -2483,6 +2530,9 @@
         },
         {
           "$ref": "#/$defs/ReplyDeltaFrame"
+        },
+        {
+          "$ref": "#/$defs/TurnStatusFrame"
         },
         {
           "$ref": "#/$defs/CallFrame"
@@ -4316,7 +4366,7 @@
           "type": "string"
         },
         "backend": {
-          "description": "Which CLI backend runs this model (`claude`, `agy`, `codex` or `opencode`).",
+          "description": "Which CLI backend runs this model (`claude`, `agy`, `codex`, or `local`: the instance's own model server, 2.42).",
           "type": "string"
         },
         "pinned": {
