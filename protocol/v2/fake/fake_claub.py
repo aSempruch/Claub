@@ -406,6 +406,8 @@ class State:
                 "created_at": t["created_at"], "updated_at": t["updated_at"], "closed_at": t["closed_at"],
                 "older": self.counts().get(t["id"], (0, 0))[0], "trashed": self.counts().get(t["id"], (0, 0))[1],
                 **({"machine": machine} if machine else {}),
+                # 2.42: a private machine's topics say so.
+                **({"private": True} if machine and self.chain(t["id"])[-2].get("private") else {}),
                 "seq": t["seq"]}
 
     def path(self, tid: str) -> list[dict]:
@@ -2788,8 +2790,25 @@ async def t_machine(request: web.Request) -> web.Response:
     name = want(body, "name", str)
     t = s._topic(want(body, "title", str), s.root_id(), {}, s.now())
     t["machine"] = name
+    if body.get("private"):  # 2.42: its topics run only on local models
+        t["private"] = True
     s.touch_topics([t])
     return ok(s.topic_json(t))
+
+
+async def t_turn_status(request: web.Request) -> web.Response:
+    """What a local model's running turn waits on (2.42; fake only): a ``turn_status`` frame to every socket."""
+    s = S(request)
+    body = await body_of(request)
+    cid = want(body, "conversation_id", str)
+    turn = s.turns.get(cid)
+    if turn is not None and turn.state != "running":
+        turn = None
+    if turn is None:
+        raise Refusal(409, "conflict", "no turn runs in that conversation")
+    s.ephemeral({"type": "turn_status", "conversation_id": cid, "turn_id": turn.id,
+                 "status": body.get("status"), "phase": body.get("phase"), "progress": body.get("progress")})
+    return ok({"ok": True})
 
 
 async def t_route(request: web.Request) -> web.Response:
@@ -3343,6 +3362,9 @@ FAKE_MODELS = [
     {"value": "gemini-4-carbon", "label": "Gemini 4 Carbon", "backend": "agy"},
     {"value": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen", "backend": "agy"},
     {"value": "agy/claude-opus-5-5", "label": "Claude Opus 5.5 (agy)", "backend": "agy"},
+    # 2.42: the instance's own model server.
+    {"value": "local/qwen4-35b-a3b-iq4xs-108k", "label": "Qwen4 35B-A3B", "backend": "local"},
+    {"value": "local/qwen3.8-27b-q6-mixed-108k", "label": "Qwen3.8 27B", "backend": "local"},
 ]
 
 
@@ -3373,6 +3395,7 @@ def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Appli
         web.put(f"{a}/topics/{{id}}/instructions", put_instructions),
         web.get(f"{a}/conversations", list_conversations), web.post(f"{a}/conversations", create_conversation),
         web.post(f"{a}/route", route_message), web.post("/_test/route", t_route), web.post("/_test/machine", t_machine),
+        web.post("/_test/turn_status", t_turn_status),
         web.get(f"{a}/conversations/{{id}}", get_conversation),
         web.patch(f"{a}/conversations/{{id}}", patch_conversation),
         web.post(f"{a}/conversations/{{id}}/move", move_conversation),

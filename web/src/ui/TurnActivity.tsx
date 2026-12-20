@@ -164,15 +164,17 @@ export function LiveTurn(props: { app: App; convId: string; waiting: ConvRow[] }
       {showFrontier && (
         <div class={"frontier" + (state === "queued" ? " queued" : "")} data-frontier>
           <Spark size={14} queued={state === "queued"} />
-          <span class={"shimmer" + (state === "queued" ? " queued" : "")}>
-            {state === "queued" ? "Queued…" : waitingOn ? waitingOn.text : "Thinking…"}
-          </span>
-          {waitingOn?.phase === "prompt" && waitingOn.progress !== null && (
-            <span class="waitbar" role="progressbar" aria-valuemin={0} aria-valuemax={100}
-              aria-valuenow={Math.round(waitingOn.progress * 100)}>
-              <span style={{ width: `${Math.round(waitingOn.progress * 100)}%` }} />
+          <span class="waiting-on">
+            <span class={"shimmer" + (state === "queued" ? " queued" : "")}>
+              {state === "queued" ? "Queued…" : waitingOn ? waitingOn.text : "Thinking…"}
             </span>
-          )}
+            {waitingOn?.phase === "prompt" && waitingOn.progress !== null && (
+              <span class="waitbar" role="progressbar" aria-valuemin={0} aria-valuemax={100}
+                aria-valuenow={Math.round(waitingOn.progress * 100)}>
+                <span style={{ width: `${Math.round(waitingOn.progress * 100)}%` }} />
+              </span>
+            )}
+          </span>
         </div>
       )}
     </div>

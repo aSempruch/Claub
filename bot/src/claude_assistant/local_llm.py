@@ -78,7 +78,7 @@ def describe(health: dict | None, running: list | None, slot: dict | None, label
         if decoded <= 0 and total > 0:
             done = int(slot.get("n_prompt_tokens_processed") or 0) + int(slot.get("n_prompt_tokens_cache") or 0)
             done = min(done, total)
-            return {"status": f"Reading the prompt · {done:,} of {total:,} tokens", "phase": "prompt",
+            return {"status": f"Reading the prompt · {done:,} / {total:,}", "phase": "prompt",
                     "progress": round(done / total, 3)}
         if decoded > 0:
             speed = f" · {rate:.0f} tok/s" if rate else ""

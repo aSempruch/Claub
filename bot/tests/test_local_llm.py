@@ -84,7 +84,7 @@ def test_describe_names_each_wait() -> None:
     slot = {"is_processing": True, "n_prompt_tokens": 40000, "n_prompt_tokens_processed": 2000,
             "n_prompt_tokens_cache": 10000, "next_token": [{"n_decoded": 0}]}
     assert describe({}, [], slot, me, "Qwen4", None) == {
-        "status": "Reading the prompt · 12,000 of 40,000 tokens", "phase": "prompt", "progress": 0.3}
+        "status": "Reading the prompt · 12,000 / 40,000", "phase": "prompt", "progress": 0.3}
     slot["next_token"] = [{"n_decoded": 420}]
     assert describe({}, [], slot, me, "Qwen4", 37.6) == {
         "status": "Generating · 420 tokens · 38 tok/s", "phase": "generating", "progress": None}
@@ -128,7 +128,7 @@ def test_a_request_goes_on_with_the_servers_key_and_label_and_reports_progress(m
     assert seen["auth"] == "Bearer server-key" and seen["api_key"] is None  # the caller's token never goes on
     assert seen["client"] == client_label(CONV) and seen["body"]["model"] == "qwen4"
     shown = [s for c, s in statuses if s]
-    assert {"status": "Reading the prompt · 1,000 of 4,000 tokens", "phase": "prompt", "progress": 0.25} in shown
+    assert {"status": "Reading the prompt · 1,000 / 4,000", "phase": "prompt", "progress": 0.25} in shown
     assert statuses[-1] == (CONV, None)  # cleared when the answer ends
 
 

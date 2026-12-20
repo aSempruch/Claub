@@ -676,7 +676,7 @@ export interface ReplyDeltaFrame {
   text: string;
 }
 
-/** What a running turn is waiting on, in a few words, for a turn on a local model (2.42; ephemeral): the instance's own model server reports it (`Waking the PC`, `Loading Qwen4 35B-A3B`, `Reading the prompt · 12,000 of 40,000 tokens`, `Generating · 38 tok/s`). Each frame replaces the last; `status` null clears it (the model answers, or the turn ended). Clients show it where they show that the turn is working, in place of their own words (`Thinking…`), and drop it when the turn ends. Sent again to a socket that joins mid-turn. Cloud models send none. */
+/** What a running turn is waiting on, in a few words, for a turn on a local model (2.42; ephemeral): the instance's own model server reports it (`Waking the PC`, `Loading Qwen4 35B-A3B`, `Reading the prompt · 12,000 / 40,000`, `Generating · 38 tok/s`). Each frame replaces the last; `status` null clears it (the model answers, or the turn ended). Clients show it where they show that the turn is working, in place of their own words (`Thinking…`), and drop it when the turn ends. Sent again to a socket that joins mid-turn. Cloud models send none. */
 export interface TurnStatusFrame {
   type: "turn_status";
   conversation_id: string;
