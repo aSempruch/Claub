@@ -1146,7 +1146,7 @@ def test_a_process_carries_its_conversation(tmp_path) -> None:
 
 # --- A stale --resume: the CLI says the session is gone, before its init event ---
 
-# What CLI 2.1.283, 2.1.326 and 2.1.347 print for `--resume <missing id>`, about 340 ms after spawn and without reading
+# What CLI 2.1.283, 2.1.326, 2.1.347 and 2.1.354 print for `--resume <missing id>`, about 340 ms after spawn and without reading
 # stdin, before exiting 1 (stderr carries the same sentence).
 NO_SESSION = {
     "type": "result", "subtype": "error_during_execution", "duration_ms": 0, "is_error": True, "num_turns": 0,

@@ -32,7 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ENV PATH="/root/.local/bin:$PATH"
 
 # Install Claude CLI (pinned — bump deliberately, not via floating "latest")
-RUN npm install -g @anthropic-ai/claude-code@2.1.347
+RUN npm install -g @anthropic-ai/claude-code@2.1.354
 
 # Install Antigravity CLI (agy, pinned with SHA-512 — bump deliberately from the release manifest)
 ARG AGY_VERSION=1.5.27-6126849739325440
