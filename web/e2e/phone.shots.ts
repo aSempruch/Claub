@@ -149,3 +149,28 @@ for (const scheme of ["dark", "light"] as const) {
     await context.close();
   });
 }
+
+// Tab order (2.45, Alan 2026-12-21): Settings > Tabs moves a tab left or right, on every client.
+for (const scheme of ["dark", "light"] as const) {
+  test(`iphone tab order ${scheme}`, async ({ browser }) => {
+    // the tests before it may have made a machine already, and the fake keeps them
+    for (const [name, title] of [["playground", "Playground"], ["smedia-faculty", "sMedia Faculty"]]) {
+      if (!(await control.topics()).some((t: { machine?: string | null }) => t.machine === name)) await control.machine(name, title);
+    }
+    const { defaultBrowserType: _, ...iphone } = devices["iPhone 13"];
+    const context = await browser.newContext({ ...iphone, colorScheme: scheme, serviceWorkers: "block" });
+    const page = await context.newPage();
+    await page.goto("/");
+    await expect(page.locator(".row.tree").first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await page.getByRole("button", { name: "Settings" }).tap();
+    const tabs = page.getByRole("dialog", { name: "Settings" }).locator(".tab-order").first();
+    await tabs.scrollIntoViewIfNeeded();
+    await page.getByRole("button", { name: "Move smedia-faculty left" }).tap();
+    await expect(page.getByRole("tablist", { name: "Mode" }).getByRole("tab").nth(1)).toHaveText("sMedia Faculty");
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: join(dir, `iphone-tab-order-${scheme}.png`) });
+    await control.patch("/settings", { tab_order: null });
+    await context.close();
+  });
+}
