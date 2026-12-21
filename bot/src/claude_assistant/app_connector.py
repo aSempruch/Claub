@@ -73,6 +73,7 @@ from claude_assistant.reply_summary import split_summary
 from claude_assistant.speech import FrameConverter, MarkerFilter, SttStream, TtsStream, paced
 from claude_assistant.store import Store
 from claude_assistant.store.messages import Message
+from claude_assistant.features import Titles
 from claude_assistant.thread_titles import generate_title, provisional_title
 from claude_assistant.turn_events import TextDelta, TurnEvent
 from claude_assistant.web_files import WebFiles
@@ -599,7 +600,7 @@ class AppConnector:
             self._spawn(self._retitle(agent, conversation_id, "\n\n".join(lines)))
 
     async def _retitle(self, agent: str, conversation_id: str, title_source: str) -> None:
-        if not self.core.config.titles_enabled:
+        if self.core.feature(Titles) is None:
             return  # titles.enabled: false keeps the provisional title, with no model call
         conversation = self.store.conversations.get(conversation_id)
         if conversation is not None and conversation.ephemeral:

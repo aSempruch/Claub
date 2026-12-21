@@ -13,7 +13,8 @@ from claude_assistant.claub_core import ClaubCore
 from claude_assistant.config import AssistantConfig
 from claude_assistant.embedded_mcp import HARNESS_SERVERS
 from claude_assistant.features import (
-    Feature, FeatureClash, HarnessServer, Memory, Subagents, Topics, Voice, default_features, harness_of,
+    Feature, FeatureClash, HarnessServer, Heartbeat, Memory, Router, Subagents, Titles, Topics, Voice,
+    default_features, harness_of,
 )
 from claude_assistant.store import Store
 from tests.fakes import FakeConnector, make_topics
@@ -133,6 +134,16 @@ async def test_features_start_in_order_and_stop_in_reverse_before_the_runtime(tm
 ])
 def test_default_features_choose_the_servers_by_config(config, names) -> None:
     assert [s.name for s in harness_of(default_features(config))] == names
+
+
+@pytest.mark.parametrize(("config", "kinds"), [
+    (AssistantConfig(), {Heartbeat, Titles, Router}),
+    (AssistantConfig(titles_enabled=False), {Heartbeat, Router}),
+    (AssistantConfig(router_enabled=False), {Heartbeat, Titles}),
+    (AssistantConfig(titles_enabled=False, router_enabled=False), {Heartbeat}),
+])
+def test_default_features_choose_titles_and_the_router_by_config(config, kinds) -> None:
+    assert {type(f) for f in default_features(config)} & {Heartbeat, Titles, Router} == kinds
 
 
 def test_the_built_in_servers_are_the_names_claub_yaml_may_not_use() -> None:

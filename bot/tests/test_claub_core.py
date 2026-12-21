@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from claude_assistant.features import Reach, Schedules, default_features
+from claude_assistant.features import Heartbeat, Reach, Schedules, default_features
 from claude_assistant.providers import authentication_message
 from claude_assistant.turn_events import ToolUse, TurnResult
 from claude_assistant import (
@@ -466,14 +466,14 @@ async def test_start_starts_heartbeat_tasks(core) -> None:
     with patch.object(core, "_start_mcp_server", new=AsyncMock()):
         await core.start()
     try:
-        assert set(core._heartbeat_tasks) == {"main", "journalist"}
-        for task in core._heartbeat_tasks.values():
+        assert set(core.feature(Heartbeat).tasks) == {"main", "journalist"}
+        for task in core.feature(Heartbeat).tasks.values():
             assert not task.done()
     finally:
         await core.shutdown()
     # shutdown cancels them; they finish on the loop's next pass.
-    await asyncio.gather(*core._heartbeat_tasks.values(), return_exceptions=True)
-    assert all(t.cancelled() or t.done() for t in core._heartbeat_tasks.values())
+    await asyncio.gather(*core.feature(Heartbeat).tasks.values(), return_exceptions=True)
+    assert all(t.cancelled() or t.done() for t in core.feature(Heartbeat).tasks.values())
 
 
 @pytest.mark.asyncio
@@ -484,7 +484,7 @@ async def test_heartbeat_disabled_agent_gets_no_task(tmp_path: Path) -> None:
     with patch.object(core, "_start_mcp_server", new=AsyncMock()):
         await core.start()
     try:
-        assert set(core._heartbeat_tasks) == {"main"}
+        assert set(core.feature(Heartbeat).tasks) == {"main"}
     finally:
         await core.shutdown()
 
@@ -791,7 +791,7 @@ async def test_a_damaged_archive_at_startup_still_starts_and_notices_once(config
         state = health.snapshot()["integrity"]
         assert state["ok"] is False and state["error"].startswith("claub.sqlite3: ")
         assert len(sent) == 1 and sent[0].startswith("Claub test: integrity is failing: claub.sqlite3: ")
-        assert set(core._heartbeat_tasks) == {"main", "journalist"}
+        assert set(core.feature(Heartbeat).tasks) == {"main", "journalist"}
     finally:
         await core.shutdown()
 
@@ -1138,20 +1138,20 @@ async def test_heartbeat_loops_follow_the_top_level_topics_made_and_closed_while
     with patch.object(core, "_start_mcp_server", new=AsyncMock()):
         await core.start()
     try:
-        assert set(core._heartbeat_tasks) == {"main", "journalist"}
+        assert set(core.feature(Heartbeat).tasks) == {"main", "journalist"}
         made = store.topics.create_top_level("Coach", actor="admin")
         coach = store.topics.get(made.id).agent
-        journalist = core._heartbeat_tasks["journalist"]
+        journalist = core.feature(Heartbeat).tasks["journalist"]
         store.topics.close(store.topics.id_of("journalist"), actor="admin")
-        core._follow_heartbeats()
-        assert set(core._heartbeat_tasks) == {"main", coach}
+        core.feature(Heartbeat).follow()
+        assert set(core.feature(Heartbeat).tasks) == {"main", coach}
         await asyncio.sleep(0)
         assert journalist.cancelled() or journalist.done()
         # One whose heartbeat is turned off is told of missed one-shots by the scheduler instead.
         _no_heartbeat(core, coach)
         assert list(core.scheduler._report_agents()) == [coach]
-        core._follow_heartbeats()
-        assert set(core._heartbeat_tasks) == {"main"}
+        core.feature(Heartbeat).follow()
+        assert set(core.feature(Heartbeat).tasks) == {"main"}
     finally:
         await core.shutdown()
 
@@ -1166,9 +1166,11 @@ async def test_following_the_topics_runs_every_minute_and_reports_a_failed_pass(
         if len(calls) == 1:
             raise RuntimeError("boom")
 
-    monkeypatch.setattr(core, "_follow_heartbeats", follow)
+    heartbeat = core.feature(Heartbeat)
+    heartbeat.core = core  # as its start sets it
+    monkeypatch.setattr(heartbeat, "follow", follow)
     monkeypatch.setattr(asyncio, "sleep", _ticks(2))
-    await core._follow_topics()
+    await heartbeat.follow_topics()
     assert len(calls) == 2 and core.health.snapshot()["heartbeats"]["ok"] is True
 
 

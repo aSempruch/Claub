@@ -15,8 +15,9 @@ from starlette.responses import FileResponse, JSONResponse, Response
 
 from claude_assistant.app_v2.request import Refusal, int_param, read_body, source, want
 from claude_assistant.app_wire import API, BadRequest, parse_message_id, turn_wire_id
+from claude_assistant.features import Router
 from claude_assistant.message_router import (
-    ROUTE_TIMEOUT_S, ClaudeRouter, ConversationCandidate, NoRouter, TopicCandidate,
+    ROUTE_TIMEOUT_S, ConversationCandidate, NoRouter, TopicCandidate,
 )
 from claude_assistant.store.topics import BadSetting, Topic, check_setting
 
@@ -47,9 +48,8 @@ class MessageRoutes:
         self.wire = v2.wire
         # Where a message sent without a topic goes (POST /route).
         if router is None:
-            router = (ClaudeRouter(self.core.small_model, generated=self.core.runtime.builder.generated,
-                                   providers=self.core.config.providers)
-                      if self.core.config.router_enabled else NoRouter())
+            feature = self.core.feature(Router)
+            router = feature.router(self.core) if feature is not None else NoRouter()
         self.router = router
         # The client_ids of sends under way here (stored, their turn not yet admitted): how many, none kept at 0.
         self._sending: collections.Counter[str] = collections.Counter()

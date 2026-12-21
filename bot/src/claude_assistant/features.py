@@ -12,6 +12,7 @@ import asyncio
 import logging
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
@@ -20,7 +21,9 @@ if TYPE_CHECKING:
 
     from claude_assistant.app_connector import AppConnector
     from claude_assistant.claub_core import ClaubCore
-    from claude_assistant.config import AssistantConfig
+    from claude_assistant.config import AssistantConfig, HeartbeatConfig
+    from claude_assistant.heartbeat import HeartbeatLoop
+    from claude_assistant.message_router import ClaudeRouter
     from claude_assistant.continuations import ContinuationLane
     from claude_assistant.pages import PageHost
     from claude_assistant.scheduler import Scheduler
@@ -286,10 +289,111 @@ class Pages(Feature):
         return self.host.routes(connector.v2.authorize)
 
 
+# How often the heartbeat loops are brought in line with the open top-level topics (``Heartbeat.follow_topics``).
+TOPICS_FOLLOW_S = 60
+# The heartbeat loops' own lines, under the name they have always been logged with.
+_heartbeat_log = logging.getLogger("claude_assistant.claub_core")
+
+
+class Heartbeat(Feature):
+    """One heartbeat loop per open top-level topic whose ``heartbeat.enabled`` (a topic setting) is on, and the
+    follower that keeps them in line with the topics. A loop checks missed one-shots only with ``Schedules``."""
+
+    name = "heartbeat"
+
+    def __init__(self) -> None:
+        self.core: ClaubCore | None = None  # set at start
+        self.tasks: dict[str, asyncio.Task] = {}
+        # Keeps ``tasks`` in line with the open top-level topics.
+        self._follower: asyncio.Task | None = None
+
+    async def start(self, core: ClaubCore) -> None:
+        self.core = core
+        self.follow()
+        self._follower = asyncio.create_task(self.follow_topics())
+        self._follower.add_done_callback(partial(core._report_stopped, "heartbeats"))
+
+    async def stop(self) -> None:
+        if self._follower is not None:
+            self._follower.cancel()
+        for task in self.tasks.values():
+            task.cancel()
+
+    def follow(self) -> None:
+        """One heartbeat loop per open top-level topic with its heartbeat on: start the missing ones (a topic made,
+        reopened or given a heartbeat while Claub runs) and stop the ones no longer wanted (closed, or turned off)."""
+        runtime = self.core.runtime
+        wanted = {name: hb for name in runtime.labels() if (hb := runtime.heartbeat_config(name)).enabled}
+        for name in [n for n in self.tasks if n not in wanted or self.tasks[n].done()]:
+            task = self.tasks.pop(name)
+            if not task.done():
+                _heartbeat_log.info("Stopping the heartbeat loop of %s", name)
+                task.cancel()
+        started = [name for name in wanted if name not in self.tasks]
+        for name in started:
+            self.tasks[name] = asyncio.create_task(self._loop(name, wanted[name]).run())
+        if started:
+            _heartbeat_log.info("Started %d heartbeat loop(s): %s", len(started), ", ".join(started))
+
+    def _loop(self, name: str, hb: HeartbeatConfig) -> HeartbeatLoop:
+        from claude_assistant.heartbeat import HeartbeatLoop  # noqa: PLC0415
+
+        core = self.core
+        return HeartbeatLoop(
+            agent_name=name,
+            median_minutes=hb.median_minutes,
+            store=core.schedule_store,
+            history=core.firing_history,
+            escalate=core.scheduled_turns.handle_heartbeat_escalation,
+            archive=core.runtime.archives.get(name),
+            tidy=core.scheduled_turns.handle_memory_tidy,
+            quiet=core.config.quiet_hours,
+            health=core.health,
+            schedules=core.feature(Schedules) is not None,
+        )
+
+    async def follow_topics(self) -> None:
+        """Every ``TOPICS_FOLLOW_S``, bring the heartbeat loops in line with the top-level topics (``follow``);
+        topics change from the app, the agents' topics server and the admin CLI alike. A failed pass is reported."""
+        try:
+            while True:
+                await asyncio.sleep(TOPICS_FOLLOW_S)
+                try:
+                    self.follow()
+                except Exception as exc:
+                    _heartbeat_log.exception("Following the topics' heartbeats failed")
+                    self.core.health.fail("heartbeats", f"{type(exc).__name__}: {exc}")
+                else:
+                    self.core.health.ok("heartbeats")
+        except asyncio.CancelledError:
+            return
+
+
+class Titles(Feature):
+    """Generated titles: a new conversation (app) or thread (Discord) named by the small model after its provisional
+    title, its first words. Without it the provisional title stays, with no model call."""
+
+    name = "titles"
+
+
+class Router(Feature):
+    """The message router: the small model picks the topic of a message sent without one (``POST /route``).
+    Without it ``message_router.NoRouter`` sends such a message to the default topic."""
+
+    name = "router"
+
+    def router(self, core: ClaubCore) -> ClaudeRouter:
+        from claude_assistant.message_router import ClaudeRouter  # noqa: PLC0415
+
+        return ClaudeRouter(core.small_model, generated=core.runtime.builder.generated,
+                            providers=core.config.providers)
+
+
 def default_features(config: AssistantConfig) -> list[Feature]:
     """The built-in features *config* chooses: the one place its switches are read.
 
-    In the order their harness servers appear in a process's MCP config.
+    In the order their harness servers appear in a process's MCP config; each topic's ``heartbeat.enabled`` stays
+    its own setting (``Heartbeat``).
     """
     # The reminders (reach) climb on their own like schedules fire, so schedules.enabled covers both;
     # without the app there is no phone to reach.
@@ -303,4 +407,7 @@ def default_features(config: AssistantConfig) -> list[Feature]:
         # Only where the app hosts pages (app.url, which their links, CSP and the Origin check need).
         *([Pages()] if config.app_enabled and config.app_url else []),
         Subagents(),
+        Heartbeat(),
+        *([Titles()] if config.titles_enabled else []),
+        *([Router()] if config.router_enabled else []),
     ]

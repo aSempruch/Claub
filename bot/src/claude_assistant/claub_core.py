@@ -1,8 +1,8 @@
 """Claub's core: the lifecycle, and the wiring between the connectors, the runtime and each concern.
 
 ``ClaubCore`` starts and stops everything (the instance's features, chosen at
-startup (``features``): the scheduler, reminders and pages among them; the
-runtime's loops, the embedded MCP server, the heartbeat loops), picks connectors by what
+startup (``features``): the scheduler, reminders, pages and heartbeat loops
+among them; the runtime's loops and the embedded MCP server), picks connectors by what
 they can do, and runs a connector's conversation turns
 (``run_conversation_turn``). Whatever reaches the user goes through one of the
 attached connectors (see ``connector``), and every flow names its route: a
@@ -42,7 +42,7 @@ from claude_assistant.agent_runtime import AGENT_DIED, AgentRuntime, Cleared
 from claude_assistant.bridge_links import BridgeLinks
 from claude_assistant.browser import BrowserLeases
 from claude_assistant.claude_process import AuthenticationError
-from claude_assistant.config import AssistantConfig, HeartbeatConfig, validate_model
+from claude_assistant.config import AssistantConfig, validate_model
 from claude_assistant.connector import Connector, Notice, TurnOutcome
 from claude_assistant.cron_compat import zone as cron_zone
 from claude_assistant.daily_backup import DailyBackup
@@ -53,7 +53,7 @@ from claude_assistant.features import F, Feature, Schedules, check_names, find, 
 from claude_assistant.file_sender import extract_files
 from claude_assistant.firing_history import FiringHistory
 from claude_assistant.health import Health
-from claude_assistant.heartbeat import HeartbeatLoop, missed_one_shots_text
+from claude_assistant.heartbeat import missed_one_shots_text
 from claude_assistant.idle_compaction import IdleConversation
 from claude_assistant.integrity import summary as integrity_summary
 from claude_assistant.cron_compat import next_fire_ts
@@ -68,9 +68,6 @@ from claude_assistant.scheduler import Scheduler
 from claude_assistant.voice_calls import VoiceCalls
 
 log = logging.getLogger(__name__)
-
-# How often the heartbeat loops are brought in line with the open top-level topics (``_follow_topics``).
-TOPICS_FOLLOW_S = 60
 
 # How long a returned MCP server waits for a shutdown to explain it.
 MCP_STOP_GRACE_S = 1.0
@@ -161,9 +158,6 @@ class ClaubCore:
         self._idle_compaction_task: asyncio.Task | None = None
         self._idle_compactions: set[asyncio.Task] = set()
         self._mcp_server_task: asyncio.Task | None = None
-        self._heartbeat_tasks: dict[str, asyncio.Task] = {}
-        # Keeps ``_heartbeat_tasks`` in line with the open top-level topics.
-        self._heartbeat_follower: asyncio.Task | None = None
         # Voice calls: the one call slot, Discord's and the app's.
         self.voice = VoiceCalls(self)
         # Schedule firings, heartbeat wakes, memory tidy-ups, continuations and restart wakes.
@@ -249,7 +243,7 @@ class ClaubCore:
     # --- Lifecycle ---
 
     async def start(self) -> None:
-        """Start the features (in their order), the runtime's loops, the servers and the heartbeats.
+        """Start the features (in their order), the runtime's loops and the servers.
 
         Runs once: a second scheduler, supervisor or MCP server would fire
         schedules twice and fail to bind the port.
@@ -287,6 +281,7 @@ class ClaubCore:
         self.runtime.store.conversations.reset_states()
         if self.feature(Schedules) is None:
             log.info("Schedules and reminders are off (schedules.enabled: false)")
+        self._index_notes()
         # Before the embedded server is built (the schedules server needs the scheduler) and the connectors run.
         for feature in self.features:
             await feature.start(self)
@@ -310,59 +305,9 @@ class ClaubCore:
         if self.daily_backup.backup_dir is not None:
             self._backup_task = asyncio.create_task(self.daily_backup.back_up_daily())
 
-        self._index_notes()
-        self._follow_heartbeats()
-        self._heartbeat_follower = asyncio.create_task(self._follow_topics())
-        self._heartbeat_follower.add_done_callback(partial(self._report_stopped, "heartbeats"))
-
     def _agents_without_heartbeat(self) -> list[str]:
         """The open top-level topics whose heartbeat is off: the scheduler tells them of missed one-shots."""
         return [n for n in self.runtime.labels() if not self.runtime.heartbeat_config(n).enabled]
-
-    def _follow_heartbeats(self) -> None:
-        """One heartbeat loop per open top-level topic with its heartbeat on: start the missing ones (a topic made,
-        reopened or given a heartbeat while Claub runs) and stop the ones no longer wanted (closed, or turned off)."""
-        wanted = {name: hb for name in self.runtime.labels() if (hb := self.runtime.heartbeat_config(name)).enabled}
-        for name in [n for n in self._heartbeat_tasks if n not in wanted or self._heartbeat_tasks[n].done()]:
-            task = self._heartbeat_tasks.pop(name)
-            if not task.done():
-                log.info("Stopping the heartbeat loop of %s", name)
-                task.cancel()
-        started = [name for name in wanted if name not in self._heartbeat_tasks]
-        for name in started:
-            self._heartbeat_tasks[name] = asyncio.create_task(self._heartbeat_loop(name, wanted[name]).run())
-        if started:
-            log.info("Started %d heartbeat loop(s): %s", len(started), ", ".join(started))
-
-    def _heartbeat_loop(self, name: str, hb: HeartbeatConfig) -> HeartbeatLoop:
-        return HeartbeatLoop(
-            agent_name=name,
-            median_minutes=hb.median_minutes,
-            store=self.schedule_store,
-            history=self.firing_history,
-            escalate=self.scheduled_turns.handle_heartbeat_escalation,
-            archive=self.runtime.archives.get(name),
-            tidy=self.scheduled_turns.handle_memory_tidy,
-            quiet=self.config.quiet_hours,
-            health=self.health,
-            schedules=self.feature(Schedules) is not None,
-        )
-
-    async def _follow_topics(self) -> None:
-        """Every ``TOPICS_FOLLOW_S``, bring the heartbeat loops in line with the top-level topics (``_follow_heartbeats``);
-        topics change from the app, the agents' topics server and the admin CLI alike. A failed pass is reported."""
-        try:
-            while True:
-                await asyncio.sleep(TOPICS_FOLLOW_S)
-                try:
-                    self._follow_heartbeats()
-                except Exception as exc:
-                    log.exception("Following the topics' heartbeats failed")
-                    self.health.fail("heartbeats", f"{type(exc).__name__}: {exc}")
-                else:
-                    self.health.ok("heartbeats")
-        except asyncio.CancelledError:
-            return
 
     def _index_notes(self) -> None:
         """Bring each agent's notes index up to date with its ``memory/`` files.
@@ -471,10 +416,6 @@ class ClaubCore:
         if self._backup_task:
             self._backup_task.cancel()
         self.browser.cancel()
-        if self._heartbeat_follower is not None:
-            self._heartbeat_follower.cancel()
-        for task in self._heartbeat_tasks.values():
-            task.cancel()
         for feature in reversed(self.features):
             try:
                 await feature.stop()

@@ -17,6 +17,7 @@ from discord import app_commands
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.claude_process import AuthenticationError
 from claude_assistant.config import validate_model
+from claude_assistant.features import Titles
 from claude_assistant.connector import Notice, Request, VoiceCall
 from claude_assistant.discord.activity import ToolProgress
 from claude_assistant.discord.attachments import download_attachments
@@ -493,11 +494,11 @@ class DiscordConnector:
         call failed) the name cut from it."""
         model = self.core.small_model_for(agent, conv) if agent else self.core.small_model
         providers = self.core.config.providers
-        title = await generate_title(title_source, model, providers) if self.core.config.titles_enabled else None
+        title = await generate_title(title_source, model, providers) if self.core.feature(Titles) is not None else None
         return title or provisional_title(title_source)
 
     async def _retitle(self, thread: discord.Thread, title_source: str) -> None:
-        if not self.core.config.titles_enabled:
+        if self.core.feature(Titles) is None:
             return  # titles.enabled: false keeps the name cut from the message, with no model call
         try:
             agent_name, conv = self._resolve(thread)
