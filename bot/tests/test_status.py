@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
+from claude_assistant.features import default_features
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.config import AssistantConfig
@@ -34,13 +35,13 @@ def _core(config: AssistantConfig, tmp_path: Path, *, store_path: Path | None = 
     layout = make_topics(store, tmp_path, AGENTS, channels={"main": "100", "bookworm": "200"})
     runtime = AgentRuntime(config=config, layout=layout, store=store, config_dir=None, mcp_config=None,
                            all_skills=[])
-    return ClaubCore(config=config, runtime=runtime, **kwargs)
+    return ClaubCore(config=config, runtime=runtime, features=default_features(config), **kwargs)
 
 
 def _client(core: ClaubCore) -> httpx.AsyncClient:
     """A client of the MCP app's /status, with the instance key (``harness.key``) as its bearer."""
     auth = core.runtime.builder.harness_auth
-    app = combine_mcp_apps(None, status=core.status, auth=auth)
+    app = combine_mcp_apps([], status=core.status, auth=auth)
     key = (core.runtime.layout.data_dir / auth.KEY_FILE).read_text().strip()
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://claub",
                              headers={"Authorization": f"Bearer {key}"})
@@ -170,7 +171,7 @@ async def test_a_damaged_archive_at_startup_shows_in_status(config, tmp_path) ->
 @pytest.mark.asyncio
 async def test_healthz_without_a_status_and_old_paths_404(tmp_path) -> None:
     from claude_assistant.embedded_mcp import HarnessAuth
-    app = combine_mcp_apps(None, auth=HarnessAuth.load_or_create(tmp_path))
+    app = combine_mcp_apps([], auth=HarnessAuth.load_or_create(tmp_path))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://claub") as client:
         assert (await client.get("/healthz")).json() == {"ok": True}
         assert (await client.get("/status")).status_code == 404

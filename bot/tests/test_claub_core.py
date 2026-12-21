@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from claude_assistant.features import default_features
 from claude_assistant.providers import authentication_message
 from claude_assistant.turn_events import ToolUse, TurnResult
 from claude_assistant import (
@@ -38,7 +39,7 @@ def _core(config: AssistantConfig, tmp_path: Path, *, store_path: Path | None = 
     layout = make_topics(store, tmp_path, labels, channels={"main": "100", "journalist": "200"})
     runtime = AgentRuntime(config=config, layout=layout, store=store, config_dir=None, mcp_config=None,
                            all_skills=[])
-    return ClaubCore(config=config, runtime=runtime, **kwargs)
+    return ClaubCore(config=config, runtime=runtime, features=default_features(config), **kwargs)
 
 
 def _no_heartbeat(core: ClaubCore, agent: str) -> None:
@@ -86,7 +87,7 @@ def test_the_one_shot_model_is_haiku_unless_chosen(tmp_path, config, monkeypatch
     layout = make_topics(store, tmp_path, AGENTS)
     runtime = AgentRuntime(config=config, layout=layout, store=store, config_dir=config_dir, mcp_config=None,
                            all_skills=[])
-    assert ClaubCore(config=config, runtime=runtime).small_model == model
+    assert ClaubCore(config=config, runtime=runtime, features=default_features(config)).small_model == model
     store.close()
 
 

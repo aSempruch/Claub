@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from claude_assistant.features import default_features
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.claude_process import AgentProcess
@@ -170,7 +171,7 @@ def core(tmp_path: Path, store: Store):
     config = AssistantConfig()
     runtime = AgentRuntime(config=config, layout=make_topics(store, tmp_path, ("main",), channels={"main": "100"}),
                            store=store, config_dir=None, mcp_config=None, all_skills=[])
-    core = ClaubCore(config=config, runtime=runtime)
+    core = ClaubCore(config=config, runtime=runtime, features=default_features(config))
     core._scheduler = Scheduler(ScheduleStore(store), core.scheduled_turns.handle_scheduled, valid_agents={"main"},
                                 rng=random.Random(7))
     runtime.on_limited = core.continue_after_limit

@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import discord
 import pytest
 
+from claude_assistant.features import default_features
 from claude_assistant.connector import Notice
 from claude_assistant.idle_compaction import Compacted
 from claude_assistant.turn_events import TurnResult
@@ -46,7 +47,7 @@ def _core(config: AssistantConfig, tmp_path: Path) -> ClaubCore:
     layout = make_topics(store, tmp_path, ("main",), channels={"main": "100"})
     runtime = AgentRuntime(config=config, layout=layout, store=store, config_dir=None, mcp_config=None,
                            all_skills=[])
-    return ClaubCore(config=config, runtime=runtime)
+    return ClaubCore(config=config, runtime=runtime, features=default_features(config))
 
 
 @pytest.fixture
@@ -179,15 +180,15 @@ def test_home_is_the_connector_that_serves_as_home_whatever_the_attach_order(con
 
 def _voice_tools(core: ClaubCore) -> dict:
     """What ``_build_mcp_app`` gives the voice server: whether it joins calls, and whether they ring a phone."""
-    from claude_assistant import claub_core
+    from claude_assistant import embedded_mcp
     seen: dict = {}
-    real = claub_core.create_voice_server
+    real = embedded_mcp.create_voice_server
 
     def record(known, join_voice=None, text_self=None, text_status=None, *, auth, phone=False):
         seen.update(join=join_voice is not None, phone=phone)
         return real(known, join_voice, text_self, text_status, auth=auth, phone=phone)
 
-    with patch.object(claub_core, "create_voice_server", record):
+    with patch.object(embedded_mcp, "create_voice_server", record):
         core._build_mcp_app()
     return seen
 

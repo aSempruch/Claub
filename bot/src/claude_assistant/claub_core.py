@@ -48,23 +48,18 @@ from claude_assistant.cron_compat import zone as cron_zone
 from claude_assistant.daily_backup import DailyBackup
 from claude_assistant.providers import FALLBACK, authentication_message, backend_of, refusal, triage_model_for
 from claude_assistant.usage_limit import LIMIT_RETRY_S, RESUME_PROMPT
-from claude_assistant.embedded_mcp import combine_mcp_apps, create_voice_server, secret_endpoint
+from claude_assistant.embedded_mcp import combine_mcp_apps, secret_endpoint
+from claude_assistant.features import F, Feature, check_names, find, harness_of
 from claude_assistant.file_sender import extract_files
 from claude_assistant.firing_history import FiringHistory
 from claude_assistant.health import Health
 from claude_assistant.heartbeat import HeartbeatLoop, missed_one_shots_text
 from claude_assistant.idle_compaction import IdleConversation
 from claude_assistant.integrity import summary as integrity_summary
-from claude_assistant.mcp_server import create_mcp_server
 from claude_assistant.cron_compat import next_fire_ts
-from claude_assistant.memory_server import create_memory_server
 from claude_assistant.reach import ReachStore
 from claude_assistant.reach_engine import ReachEngine
-from claude_assistant.reach_server import create_reach_server
 from claude_assistant.subagents import Subagents
-from claude_assistant.subagents_server import create_subagents_server
-from claude_assistant.topics_server import create_topics_server
-from claude_assistant.pages_server import create_pages_server
 from claude_assistant.turn_events import OnEvent
 from claude_assistant.schedule_store import ScheduleStore
 from claude_assistant.scheduled_turns import ScheduledTurns
@@ -84,6 +79,9 @@ ALERT_CONNECT_WAIT_S = 120
 
 
 ALERT_MODES = ("all", "app", "off")
+
+# The embedded server's start names the built-in harness servers in this order.
+_LOGGED_ORDER = ("schedules", "voice", "memory", "topics", "subagents", "reach", "pages")
 
 
 def alert_mode() -> str:
@@ -109,9 +107,14 @@ class ClaubCore:
         integrity: dict[Path, str] | None = None,
         backup_dir: Path | None = None,
         warm_models: bool = False,
+        features: list[Feature],
     ) -> None:
         self.config = config
         self.runtime = runtime
+        # What this instance runs (``features``), chosen at startup; each owns its servers, routes and loops.
+        check_names(features, runtime.builder.connections(""))
+        self.features = list(features)
+        runtime.builder.harness = harness_of(self.features)
         # The harness MCP entries each process gets point here.
         runtime.builder.mcp_port = mcp_port
         runtime.on_unprompted = self.post_unprompted
@@ -177,6 +180,10 @@ class ClaubCore:
         self.secrets: SecretRequests | None = None
         # The proxy to the instance's own model server (``local_llm``), served on the embedded server.
         self.local_llm = LocalModelProxy(lambda: self.config.local_models, self._harness_token, self._local_status)
+
+    def feature(self, kind: type[F]) -> F | None:
+        """This instance's feature of type *kind*, or None when it does not run it."""
+        return find(self.features, kind)
 
     def small_model_for(self, agent: str | None = None, conv: str | None = None) -> str | None:
         """One-shot model for *agent* / *conv*: a conversation on a provider with its own one-shot model (``agy``'s
@@ -302,6 +309,8 @@ class ClaubCore:
             self.runtime.on_limited = self.continue_after_limit
         else:
             log.info("Schedules and reminders are off (schedules.enabled: false)")
+        for feature in self.features:
+            await feature.start(self)
         if cut_off:
             self._restart_wakes = asyncio.create_task(
                 self.scheduled_turns.wake_cut_off(cut_off, started_at=self._started_at))
@@ -495,6 +504,11 @@ class ClaubCore:
             self._scheduler.stop()
         if self._continuations is not None:
             self._continuations.stop()
+        for feature in reversed(self.features):
+            try:
+                await feature.stop()
+            except Exception:
+                log.exception("Stopping the feature %s failed", feature.name)
         if self._restart_wakes is not None:
             self._restart_wakes.cancel()
         await self.subagents.close()
@@ -770,44 +784,11 @@ class ClaubCore:
     # --- Servers ---
 
     def _build_mcp_app(self):
-        """The local MCP app: schedules, voice tools, memory, and ``reach`` when the app is enabled (schedules and
-        reach only with ``schedules.enabled``)."""
+        """The local MCP app: every feature's harness servers, ``/status``, ``/secret`` and the local model proxy."""
         auth = self.runtime.builder.harness_auth
-        schedules = self.config.schedules_enabled
-        schedules_mcp = create_mcp_server(
-            self.schedule_store,
-            self._scheduler,
-            notify=self.notify,
-            history=self.firing_history,
-            quiet=self.config.quiet_hours,
-            auth=auth,
-            continuations=self._continuations,
-        ) if schedules else None
-        # With a connector that has a voice channel, the voice tools exist when one is configured; without one, when
-        # a connector can ring the user.
-        channel = self.voice_channel_connector() is not None
-        voice = bool(self.config.voice_channel_id) if channel else self.ringing_connector() is not None
-        calls = self.voice
-        voice_mcp = create_voice_server(
-            self.runtime.known, calls.start_voice if voice else None, calls.voice_request if voice else None,
-            calls.text_self_status if voice else None, phone=not channel, auth=auth)
-        memory_mcp = create_memory_server(self.runtime.archives, self.runtime.layout, self.runtime.known, auth=auth)
-        # Without the app there is no phone to reach, so agents never get the tools.
-        reach_mcp = create_reach_server(self, auth=auth) if self.config.app_enabled and schedules else None
-        topics_mcp = create_topics_server(self.runtime, self.runtime.known, auth=auth)
-        # Only where the app connector hosts pages (app.url): elsewhere agents never get the tools.
-        pages = self.runtime.builder.pages
-        pages_mcp = create_pages_server(pages, self.runtime.known, auth=auth) if pages is not None else None
-        subagents_mcp = create_subagents_server(self.subagents, self.runtime.known, auth=auth)
         return combine_mcp_apps(
-            schedules_mcp.http_app(path="/mcp") if schedules_mcp else None,
-            voice_app=voice_mcp.http_app(path="/mcp"),
-            memory_app=memory_mcp.http_app(path="/mcp"),
-            reach_app=reach_mcp.http_app(path="/mcp") if reach_mcp else None,
+            [(server.path, server.create(self).http_app(path="/mcp")) for server in self.runtime.builder.harness],
             status=self.status,
-            topics_app=topics_mcp.http_app(path="/mcp"),
-            pages_app=pages_mcp.http_app(path="/mcp") if pages_mcp else None,
-            subagents_app=subagents_mcp.http_app(path="/mcp"),
             auth=auth,
             secret=secret_endpoint(auth, self._agent_of_conversation,
                                    lambda: self.secrets.ask if self.secrets is not None else None),
@@ -832,12 +813,10 @@ class ClaubCore:
 
     async def _start_mcp_server(self) -> None:
         app = self._build_mcp_app()
-        log.info(
-            "Starting MCP server on 127.0.0.1:%d (%svoice, memory, topics, subagents%s%s)",
-            self.mcp_port, "schedules, " if self.config.schedules_enabled else "",
-            ", reach" if self.config.app_enabled and self.config.schedules_enabled else "",
-            ", pages" if self.runtime.builder.pages is not None else "",
-        )
+        names = [server.name for server in self.runtime.builder.harness]
+        # The built-in servers in the order the log has always named them, then any other.
+        names.sort(key=lambda name: _LOGGED_ORDER.index(name) if name in _LOGGED_ORDER else len(_LOGGED_ORDER))
+        log.info("Starting MCP server on 127.0.0.1:%d (%s)", self.mcp_port, ", ".join(names))
         server = uvicorn.Server(
             uvicorn.Config(
                 app, host="127.0.0.1", port=self.mcp_port, log_level="warning"

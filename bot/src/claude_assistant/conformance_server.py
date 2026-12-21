@@ -41,6 +41,7 @@ from claude_assistant.app_connector import AppConnector
 from claude_assistant.app_voice import LOST_GRACE_S as DEFAULT_LOST_GRACE_S
 from claude_assistant.app_wire import error
 from claude_assistant.claub_core import ClaubCore
+from claude_assistant.features import default_features
 from claude_assistant.config import AssistantConfig
 from claude_assistant.app_connector import ORIGINS
 from claude_assistant.layout import Layout
@@ -107,7 +108,8 @@ class Instance:
             process_factory=lambda agent, conv, **_: ScriptedProcess(agent, conv, scripts),
         )
         self.reach = ReachStore(self.store)
-        self.core = ClaubCore(config=self.config, runtime=runtime, reach=self.reach)
+        self.core = ClaubCore(config=self.config, runtime=runtime, reach=self.reach,
+                              features=default_features(self.config))
         self.push, self.webpush = RecordingPush(), RecordingWebPush()
         # Every push the notification service sends, as GET /_test/pushes lists them.
         self.pushes = pushes if pushes is not None else []

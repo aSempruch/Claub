@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+from claude_assistant.features import default_features
 from claude_assistant.turn_events import TurnResult
 
 
@@ -392,7 +393,7 @@ class V2Harness:
             process_factory=lambda agent, conv, **_: ScriptedProcess(agent, conv, self.scripts),
         )
         self.reach = ReachStore(store)
-        self.core = ClaubCore(config=self.config, runtime=runtime, reach=self.reach)
+        self.core = ClaubCore(config=self.config, runtime=runtime, features=default_features(self.config), reach=self.reach)
         self.discord = FakeConnector(("main", "research"), like=DiscordConnector)
         self.core.attach(self.discord)
         self.push = FakePush()

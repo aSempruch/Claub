@@ -10,6 +10,7 @@ import pytest
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.config import AssistantConfig
 from claude_assistant.embedded_mcp import harness_mcp_config
+from claude_assistant.features import default_features, harness_of
 from claude_assistant.mcp_server import _create_schedule
 from claude_assistant.schedule_store import ScheduleStore
 from claude_assistant.store import Store
@@ -34,7 +35,8 @@ async def _call(server, name: str, agent: str, conversation: str, **args) -> str
 
 
 def test_every_process_gets_the_topics_server() -> None:
-    entry = harness_mcp_config(9400, harness_auth(), "main", "c_1", reach=False)["mcpServers"]["topics"]
+    servers = harness_of(default_features(AssistantConfig()))
+    entry = harness_mcp_config(9400, harness_auth(), "main", "c_1", servers)["mcpServers"]["topics"]
     assert entry["url"] == "http://127.0.0.1:9400/topics/mcp"
     assert entry["headers"] == harness_auth().headers("main", "c_1")
 

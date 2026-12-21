@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import os
 import re
@@ -13,6 +14,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from claude_assistant import pages as pages_module
 from claude_assistant.embedded_mcp import harness_mcp_config
+from claude_assistant.features import default_features, harness_of
 from claude_assistant.pages import TOKEN_GRACE_S, PageError, page_csp
 from tests.fakes import V2Harness, harness_auth, harness_request
 
@@ -563,12 +565,13 @@ def test_at_most_20_viewers_and_50_valid_actions(h, host, deck, monkeypatch) -> 
 
 def test_processes_get_the_pages_server_only_where_pages_exist(h, tmp_path) -> None:
     auth = h.core.runtime.builder.harness_auth
-    assert "pages" not in harness_mcp_config(9400, auth, "main", "c_1", reach=True)["mcpServers"]
-    entry = harness_mcp_config(9400, auth, "main", "c_1", reach=True, pages=True)["mcpServers"]["pages"]
+    without = harness_of(default_features(dataclasses.replace(h.core.config, app_url=None)))
+    assert "pages" not in harness_mcp_config(9400, auth, "main", "c_1", without)["mcpServers"]
+    entry = harness_mcp_config(9400, auth, "main", "c_1", h.core.runtime.builder.harness)["mcpServers"]["pages"]
     assert entry["url"] == "http://127.0.0.1:9400/pages/mcp" and entry["headers"]["X-Claub-Conversation"] == "c_1"
     assert h.core.runtime.builder.pages is h.app.pages
     assert "/pages" in {getattr(r, "path", None) for r in h.core._build_mcp_app().routes}
-    h.core.runtime.builder.pages = None
+    h.core.runtime.builder.harness = without
     assert "/pages" not in {getattr(r, "path", None) for r in h.core._build_mcp_app().routes}
 
 

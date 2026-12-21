@@ -33,7 +33,8 @@ async def _serve(tmp_path, auth, voice_server):
     from tests.fakes import schedule_state
 
     schedules = create_mcp_server(schedule_state(tmp_path / "claub.sqlite3")[0], MagicMock(), auth=auth)
-    return combine_mcp_apps(schedules.http_app(path="/mcp"), voice_app=voice_server.http_app(path="/mcp"), auth=auth)
+    return combine_mcp_apps([("/", schedules.http_app(path="/mcp")), ("/voice", voice_server.http_app(path="/mcp"))],
+                            auth=auth)
 
 
 @pytest.mark.asyncio
@@ -98,11 +99,17 @@ async def test_voice_tools_come_from_one_mount_and_name_the_caller_by_header(tmp
 
 
 def test_the_harness_entries_name_the_agent_and_its_conversation(auth) -> None:
+    from claude_assistant.config import AssistantConfig
     from claude_assistant.embedded_mcp import harness_mcp_config
+    from claude_assistant.features import default_features, harness_of
+
+    def servers(**config):
+        return harness_of(default_features(AssistantConfig(**config)))
+
     headers = {"X-Agent-Name": "main", "X-Claub-Conversation": "c_1",
                "Authorization": f"Bearer {auth.token('main', 'c_1')}"}
     assert auth.headers("main", "c_1") == headers
-    assert harness_mcp_config(9400, auth, "main", "c_1", reach=True) == {"mcpServers": {
+    assert harness_mcp_config(9400, auth, "main", "c_1", servers(app_enabled=True)) == {"mcpServers": {
         "schedules": {"type": "http", "url": "http://127.0.0.1:9400/mcp", "headers": headers},
         "memory": {"type": "http", "url": "http://127.0.0.1:9400/memory/mcp", "headers": headers},
         "voice": {"type": "http", "url": "http://127.0.0.1:9400/voice/mcp", "headers": headers},
@@ -110,9 +117,10 @@ def test_the_harness_entries_name_the_agent_and_its_conversation(auth) -> None:
         "reach": {"type": "http", "url": "http://127.0.0.1:9400/reach/mcp", "headers": headers},
         "subagents": {"type": "http", "url": "http://127.0.0.1:9400/subagents/mcp", "headers": headers},
     }}
-    assert "reach" not in harness_mcp_config(9400, auth, "main", "c_1", reach=False)["mcpServers"]
+    assert "reach" not in harness_mcp_config(9400, auth, "main", "c_1", servers())["mcpServers"]
     # schedules.enabled: false
-    assert list(harness_mcp_config(9400, auth, "main", "c_1", reach=False, schedules=False)["mcpServers"]) == [
+    assert list(harness_mcp_config(9400, auth, "main", "c_1", servers(app_enabled=True, schedules_enabled=False))[
+        "mcpServers"]) == [
         "memory", "voice", "topics", "subagents"]
 
 
@@ -157,7 +165,7 @@ def test_the_debug_cli_token_matches_the_bots(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_status_needs_the_instance_key(auth, tmp_path) -> None:
-    app = combine_mcp_apps(None, status=lambda: {"ok": 1}, auth=auth)
+    app = combine_mcp_apps([], status=lambda: {"ok": 1}, auth=auth)
     key = (tmp_path / "data" / "harness.key").read_text().strip()
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://claub") as client:
         assert (await client.get("/status")).status_code == 401
@@ -170,7 +178,7 @@ async def test_status_needs_the_instance_key(auth, tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_healthz_stays_open(auth) -> None:
-    app = combine_mcp_apps(None, status=lambda: {}, auth=auth)
+    app = combine_mcp_apps([], status=lambda: {}, auth=auth)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://claub") as client:
         assert (await client.get("/healthz")).json() == {"ok": True}
 
@@ -199,7 +207,7 @@ async def test_a_non_ascii_bearer_is_a_refusal_not_an_error(auth) -> None:
     with pytest.raises(ValueError, match="token"):
         auth.caller(_request(bad))
     assert auth.status_allowed(_request({"Authorization": "Bearer café"})) is False
-    app = combine_mcp_apps(None, status=lambda: {}, auth=auth)
+    app = combine_mcp_apps([], status=lambda: {}, auth=auth)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://claub") as client:
         answered = await client.get("/status", headers={"Authorization": "Bearer café".encode("latin-1")})
         assert answered.status_code == 401

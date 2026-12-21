@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from claude_assistant.features import default_features
 from claude_assistant.providers import authentication_message
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.claub_core import ClaubCore
@@ -279,7 +280,7 @@ def core(tmp_path: Path):
     layout = make_topics(store, tmp_path, ("main",), channels={"main": "100"})
     runtime = AgentRuntime(config=config, layout=layout, store=store, config_dir=None, mcp_config=None,
                            all_skills=[])
-    core = ClaubCore(config=config, runtime=runtime)
+    core = ClaubCore(config=config, runtime=runtime, features=default_features(config))
     fake = FakeConnector(("main",))
     fake.store = store
     core.attach(fake)

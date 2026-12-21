@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from claude_assistant.features import default_features
 from claude_assistant.turn_events import TurnResult
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.app_connector import AppConnector
@@ -76,7 +77,7 @@ def core(config, tmp_path, discord_fake, app, reach, clock) -> ClaubCore:
     layout = make_topics(reach.store, tmp_path, AGENTS, channels={"main": "100", "bookworm": "101"})
     runtime = AgentRuntime(config=config, layout=layout, store=reach.store, config_dir=None, mcp_config=None,
                            all_skills=[])
-    core = ClaubCore(config=config, runtime=runtime, reach=reach)
+    core = ClaubCore(config=config, runtime=runtime, features=default_features(config), reach=reach)
     core.attach(discord_fake)
     core.attach(app)
     discord_fake.store = app.store = runtime.store

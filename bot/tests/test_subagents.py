@@ -9,6 +9,7 @@ import uuid
 import pytest
 
 from claude_assistant.embedded_mcp import harness_mcp_config
+from claude_assistant.features import Subagents
 from claude_assistant.store.conversations import EPHEMERAL_S
 from claude_assistant.subagents import MAX_RUNNING, RESULT_CAP, SubagentError, notification
 from tests.fakes import V2Harness, harness_auth, v2_valid
@@ -220,7 +221,7 @@ def test_a_subagent_process_gets_no_schedules_reach_or_subagents(h) -> None:
     assert "subagents" in theirs and "schedules" in theirs and "reach" in theirs
     assert not {"subagents", "schedules", "reach"} & set(mine)
     assert "memory" in mine and "topics" in mine
-    assert harness_mcp_config(1, harness_auth(), "a", "c", reach=False)["mcpServers"]["subagents"]["url"] \
+    assert harness_mcp_config(1, harness_auth(), "a", "c", [Subagents().harness_servers()[0]])["mcpServers"]["subagents"]["url"] \
         .endswith("/subagents/mcp")
 
 

@@ -28,6 +28,7 @@ from pathlib import Path
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.claude_process import AgentProcess
 from claude_assistant.config import discover_skills, load_config
+from claude_assistant.features import default_features, harness_of
 from claude_assistant.layout import Layout
 from claude_assistant.main import _resolve_paths, use_claub_tmpdir
 from claude_assistant.store import DB_NAME, SchemaTooNew, SchemaTooOld, Store
@@ -69,6 +70,8 @@ def _build_process(agent_name: str, *, voice: bool = False) -> AgentProcess:
         mcp_config=mcp_config if mcp_config.exists() else None,
         all_skills=discover_skills(config_dir / "skills"),
     )
+    # The bot's harness servers, which it reaches on the bot's embedded server.
+    runtime.builder.harness = harness_of(default_features(config))
     # Its own conversation id: harness tools need one, and its browser calls
     # then wait for the browser lease like any other conversation's. No
     # lifecycle hooks: the debug process must not touch the live agent's state.

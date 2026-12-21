@@ -181,17 +181,17 @@ def test_join_voice_channel_rings_the_phone_in_the_calling_conversation(h) -> No
 
 
 def test_the_voice_tool_is_offered_as_a_phone_call(h) -> None:
-    from claude_assistant import claub_core
+    from claude_assistant import embedded_mcp
     seen: dict = {}
-    real = claub_core.create_voice_server
+    real = embedded_mcp.create_voice_server
 
     def record(known, join_voice=None, text_self=None, text_status=None, *, auth, phone=False):
         seen.update(join=join_voice, phone=phone)
         return real(known, join_voice, text_self, text_status, auth=auth, phone=phone)
 
-    claub_core.create_voice_server = record
+    embedded_mcp.create_voice_server = record
     try:
         h.core._build_mcp_app()
     finally:
-        claub_core.create_voice_server = real
+        embedded_mcp.create_voice_server = real
     assert seen["join"] is not None and seen["phone"] is True

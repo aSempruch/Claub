@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
+from claude_assistant.features import default_features
 from claude_assistant.turn_events import Narration, ToolUse, TurnResult
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.claub_core import ClaubCore
@@ -33,7 +34,7 @@ def make_discord(config: AssistantConfig, tmp_path: Path, channels: dict[str, st
     for key, value in (settings or {}).items():
         store.topics.set_setting(store.topics.id_of("main"), key, value, actor="test")
     runtime = AgentRuntime(config=config, layout=layout, store=store, config_dir=None, mcp_config=None, all_skills=[])
-    core = ClaubCore(config=config, runtime=runtime)
+    core = ClaubCore(config=config, runtime=runtime, features=default_features(config))
     discord_connector = DiscordConnector(core, "")
     core.attach(discord_connector)
     return discord_connector

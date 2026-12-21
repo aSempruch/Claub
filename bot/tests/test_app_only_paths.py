@@ -14,8 +14,9 @@ from pathlib import Path, PurePosixPath
 REPO = Path(__file__).resolve().parents[2]
 LIST = REPO / "scripts" / "homelab" / "app-only-paths"
 PACKAGE = REPO / "bot" / "src" / "claude_assistant"
-# These import listed modules but construct them only with app.enabled.
-GATED = {"main", "claub_core"}
+# These import listed modules but construct them only with app.enabled (``features``: the Reach and Pages features,
+# which ``default_features`` chooses only with the app).
+GATED = {"main", "claub_core", "features"}
 
 
 def _patterns() -> list[str]:

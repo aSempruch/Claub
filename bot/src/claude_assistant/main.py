@@ -20,6 +20,7 @@ from claude_assistant.config import discover_skills, load_config
 from claude_assistant import model_catalog
 from claude_assistant.machines import ensure_machines, reset_run_dir
 from claude_assistant.discord.connector import DiscordConnector
+from claude_assistant.features import default_features
 from claude_assistant.firing_history import FiringHistory
 from claude_assistant.integrity import check_databases, claub_databases
 from claude_assistant.instance_lock import Locked, hold
@@ -222,6 +223,7 @@ def main() -> None:
         integrity=integrity,
         backup_dir=backup_dir,
         warm_models=True,
+        features=default_features(config),
     )
     if token:
         core.attach(DiscordConnector(core, token))

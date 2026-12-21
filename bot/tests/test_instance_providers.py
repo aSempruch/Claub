@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
+from claude_assistant.features import default_features
 from claude_assistant.agent_process import ConfigurationError
 from claude_assistant.config import AssistantConfig, load_config
 from claude_assistant.process_builder import build_agent_process
@@ -182,7 +183,7 @@ def test_a_heartbeat_model_of_a_provider_left_out_stops_the_start(tmp_path, monk
         runtime = AgentRuntime(config=config, layout=layout, store=store, config_dir=None, mcp_config=None,
                                all_skills=[])
         with pytest.raises(ValueError, match='CLAUB_SMALL_MODEL: .*does not use'):
-            ClaubCore(config=config, runtime=runtime)
+            ClaubCore(config=config, runtime=runtime, features=default_features(config))
         runtime.archives.close()
     finally:
         store.close()

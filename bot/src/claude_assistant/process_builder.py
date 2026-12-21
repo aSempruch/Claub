@@ -22,6 +22,7 @@ from claude_assistant.call_transcript import RECAP_HEADING, RECAP_INTRO, call_tr
 from claude_assistant.claude_process import AgentProcess, ConfigurationError, generated_config
 from claude_assistant.config import AssistantConfig, resolve_voice_model
 from claude_assistant.embedded_mcp import HARNESS_SERVERS, HarnessAuth, harness_mcp_config
+from claude_assistant.features import HarnessServer
 from claude_assistant.grants import Granted, granted, reference_env, without_stdio
 from claude_assistant.instructions import ChainTopic
 from claude_assistant.layout import KEEP_WHOLE, Layout
@@ -222,6 +223,9 @@ class ProcessBuilder:
         self.usage = usage
         # The embedded MCP server's port, for the harness entries (``ClaubCore`` sets its own).
         self.mcp_port = int(os.environ.get("CLAUB_MCP_PORT") or 9400)
+        # The instance's harness servers (``features.harness_of``; ``ClaubCore`` sets its features'): every
+        # process gets an entry for each, a subagent's only for those that allow it.
+        self.harness: list[HarnessServer] = []
         # The hosted pages (``pages.PageHost``), set by the app connector that serves them; None elsewhere.
         # With it, processes get the ``pages`` harness server and a voice copy is told which pages are open.
         self.pages: Any = None
@@ -487,7 +491,8 @@ class ProcessBuilder:
         process reaches the harness servers at its remote *port*, forwarded to the embedded server here."""
         layout_env = self.layout.env(settings.topic.id if settings is not None else None)
         conversation = self.store.conversations.get(conv)
-        # A subagent neither schedules, reaches the user nor starts subagents of its own (``subagents``).
+        # A subagent gets only the servers that allow it (``HarnessServer.subagents``): it neither schedules,
+        # reaches the user nor starts subagents of its own.
         subagent = conversation is not None and conversation.parent_id is not None
         if self.config.app_enabled:
             # Its tools ask the user for secrets through the app (``secret_requests``).
@@ -496,13 +501,8 @@ class ProcessBuilder:
             "conversation_id": conv,
             "topic_id": settings.topic.id if settings is not None else None,
             "layout_env": layout_env,
-            # The reminders (reach) climb on their own like schedules fire, so schedules.enabled covers both.
             "harness_mcp": harness_mcp_config(port or self.mcp_port, self.harness_auth, agent, conv,
-                                              reach=(self.config.app_enabled and self.config.schedules_enabled
-                                                     and not subagent),
-                                              pages=self.pages is not None,
-                                              schedules=self.config.schedules_enabled and not subagent,
-                                              subagents=not subagent),
+                                              [s for s in self.harness if s.subagents or not subagent]),
         }
 
     def build_voice_process(self, agent: str, conv: str) -> AgentProcess:

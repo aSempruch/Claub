@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
+from claude_assistant.features import default_features
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.process_builder import build_agent_process
 from claude_assistant.agy_process import AgyProcess
@@ -127,7 +128,7 @@ def test_core_small_model_for_picks_agy_for_gemini_conversations(tmp_path: Path,
         runtime = AgentRuntime(
             config=config, layout=layout, store=store, config_dir=None, mcp_config=None, all_skills=[],
         )
-        core = ClaubCore(config=config, runtime=runtime)
+        core = ClaubCore(config=config, runtime=runtime, features=default_features(config))
         claude_conv = runtime.new_conversation("main", "chat")
         gemini_conv = runtime.new_conversation("main", "chat")
         runtime.models.set_conversation_model(gemini_conv, "gemini-4-neon")

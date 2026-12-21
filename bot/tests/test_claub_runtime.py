@@ -334,6 +334,9 @@ def _instance(tmp_path, runtime_keys=None, drop=(), **changes):
                            mcp_config=compiled / 'mcp.json', all_skills=discover_skills(compiled / 'skills'),
                            layout=layout)
     runtime.builder.mcp_port = 9400
+    # As ClaubCore sets it from the instance's features.
+    from claude_assistant.features import default_features, harness_of
+    runtime.builder.harness = harness_of(default_features(runtime.config))
     research = store.topics.get(store.topics.id_of('research'))
     prep = store.topics.create_child(research.id, 'Prep', actor='test')
     workspace = home / 'workspace'
@@ -458,8 +461,8 @@ def test_host_config_without_a_model_or_effort_passes_neither(tmp_path):
 
 def test_without_schedules_a_process_gets_no_schedules_or_reach_server(tmp_path):
     app = {'enabled': True, 'url': 'http://localhost:9420'}
-    for schedules, servers in ((True, ['schedules', 'memory', 'voice', 'topics', 'reach', 'subagents']),
-                               (False, ['memory', 'voice', 'topics', 'subagents'])):
+    for schedules, servers in ((True, ['schedules', 'memory', 'voice', 'topics', 'reach', 'pages', 'subagents']),
+                               (False, ['memory', 'voice', 'topics', 'pages', 'subagents'])):
         runtime, conv, _, _, _ = _instance(tmp_path / str(schedules), WORK, drop=('model', 'effort'), app=app,
                                            schedules={'enabled': schedules})
         process = runtime.builder.build_process('research', conv)

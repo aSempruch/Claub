@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from claude_assistant.features import default_features
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.config import AssistantConfig
@@ -109,7 +110,7 @@ def _core(tmp_path: Path, app_enabled: bool) -> ClaubCore:
     store = Store.open(tmp_path / "data" / "claub.sqlite3")
     runtime = AgentRuntime(config=config, layout=make_topics(store, tmp_path, AGENTS), store=store, config_dir=None,
                            mcp_config=None, all_skills=[])
-    return ClaubCore(config=config, runtime=runtime)
+    return ClaubCore(config=config, runtime=runtime, features=default_features(config))
 
 
 def test_reach_server_not_mounted_without_app(tmp_path: Path) -> None:

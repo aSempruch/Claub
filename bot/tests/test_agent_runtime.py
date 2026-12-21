@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from claude_assistant.features import default_features, harness_of
 from claude_assistant.providers import authentication_message
 from claude_assistant.idle_compaction import Compacted
 from claude_assistant.turn_events import Narration, TurnResult
@@ -1131,6 +1132,7 @@ async def test_each_process_is_built_for_its_conversation(runtime: AgentRuntime)
         return _fake_build(**kwargs)
 
     runtime.builder.mcp_port = 9411
+    runtime.builder.harness = harness_of(default_features(runtime.config))  # as ClaubCore sets it
     with patch("claude_assistant.process_builder.build_agent_process", side_effect=build):
         await runtime.run_turn("main", "a", conv=thread(runtime, 1))
         await runtime.run_turn("main", "b", conv=thread(runtime, 2))

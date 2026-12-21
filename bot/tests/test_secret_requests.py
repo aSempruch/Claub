@@ -154,7 +154,7 @@ def test_a_label_is_one_short_line(h) -> None:
 
 def _embedded(h):
     auth = harness_auth()
-    app = combine_mcp_apps(None, auth=auth, secret=secret_endpoint(
+    app = combine_mcp_apps([], auth=auth, secret=secret_endpoint(
         auth, lambda conv: "main" if h.store.conversations.get(conv) else None, lambda: h.core.secrets.ask))
     return auth, app
 
