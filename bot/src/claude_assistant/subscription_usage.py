@@ -20,7 +20,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .providers import FALLBACK, PROVIDERS, WINDOWS, Provider, ProviderUsage, Window
+from . import providers as provider_registry
+from .providers import FALLBACK, WINDOWS, Provider, ProviderUsage, Window
 
 log = logging.getLogger(__name__)
 
@@ -45,7 +46,7 @@ class SubscriptionUsage:
 
 
 def _label(key: str) -> str:
-    return next((p.usage_label for p in PROVIDERS if p.usage_key == key), key.title())
+    return next((p.usage_label for p in provider_registry.PROVIDERS if p.usage_key == key), key.title())
 
 
 def _windows_from_dict(data: dict) -> dict[str, Window]:
@@ -96,12 +97,14 @@ class UsageTracker:
     change. What the file holds of another provider is dropped, and its events are ignored."""
 
     def __init__(self, path: Path, clock: Callable[[], float] = time.time,
-                 providers: tuple[Provider, ...] = PROVIDERS) -> None:
+                 providers: tuple[Provider, ...] | None = None) -> None:
         self.path = path
         self._clock = clock
+        # None: every provider (``PROVIDERS``).
+        providers = provider_registry.PROVIDERS if providers is None else providers
         self._enabled = providers
         self.latest, self._providers = _load(path)
-        left_out = [] if providers == PROVIDERS else [
+        left_out = [] if providers == provider_registry.PROVIDERS else [
             key for key in self._providers if key not in {p.usage_key for p in providers}]
         for key in left_out:
             del self._providers[key]

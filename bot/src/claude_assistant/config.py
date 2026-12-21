@@ -11,7 +11,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import yaml
 
 from claude_assistant.instructions import skill_metadata
-from claude_assistant.providers import FALLBACK, PROVIDERS, Provider, choose, listing_order, named, refusal
+import claude_assistant.providers as provider_registry
+from claude_assistant.providers import FALLBACK, Provider, choose, listing_order, named, refusal
 from claude_assistant.quiet_hours import QuietHours
 
 log = logging.getLogger(__name__)
@@ -206,7 +207,7 @@ class AssistantConfig:
     # sends it to a new conversation in the default topic.
     router_enabled: bool = True
     # claub.yaml's providers: the CLIs this instance runs conversations on. A model of any other is refused.
-    providers: tuple[Provider, ...] = PROVIDERS
+    providers: tuple[Provider, ...] = field(default_factory=lambda: provider_registry.PROVIDERS)
 
 
 # ``voice_models``' keys: each provider's (``Provider.voice_model_keys``).
@@ -256,7 +257,7 @@ def load_config(path: Path) -> AssistantConfig:
         return value
 
     allowed_user_ids = set(raw.get("allowed_user_ids") or [])
-    providers = choose(raw["providers"], "providers") if "providers" in raw else PROVIDERS
+    providers = choose(raw["providers"], "providers") if "providers" in raw else provider_registry.PROVIDERS
     model = validate_model(raw.get("model"))
     problem = refusal(model, providers)
     if problem:

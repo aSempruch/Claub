@@ -20,7 +20,7 @@ All logs follow: `TIMESTAMP LOGGER_NAME LEVEL MESSAGE`
 ## Lifecycle: What Normal Startup Looks Like
 
 ```
-claude_assistant INFO Starting claude-assistant (Discord and the app)  # main.py — bot process begins, naming its connectors
+claude_assistant INFO Starting claude-assistant (Discord and the app)  # instance.py — bot process begins, naming its connectors
 claude_assistant INFO Discord connected as BotName#1234  # discord/connector.py — Discord ready (instances with DISCORD_BOT_TOKEN)
 claude_assistant INFO App connector ready on 0.0.0.0:9420  # app_connector.py — app API serving (app instances)
 claude_assistant INFO Starting MCP server on 127.0.0.1:9400  # claub_core.py — schedule MCP up
@@ -188,7 +188,7 @@ Clean shutdown sequence. All three lines should appear together.
 ## Modules With No Logging
 
 These modules operate silently — failures surface in calling code:
-- `config.py` — YAML parsing (errors bubble to main.py)
+- `config.py` — YAML parsing (errors bubble to instance.py)
 - `discord/router.py` — channel routing (misroutes cause no log, just no response)
 - `session.py` / `schedule_store.py` — atomic JSON persistence
 - `discord/chunker.py` — message splitting

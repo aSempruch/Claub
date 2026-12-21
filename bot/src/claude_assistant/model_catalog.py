@@ -22,7 +22,8 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 
-from .providers import FALLBACK, PROVIDERS, ModelOption, Provider, listing_order, option, provider_for
+from . import providers as provider_registry
+from .providers import FALLBACK, ModelOption, Provider, listing_order, option, provider_for
 
 log = logging.getLogger(__name__)
 
@@ -176,7 +177,7 @@ def _schedule_refresh(timeout: float, providers: Sequence[Provider]) -> None:
 
 
 async def get_models(
-    *, force: bool = False, timeout: float = 30, ttl: float = _CACHE_TTL_S, providers: Sequence[Provider] = PROVIDERS,
+    *, force: bool = False, timeout: float = 30, ttl: float = _CACHE_TTL_S, providers: Sequence[Provider] | None = None,
 ) -> list[ModelOption]:
     """Cached ``list_models()`` for API callers.
 
@@ -184,6 +185,7 @@ async def get_models(
     (triggering a coalesced background refresh) so ``GET /models`` never blocks after the first
     load. Refreshes synchronously on cold start, ``force=True``, or when a provider's sign-in changes.
     """
+    providers = provider_registry.PROVIDERS if providers is None else providers  # None: every provider
     global _cache_lock
     if _cache is None:
         _load_persisted()
@@ -216,9 +218,10 @@ async def get_models(
 
 
 async def warm(
-    *, force: bool = False, timeout: float = 30, ttl: float = _CACHE_TTL_S, providers: Sequence[Provider] = PROVIDERS,
+    *, force: bool = False, timeout: float = 30, ttl: float = _CACHE_TTL_S, providers: Sequence[Provider] | None = None,
 ) -> list[ModelOption]:
     """Warm or refresh the catalog without propagating CLI failures."""
+    providers = provider_registry.PROVIDERS if providers is None else providers  # None: every provider
     try:
         return await get_models(force=force, timeout=timeout, ttl=ttl, providers=providers)
     except asyncio.CancelledError:
@@ -229,9 +232,10 @@ async def warm(
 
 
 async def refresh_forever(
-    *, interval: float = _CACHE_TTL_S, timeout: float = 30, providers: Sequence[Provider] = PROVIDERS,
+    *, interval: float = _CACHE_TTL_S, timeout: float = 30, providers: Sequence[Provider] | None = None,
 ) -> None:
     """Refresh the model catalog once at startup and periodically thereafter."""
+    providers = provider_registry.PROVIDERS if providers is None else providers  # None: every provider
     try:
         # Force one background refresh on startup to pick up any upgraded CLI models while the
         # persisted catalog is already being served immediately.
@@ -243,8 +247,9 @@ async def refresh_forever(
         return
 
 
-async def list_models(timeout: float = 30, providers: Sequence[Provider] = PROVIDERS) -> list[ModelOption]:
+async def list_models(timeout: float = 30, providers: Sequence[Provider] | None = None) -> list[ModelOption]:
     """Return available models across *providers* (only their CLIs are run)."""
+    providers = provider_registry.PROVIDERS if providers is None else providers  # None: every provider
     listed = await asyncio.gather(*(_listed(provider, timeout, providers) for provider in listing_order(providers)))
     seen: set[str] = set()
     merged: list[ModelOption] = []

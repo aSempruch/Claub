@@ -66,6 +66,28 @@ def test_claude_is_last_and_the_fallback() -> None:
     assert len({p.name for p in PROVIDERS}) == len(PROVIDERS)
 
 
+def test_register_adds_a_provider_before_claude(monkeypatch, tmp_path) -> None:
+    """An entry point's own CLI: routed, named, listed and allowed by default; Claude Code stays last."""
+    import dataclasses
+
+    from claude_assistant import providers
+    from claude_assistant.config import load_config
+    from claude_assistant.subscription_usage import _label
+
+    monkeypatch.setattr(providers, "PROVIDERS", PROVIDERS)  # put back after the test
+    mine = dataclasses.replace(CODEX, name="mine", cli="mine", prefix="mine/", families=("mine-",),
+                               usage_key="mine", usage_label="Mine")
+    providers.register(mine)
+    assert providers.PROVIDERS == (AGY, CODEX, LOCAL, mine, CLAUDE)
+    assert route("mine-2") == (mine, "mine-2") and route("mine/x") == (mine, "x") and route("opus")[0] is CLAUDE
+    assert named("mine") is mine and listing_order() == (CLAUDE, AGY, CODEX, LOCAL, mine)
+    assert AssistantConfig().providers == providers.PROVIDERS and _label("mine") == "Mine"
+    (tmp_path / "agents.yaml").write_text("model: mine-2\n")
+    assert load_config(tmp_path / "agents.yaml").providers == providers.PROVIDERS
+    with pytest.raises(ValueError, match="mine"):
+        providers.register(mine)
+
+
 def test_named_looks_up_the_stored_backend() -> None:
     assert [named(name) for name in ("claude", "agy", "codex", "local")] == [CLAUDE, AGY, CODEX, LOCAL]
     assert named("gemini") is None and named(None) is None

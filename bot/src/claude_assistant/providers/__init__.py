@@ -16,7 +16,8 @@ provider:
 A ``Provider`` describes one CLI: the model names it claims, its process class, how it lists its
 models and reads its usage, its credential message, one-shot (triage) model and command line, voice
 model keys, built-in tool names and usage-limit notices. Generic modules look a provider up by model
-(``provider_for``) or by its stored name (``named``), or iterate ``PROVIDERS``.
+(``provider_for``) or by its stored name (``named``), or iterate ``PROVIDERS``, which they read when they
+use it: a different entry point may add its own provider before the instance starts (``register``).
 
 Layering: this package imports no process module when it loads; a provider's process class is
 imported when a process is built (``Provider.process_class``), so process modules (and the modules
@@ -264,3 +265,13 @@ from .local import LOCAL  # noqa: E402
 PROVIDERS: tuple[Provider, ...] = (AGY, CODEX, LOCAL, CLAUDE)
 # The provider of a model no other claims, and of the one-shot calls' default model.
 FALLBACK = CLAUDE
+
+
+def register(provider: Provider) -> None:
+    """Add *provider* to ``PROVIDERS``, before the fallback (Claude Code stays last: it runs every model no other
+    provider claims). For a different entry point to call before ``instance.build``; ValueError for a name that is
+    already a provider's."""
+    global PROVIDERS
+    if named(provider.name) is not None:
+        raise ValueError(f"a provider named {provider.name!r} is already registered")
+    PROVIDERS = (*(p for p in PROVIDERS if p is not FALLBACK), provider, FALLBACK)
