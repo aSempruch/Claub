@@ -19,7 +19,7 @@ import { Overlays } from "./Overlays.tsx";
 import { Picker } from "./Picker.tsx";
 import { TopicPane } from "./TopicPane.tsx";
 import { WhichKey } from "./WhichKey.tsx";
-import { MachineIcon, machineAccent } from "./parts.tsx";
+import { MachineIcon, MarkGlyph, machineAccent } from "./parts.tsx";
 
 const WIDE = "(min-width: 980px)";
 
@@ -118,6 +118,7 @@ function ModeTabs() {
         title={`${label} (Shift-H / Shift-L move between tabs; Space m switches)`} onClick={() => app.setMode(mode)}
         onContextMenu={system ? (e) => { e.preventDefault(); topicMenu(app, e, system.id); } : undefined}>
         {icon}<span>{label}</span>
+        {badge.running && <MarkGlyph mark="running" />}
         {badge.needs > 0 && <span class="count">{badge.needs}</span>}
         {badge.needs === 0 && badge.unread && <span class="dot" aria-label="unread" />}
       </button>

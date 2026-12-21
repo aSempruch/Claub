@@ -211,15 +211,17 @@ export function movedMode(modes: Mode[], mode: Mode, step: number): Mode[] {
   return out;
 }
 
-/** What the tab of a mode shows when it is not the one open: how many need Alan, and whether any is unread. */
-export function modeBadge(tree: Tree, mode: Mode): { needs: number; unread: boolean } {
-  let needs = 0, unread = false;
+/** What the tab of a mode shows: how many need Alan, whether any is unread, and whether an agent works there
+ * (the running spinner after its label, like the Android tab bar; Alan, 2026-12-21). */
+export function modeBadge(tree: Tree, mode: Mode): { needs: number; unread: boolean; running: boolean } {
+  let needs = 0, unread = false, running = false;
   for (const c of tree.data.conversations.values()) {
     if (!c.live || tree.modeOf(c.topic_id) !== mode) continue;
+    if (isWorking(c)) running = true;
     if (c.bucket === "needs_you") needs++;
     else if (c.attention === "unread") unread = true;
   }
-  return { needs, unread };
+  return { needs, unread, running };
 }
 
 export function conversationMark(c: Conversation): MarkInfo {
