@@ -180,10 +180,10 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   `typed-during-dictation.test.ts` "queued dictations", `dictate.test.ts` "Dictations, queued",
   `e2e/dictate.spec.ts` (another conversation's mic while one listens). **Enter** (Alan, 2026-12-19; it replaced the bare `d` key of 2026-12-10) in the conversation pane, with no field or button focused,
   starts a dictation into the open conversation (a topic with none open: a new conversation's box); in Home and the topic pane it still opens the row.
-  In the message box **Space** dictates while the box has no text, files picked or not (they go with the words; Alan, 2026-12-21:
-  a message never starts with a space), and Enter there only sends (`MessageBox` `onKeyDown`; not on a touch screen without a keyboard).
-  While one listens, Space or Enter anywhere (Ask's dialog too) is Stop and send, unless a field (a message typed meanwhile) or a focused button (Cancel) has the keys
-  (`DictationBar` catches them before the keys engine, where Space is the leader; `e2e/dictate.spec.ts` "Enter …", "Space …"). A dropped socket keeps the words, audio waits in the page (up to
+  In the message box Enter dictates too while the box is empty (no text, no files: `MessageBox` `onKeyDown`), and sends otherwise.
+  While one listens, Enter anywhere (Ask's dialog too) is Stop and send, unless a field (a message typed meanwhile) or a focused button (Cancel) has the keys
+  (`DictationBar` catches it before the keys engine; `e2e/dictate.spec.ts` "Enter …"). Space is the leader everywhere, never a dictation key
+  (Alan tried Space in the box on 2026-12-21 and went back: one key, one meaning). A dropped socket keeps the words, audio waits in the page (up to
   ten minutes) and a new socket is opened with backoff; with `dictate_resume` every socket names the
   dictation (`?dictation=<id>`) and Claub's text replaces what was shown; a drop after Stop asks for the
   final again for up to four minutes, then sends what is known with "[dictation cut short: …]". A browser
