@@ -5,11 +5,38 @@ import { ApiError, NetworkError } from "../data/api.ts";
 import { deviceId, disablePush, enablePush, pushState } from "../push.ts";
 import { useApp } from "./hooks.ts";
 import { EffortChoices, ModelLabel } from "./ModelChoices.tsx";
+import { movedMode } from "../model/tree.ts";
 
 const CONNECTION: Record<string, string> = {
   starting: "Starting", connecting: "Connecting", online: "Connected", offline: "Offline: showing what is stored on this device",
   signed_out: "Signed out", too_old: "This build is too old for the server",
 };
+
+/**
+ * Settings' Home tabs (2.45): the tabs in their order, each with left and right, saved on the server so the Android app
+ * shows them in the same order (Alan, 2026-12-21). Only there while the instance has machine tabs.
+ */
+function TabOrder() {
+  const app = useApp();
+  if (!app.tree.hasSystem() || !app.store.settings?.tab_order) return null;
+  const modes = app.tree.modes();
+  return (
+    <>
+      <div class="section">Tabs</div>
+      {modes.map((mode, i) => (
+        <div class="kv tab-order" key={mode} data-mode={mode}>
+          <span>{app.tree.systemTopic(mode)?.title ?? "Agents"}</span>
+          <span class="choices">
+            <button class="pill small" aria-label={`Move ${mode} left`} title="Move left" disabled={i === 0}
+              onClick={() => app.setTabOrder(movedMode(modes, mode, -1))}>←</button>
+            <button class="pill small" aria-label={`Move ${mode} right`} title="Move right" disabled={i === modes.length - 1}
+              onClick={() => app.setTabOrder(movedMode(modes, mode, 1))}>→</button>
+          </span>
+        </div>
+      ))}
+    </>
+  );
+}
 
 /**
  * Settings' pinned models (2.24): the pinned ones, the rest behind "More models" like every picker; expanded,
@@ -134,6 +161,7 @@ export function Settings() {
           <div class="kv"><span>Relative row numbers</span><span class="choices">
             <button class={"pill small" + (app.saved.numbers ? " primary" : "")} onClick={() => app.act("numbers")}>{app.saved.numbers ? "on" : "off"}</button>
           </span></div>
+          <TabOrder />
           <div class="section">Notifications</div>
           <div class="kv" data-push={push.on ? "on" : "off"}><span>This browser</span><span>{push.text}{" "}
             {push.canEnable && <button class="pill small" onClick={() => change(() => enablePush(app.api))}>Turn on</button>}

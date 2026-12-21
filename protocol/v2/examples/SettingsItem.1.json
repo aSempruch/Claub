@@ -25,6 +25,7 @@
       "gemini-4-neon": "high",
       "opus": "medium"
     },
+    "tab_order": [],
     "seq": 4001
   }
 }

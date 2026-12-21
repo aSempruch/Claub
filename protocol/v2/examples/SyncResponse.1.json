@@ -477,6 +477,7 @@
       "gemini-4-neon"
     ],
     "model_efforts": {},
+    "tab_order": [],
     "seq": 4001
   },
   "call": null,

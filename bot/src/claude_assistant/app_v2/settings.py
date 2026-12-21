@@ -68,11 +68,12 @@ class SettingsRoutes:
         null key back to its default), ``default_ceiling``, the loudest step of a topic whose
         chain sets none (every topic's ``resolved.ceiling`` follows it), ``pinned_models`` (2.24; null
         restores the default), which ``GET /models`` lists first and marks, and ``model_efforts`` (2.27;
-        merged per model id, null clears a model's default)."""
+        merged per model id, null clears a model's default), and ``tab_order`` (2.45; Home's tabs in Alan's order,
+        the whole list, the same on every client)."""
         body = await read_body(request)
         try:
             settings = await self.core.reach_engine.update_settings(
-                {k: body[k] for k in ("quiet_hours", "escalation", "default_ceiling", "pinned_models", "model_efforts") if k in body})
+                {k: body[k] for k in ("quiet_hours", "escalation", "default_ceiling", "pinned_models", "model_efforts", "tab_order") if k in body})
         except ValueError as exc:
             raise Refusal(400, "bad_request", f"{exc}.") from None
         if self.v2.defaults["ceiling"] != settings.default_ceiling.label:

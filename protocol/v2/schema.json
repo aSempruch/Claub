@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 44
+    "minor": 45
   },
   "$defs": {
     "Step": {
@@ -1664,6 +1664,13 @@
           "description": "Default effort level per model id (e.g. `{\"gemini-4-neon\": \"high\", \"opus\": \"medium\"}`), used when no conversation effort is set and either the conversation overrode the model or no topic effort is set. Added in 2.27 (an older server leaves it out).",
           "type": "object",
           "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tab_order": {
+          "description": "Home's tabs in the user's order, the same on every client: tab ids, `agents` for the agents' tab and a machine's name (`Topic.machine`) for its tab. A tab not in it (a new machine) goes after those that are, in its default place among them; an id no tab has is ignored. Empty until the user reorders. Added in 2.45 (an older server leaves it out: use the default order).",
+          "type": "array",
+          "items": {
             "type": "string"
           }
         }
@@ -4327,6 +4334,16 @@
               "string",
               "null"
             ]
+          }
+        },
+        "tab_order": {
+          "description": "Home's tabs in this order from now on (the whole list; at most 50 ids, duplicates dropped); null clears it. Added in 2.45.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
           }
         }
       },

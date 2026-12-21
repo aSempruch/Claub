@@ -34,7 +34,7 @@ from claude_assistant.store.topics import PALETTE, Sourced, Topic, resolve_sourc
 from claude_assistant.subagents import card_json
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 44}
+PROTOCOL = {"major": 2, "minor": 45}
 # Upload limits (the app connector enforces them).
 LIMITS = {"upload_bytes": 20 * 1024 * 1024, "message_files": 8, "message_bytes": 32 * 1024 * 1024}
 # Origins on the wire; the store's ``agent`` and ``api`` (old archives) show as chat.
@@ -351,6 +351,7 @@ class Wire:
                 "default_ceiling": settings.default_ceiling.label if settings is not None else DEFAULT_CEILING,
                 "pinned_models": list(settings.pinned_models if settings is not None else DEFAULT_PINNED_MODELS),
                 "model_efforts": dict(settings.model_efforts) if settings is not None else {},
+                "tab_order": list(settings.tab_order) if settings is not None else [],
                 "seq": row[1] if row else 0}
 
     def push_json(self) -> dict:

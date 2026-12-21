@@ -400,6 +400,12 @@ export class App {
     this.redraw();
   }
 
+  /** Home's tabs in this order on every client (`Settings.tab_order`, 2.45; Alan, 2026-12-21). */
+  setTabOrder(modes: Mode[]): void {
+    this.requests.patchSettings({ tab_order: modes })
+      .catch((e) => this.say(`Couldn't reorder the tabs: ${e instanceof Error ? e.message : String(e)}`));
+  }
+
   /** Opening something of the other mode (a push, search, a link) switches Home to it. */
   private following: { kind: "c" | "t"; id: string } | null = null;
 

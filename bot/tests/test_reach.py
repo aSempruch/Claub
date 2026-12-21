@@ -23,7 +23,7 @@ REMINDER_KEYS = {
     "id", "agent", "conversation_id", "text", "reminder", "step", "top_step", "state",
     "snoozed_until", "next_escalation_at", "created_at", "updated_at", "outcomes",
 }
-SETTINGS_KEYS = {"quiet_hours", "escalation", "default_ceiling", "pinned_models", "model_efforts"}
+SETTINGS_KEYS = {"quiet_hours", "escalation", "default_ceiling", "pinned_models", "model_efforts", "tab_order"}
 NY = ZoneInfo("America/New_York")
 T0 = datetime(2026, 11, 9, 12, 0, tzinfo=NY).timestamp()  # a Monday noon, outside any quiet hours
 

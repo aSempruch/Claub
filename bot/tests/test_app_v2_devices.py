@@ -194,6 +194,31 @@ def test_patch_settings_chooses_the_pinned_models_which_models_lists_first(h, mo
     assert back.json()["pinned_models"] == ["opus", "sonnet", "gemini-4-neon"]
 
 
+def test_patch_settings_sets_tab_order_for_every_client(h) -> None:
+    """``tab_order`` (2.45): Home's tabs in Alan's order, kept on the server so every client shows them alike;
+    duplicates dropped, null clears, a bad value is 400, and the change reaches the feed."""
+    assert h.get("/settings").json()["tab_order"] == []
+    before = h.get("/sync").json()["settings"]["seq"]
+
+    r = h.client.patch("/app/v2/settings", json={"tab_order": ["playground", "agents", "playground", " stas "]},
+                       headers=h.headers)
+    assert r.status_code == 200, r.text
+    v2_valid("Settings", r.json())
+    assert r.json()["tab_order"] == ["playground", "agents", "stas"]
+    assert r.json()["seq"] > before
+    assert h.get("/sync").json()["settings"]["tab_order"] == ["playground", "agents", "stas"]
+
+    # Another key's patch leaves it alone.
+    assert h.client.patch("/app/v2/settings", json={"default_ceiling": "nag"}, headers=h.headers).json()["tab_order"] \
+        == ["playground", "agents", "stas"]
+
+    for bad in ("agents", [1], [""], [f"m{i}" for i in range(51)]):
+        refused = h.client.patch("/app/v2/settings", json={"tab_order": bad}, headers=h.headers)
+        assert refused.status_code == 400 and refused.json()["error"] == "bad_request", bad
+
+    assert h.client.patch("/app/v2/settings", json={"tab_order": None}, headers=h.headers).json()["tab_order"] == []
+
+
 def test_patch_settings_sets_model_efforts_and_runtime_applies_them(h) -> None:
     """``model_efforts`` (2.27): merged per model id, null clears, validated, and resolved by AgentRuntime."""
     from claude_assistant.model_choice import model_default_effort, resolve_effort

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RECENT_S, RECENT_STEP, Tree, conversationMark, homeRows, isFolded, modeBadge, topicRows, treeConversations, type Data } from "../src/model/tree.ts";
+import { RECENT_S, RECENT_STEP, Tree, conversationMark, homeRows, isFolded, modeBadge, movedMode, orderModes, topicRows, treeConversations, type Data } from "../src/model/tree.ts";
 import { ago, fuzzy } from "../src/model/fmt.ts";
 import { conversation, reminder, topic } from "./fixtures.ts";
 
@@ -305,6 +305,24 @@ describe("the machine's tab (2.15; system mode since 2.8)", () => {
     expect(keys(homeRows(tree, { folds: {}, showClosed: false, mode: "playground" }))).not.toContain("rec:ux");
     expect(tree.path("app").map((s) => s.id)).toEqual(["app"]);
     expect(modeBadge(tree, "smedia-faculty")).toEqual({ needs: 1, unread: false });
+  });
+
+  it("orders the tabs as Settings.tab_order says (2.45), a tab it leaves out after the rest, an unknown id ignored", () => {
+    const d = systemData();
+    const smf = { ...topic("smf", "root", { position: 4 }), machine: "smedia-faculty" };
+    d.topics.set(smf.id, smf);
+    expect(new Tree(d).modes()).toEqual(["agents", "playground", "smedia-faculty"]);
+    const settings = { tab_order: ["smedia-faculty", "gone", "agents"] } as unknown as Data["settings"];
+    expect(new Tree({ ...d, settings }).modes()).toEqual(["smedia-faculty", "agents", "playground"]);
+    expect(orderModes(["a", "b", "c"], [])).toEqual(["a", "b", "c"]);
+    expect(orderModes(["a", "b", "c", "d"], ["c"])).toEqual(["c", "a", "b", "d"]);
+  });
+
+  it("moves a tab one place, an end staying put", () => {
+    expect(movedMode(["a", "b", "c"], "b", -1)).toEqual(["b", "a", "c"]);
+    expect(movedMode(["a", "b", "c"], "b", 1)).toEqual(["a", "c", "b"]);
+    expect(movedMode(["a", "b", "c"], "a", -1)).toEqual(["a", "b", "c"]);
+    expect(movedMode(["a", "b", "c"], "x", 1)).toEqual(["a", "b", "c"]);
   });
 
   it("badges a mode with what needs Alan there and whether anything is unread", () => {

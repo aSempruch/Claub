@@ -76,6 +76,32 @@ test("each machine has its own tab; Shift-L walks them in order and a conversati
   await expect(tabs.getByRole("tab", { name: "sMedia Faculty" })).toHaveAttribute("aria-selected", "true");
 });
 
+// Alan, 2026-12-21: the tabs' order is his, the same on every client (Settings.tab_order, 2.45).
+test("the tabs reorder by dragging one onto another or in Settings, kept on the server", async ({ page }) => {
+  await seedSmall();
+  await control.machine("playground", "Playground");
+  await control.machine("smedia-faculty", "sMedia Faculty");
+  await open(page, "/");
+  const tabs = page.getByRole("tablist", { name: "Mode" });
+  await expect(tabs.getByRole("tab")).toHaveText(["Agents", "Playground", "sMedia Faculty"]);
+
+  // drag sMedia Faculty onto Agents' left half: it goes first
+  await tabs.getByRole("tab", { name: "sMedia Faculty" }).dragTo(tabs.getByRole("tab", { name: "Agents" }), { targetPosition: { x: 3, y: 10 } });
+  await expect(tabs.getByRole("tab")).toHaveText(["sMedia Faculty", "Agents", "Playground"]);
+  expect((await control.get("/settings")).tab_order).toEqual(["smedia-faculty", "agents", "playground"]);
+
+  // Settings moves one at a time
+  await keys(page, "Escape");
+  await page.locator("body").click({ position: { x: 5, y: 600 } });
+  await keys(page, "Space", "u", "s");
+  await page.getByRole("button", { name: "Move playground left" }).click();
+  await expect(tabs.getByRole("tab")).toHaveText(["sMedia Faculty", "Playground", "Agents"]);
+
+  // another client's order arrives with the feed
+  await control.patch("/settings", { tab_order: ["agents", "playground"] });
+  await expect(tabs.getByRole("tab")).toHaveText(["Agents", "Playground", "sMedia Faculty"]);
+});
+
 test("without a machine there are no tabs", async ({ page }) => {
   await seedSmall();
   await open(page, "/");

@@ -202,6 +202,9 @@ class Settings:
     pinned_models: tuple[str, ...] = DEFAULT_PINNED_MODELS
     # Default effort level per model id (protocol 2.27's ``Settings.model_efforts``).
     model_efforts: dict[str, str] = field(default_factory=dict)
+    # Home's tabs in Alan's order, as tab ids ("agents", a machine's name), the same on every client
+    # (protocol 2.45's ``Settings.tab_order``); a tab not in it goes after the ones that are.
+    tab_order: tuple[str, ...] = ()
 
     def to_json(self) -> dict:
         """As the settings row keeps them."""
@@ -211,6 +214,7 @@ class Settings:
             "default_ceiling": self.default_ceiling.label,
             "pinned_models": list(self.pinned_models),
             "model_efforts": dict(self.model_efforts),
+            "tab_order": list(self.tab_order),
         }
 
     @classmethod
@@ -239,11 +243,14 @@ class Settings:
             out.pinned_models = _pinned_models(patch["pinned_models"])
         if "model_efforts" in patch:
             out.model_efforts = _merge_model_efforts(self.model_efforts, patch["model_efforts"])
+        if "tab_order" in patch:
+            out.tab_order = _tab_order(patch["tab_order"])
         return out
 
 
 MAX_PINNED_MODELS = 20
 MAX_MODEL_EFFORTS = 50
+MAX_TABS = 50
 
 
 def _merge_model_efforts(current: dict[str, str], value: object) -> dict[str, str]:
@@ -278,6 +285,18 @@ def _pinned_models(value: object) -> tuple[str, ...]:
     out = tuple(dict.fromkeys(v.strip() for v in value))
     if len(out) > MAX_PINNED_MODELS:
         raise ValueError(f"pinned_models takes at most {MAX_PINNED_MODELS} models")
+    return out
+
+
+def _tab_order(value: object) -> tuple[str, ...]:
+    """``tab_order`` from a patch: tab ids in order, duplicates dropped; null clears it (the default order)."""
+    if value is None:
+        return ()
+    if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() and len(v) <= 200 for v in value):
+        raise ValueError(f"tab_order must be a list of tab ids or null, got {value!r}")
+    out = tuple(dict.fromkeys(v.strip() for v in value))
+    if len(out) > MAX_TABS:
+        raise ValueError(f"tab_order takes at most {MAX_TABS} tabs")
     return out
 
 

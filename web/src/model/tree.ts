@@ -1,6 +1,6 @@
 // The tree as the screens need it: children in order, each topic's colour, the strongest mark
 // below a topic, and the rows of Home and of a Topic. Pure functions of the store's contents.
-import { decode, type Conversation, type PathSegment, type Pin, type Reminder, type Schedule, type Topic, type TopicColor } from "@protocol";
+import { decode, type Conversation, type PathSegment, type Pin, type Reminder, type Schedule, type Settings, type Topic, type TopicColor } from "@protocol";
 
 export type Mark = "needs_you" | "running" | "unread" | "waiting" | "none";
 
@@ -19,6 +19,8 @@ export interface Data {
   reminders: Map<string, Reminder>;
   schedules: Map<string, Schedule>;
   pins: Pin[];
+  /** The instance settings, for Home's tab order (2.45); absent in tests that need none. */
+  settings?: Settings | null;
 }
 
 export class Tree {
@@ -169,9 +171,10 @@ export class Tree {
     return this.machineTopics().length > 0;
   }
 
-  /** Home's tabs, left to right: the agents, then each machine's (in its top-level topic's sibling order). */
+  /** Home's tabs, left to right: in the order Alan set (`Settings.tab_order`, 2.45, the same on every client), else
+   * the agents, then each machine's (in its top-level topic's sibling order). */
   modes(): Mode[] {
-    return ["agents", ...this.machineTopics().map((t) => t.machine!)];
+    return orderModes(["agents", ...this.machineTopics().map((t) => t.machine!)], this.data.settings?.tab_order ?? []);
   }
 
   /** A machine tab's topic: the machine's top-level topic, which the tab is (named after it, its children the tab's
@@ -188,6 +191,25 @@ export class Tree {
 
 /** Home's tabs: "agents" (the regular agents) or a machine's name (`Topic.machine`), one tab per machine. */
 export type Mode = string;
+
+/** *modes* in *order* (`Settings.tab_order`): the ones it places in its order, then any it does not (a new machine) in
+ * their own order after them, as the Android app's `orderTabs` does. An id no tab has is ignored. */
+export function orderModes(modes: Mode[], order: readonly string[]): Mode[] {
+  if (order.length === 0) return modes;
+  const rank = new Map(order.map((id, i) => [id, i]));
+  return modes.map((m, i) => ({ m, i })).sort((a, b) =>
+    (rank.get(a.m) ?? Infinity) - (rank.get(b.m) ?? Infinity) || a.i - b.i).map((x) => x.m);
+}
+
+/** *modes* with *mode* moved *step* places (-1 left, +1 right), as the whole order to save; unchanged at an end. */
+export function movedMode(modes: Mode[], mode: Mode, step: number): Mode[] {
+  const at = modes.indexOf(mode), to = at + step;
+  if (at < 0 || to < 0 || to >= modes.length) return modes;
+  const out = [...modes];
+  out.splice(at, 1);
+  out.splice(to, 0, mode);
+  return out;
+}
 
 /** What the tab of a mode shows when it is not the one open: how many need Alan, and whether any is unread. */
 export function modeBadge(tree: Tree, mode: Mode): { needs: number; unread: boolean } {

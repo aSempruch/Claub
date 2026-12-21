@@ -10,6 +10,7 @@ import { presenceTracker } from "../model/presence.ts";
 import { CallBar } from "./CallBar.tsx";
 import { labelBoxes, paintFlash } from "./flash.ts";
 import { ConversationPane } from "./Conversation.tsx";
+import type { App } from "./app.ts";
 import { useApp } from "./hooks.ts";
 import { Home, UsageMeter, topicMenu } from "./Home.tsx";
 import { Agents, Keyboard } from "./icons.tsx";
@@ -56,6 +57,50 @@ function FlashLayer() {
   );
 }
 
+/** The tab being dragged; a drop on another tab puts it there (its left half before that tab, its right half after). */
+let draggingTab: Mode | null = null;
+
+/** Drag a tab onto another to reorder them, on every client (`Settings.tab_order`, 2.45; Alan, 2026-12-21). */
+function tabDrag(app: App, mode: Mode) {
+  const clear = (el: HTMLElement) => el.classList.remove("drop-before", "drop-after");
+  const right = (e: DragEvent) => {
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return e.clientX > box.left + box.width / 2;
+  };
+  const target = (e: DragEvent): Mode[] | null => {
+    if (!draggingTab || draggingTab === mode) return null;
+    const order = app.tree.modes().filter((m) => m !== draggingTab);
+    order.splice(order.indexOf(mode) + (right(e) ? 1 : 0), 0, draggingTab);
+    return order.join("\n") === app.tree.modes().join("\n") ? null : order;
+  };
+  return {
+    draggable: app.wide,
+    onDragStart: (e: DragEvent) => {
+      draggingTab = mode;
+      e.dataTransfer?.setData("text/plain", mode);
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+    },
+    onDragEnd: () => { draggingTab = null; },
+    onDragOver: (e: DragEvent) => {
+      const el = e.currentTarget as HTMLElement;
+      if (!target(e)) return clear(el);
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      el.classList.toggle("drop-after", right(e));
+      el.classList.toggle("drop-before", !right(e));
+    },
+    onDragLeave: (e: DragEvent) => clear(e.currentTarget as HTMLElement),
+    onDrop: (e: DragEvent) => {
+      clear(e.currentTarget as HTMLElement);
+      const order = target(e);
+      draggingTab = null;
+      if (!order) return;
+      e.preventDefault();
+      app.setTabOrder(order);
+    },
+  };
+}
+
 /** The top tabs (2.8): the regular agents, and system mode. Only there while the instance has a system topic.
  * The subscription usage meter lives in the strip, so it takes no room in Home's header, at its right end
  * (Alan, 2026-12-15; on a phone too since 2026-12-17). */
@@ -67,7 +112,8 @@ function ModeTabs() {
     const badge = mode === open ? null : modeBadge(app.tree, mode);
     const system = app.tree.systemTopic(mode);
     return (
-      <button role="tab" key={mode} class={"modetab " + (system ? "system" : "agents") + (mode === open ? " open" : "")} aria-selected={mode === open}
+      <button role="tab" key={mode} data-mode={mode} class={"modetab " + (system ? "system" : "agents") + (mode === open ? " open" : "")} aria-selected={mode === open}
+        {...tabDrag(app, mode)}
         style={system ? machineAccent(app.tree.color(system)) : undefined}
         title={`${label} (Shift-H / Shift-L move between tabs; Space m switches)`} onClick={() => app.setMode(mode)}
         onContextMenu={system ? (e) => { e.preventDefault(); topicMenu(app, e, system.id); } : undefined}>
@@ -80,8 +126,10 @@ function ModeTabs() {
   return (
     <nav class="modetabs">
       <div class="modetablist" role="tablist" aria-label="Mode">
-        {tab("agents", "Agents", <Agents size={15} />)}
-        {app.tree.machineTopics().map((t) => tab(t.machine!, t.title, <MachineIcon topic={t} size={15} />))}
+        {app.tree.modes().map((mode) => {
+          const t = app.tree.systemTopic(mode);
+          return t ? tab(mode, t.title, <MachineIcon topic={t} size={15} />) : tab(mode, "Agents", <Agents size={15} />);
+        })}
       </div>
       <UsageMeter app={app} />
     </nav>

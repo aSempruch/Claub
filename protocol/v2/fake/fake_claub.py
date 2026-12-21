@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 44}
+PROTOCOL = {"major": 2, "minor": 45}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
@@ -250,7 +250,7 @@ class State:
         self.pins: dict[str, Any] = {"items": [], "seq": seq}
         self.settings: dict[str, Any] = {"quiet_hours": None, "escalation": dict(ESCALATION),
                                          "default_ceiling": "nag", "pinned_models": list(DEFAULT_PINNED_MODELS),
-                                         "model_efforts": {}, "seq": seq}
+                                         "model_efforts": {}, "tab_order": [], "seq": seq}
         self.devices: dict[str, dict] = {}
         self.presence: dict[tuple, dict] = {}  # (socket, device id) -> its last presence frame
         # The newest message held in each conversation while Alan is active on it.
@@ -2265,6 +2265,12 @@ async def patch_settings(request: web.Request) -> web.Response:
     if pins is not None and (not isinstance(pins, list) or not all(isinstance(v, str) and v.strip() for v in pins)
                              or len(set(pins)) > 20):
         raise Refusal(400, "bad_request", "pinned_models must be a list of model names or null")
+    tabs = body.get("tab_order")
+    if tabs is not None and (not isinstance(tabs, list) or not all(isinstance(v, str) and v.strip() for v in tabs)
+                             or len(set(tabs)) > 50):
+        raise Refusal(400, "bad_request", "tab_order must be a list of tab ids or null")
+    if "tab_order" in body:
+        s.settings["tab_order"] = [] if tabs is None else list(dict.fromkeys(v.strip() for v in tabs))
     if "pinned_models" in body:
         s.settings["pinned_models"] = list(DEFAULT_PINNED_MODELS) if pins is None else list(dict.fromkeys(v.strip() for v in pins))
     if "model_efforts" in body:

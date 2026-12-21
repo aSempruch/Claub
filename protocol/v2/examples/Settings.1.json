@@ -22,5 +22,9 @@
     "gemini-4-neon": "high",
     "opus": "medium"
   },
+  "tab_order": [
+    "agents",
+    "playground"
+  ],
   "seq": 4001
 }
