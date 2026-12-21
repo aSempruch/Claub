@@ -126,14 +126,12 @@ export function MessageBox(props: { app: App; convId: string }) {
         onKeyDown={(e) => {
           if (e.isComposing) return;
           // On a touch screen without a keyboard's Shift, Return is a new line and the send button sends.
-          // Space in a box with no text dictates, files picked or not: they go with the words (Alan, 2026-12-21; it
-          // replaced Enter in an empty box, which now only sends). A message never starts with a space.
-          if (e.key === " " && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && mic && !text.trim() && !touchTyping(app)) {
+          if (e.key === "Enter" && !e.shiftKey && !touchTyping(app)) {
             e.preventDefault();
-            if (!app.dictations.starting) app.dictate(convId);
-          } else if (e.key === "Enter" && !e.shiftKey && !touchTyping(app)) {
-            e.preventDefault();
-            send();
+            // An empty box (no text, no files) dictates, as Enter outside it does (Alan, 2026-12-19).
+            if (mic && !text.trim() && picked.length === 0) {
+              if (!app.dictations.starting) app.dictate(convId);
+            } else send();
           } else if (e.key === "Escape" || (e.ctrlKey && (e.key === "[" || e.key === "k"))) {
             e.preventDefault();
             e.stopPropagation();

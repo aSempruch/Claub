@@ -210,13 +210,11 @@ test("Enter in the conversation starts a dictation and stops it (Stop and send),
   await expect(bar(page)).toHaveCount(0);
   await expect(row(page, "conv", TRANSCRIPT).first()).toBeVisible();
 
-  // in the box with no text, Space dictates and Space sends it (Alan, 2026-12-21); Enter there only sends
+  // in the box with nothing in it (no text, no files), Enter dictates too
   await page.locator("#message-box").focus();
   await keys(page, "Enter");
-  await expect(bar(page)).toHaveCount(0);
-  await keys(page, "Space");
   await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind me/);
-  await keys(page, "Space");
+  await keys(page, "Enter");
   await expect(bar(page)).toHaveCount(0);
   await expect.poll(async () => ((await control.get(`/conversations/${s.plan.id}/messages`)).messages as { role: string; text: string }[])
     .filter((m) => m.role === "user" && m.text === TRANSCRIPT).length).toBe(2);
@@ -232,33 +230,6 @@ test("Enter in the box with a file picked sends the file, not a dictation", asyn
   await page.locator("#message-box").focus();
   await keys(page, "Enter");
   await expect(page.getByLabel("Files to send")).toHaveCount(0);
-  await expect(bar(page)).toHaveCount(0);
-});
-
-test("Space in the box with a file picked dictates, and the file goes with the words", async ({ page }) => {
-  const s = await seedSmall();
-  await control.post("/_test/voice", { transcript: TRANSCRIPT });
-  await open(page, `/#/c/${s.plan.id}`);
-  await expect(page.locator('[data-pane="conv"] h2')).toHaveText("Plan the week");
-  await page.getByTestId("attach-input").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
-  await expect(page.getByLabel("Files to send").locator(".pickedfile.ready")).toHaveCount(1);
-  await page.locator("#message-box").focus();
-  await keys(page, "Space");
-  await expect(bar(page)).toHaveAttribute("data-heard", /^remind me/);
-  await keys(page, "Space");
-  await expect(bar(page)).toHaveCount(0);
-  await expect.poll(async () => ((await control.get(`/conversations/${s.plan.id}/messages`)).messages as
-    { role: string; text: string; attachments?: unknown[] }[])
-    .filter((m) => m.role === "user" && m.text === TRANSCRIPT && (m.attachments?.length ?? 0) === 1).length).toBe(1);
-});
-
-test("a space typed after text stays a space", async ({ page }) => {
-  const s = await seedSmall();
-  await open(page, `/#/c/${s.plan.id}`);
-  await expect(page.locator('[data-pane="conv"] h2')).toHaveText("Plan the week");
-  await page.locator("#message-box").focus();
-  await page.keyboard.type("buy milk");
-  await expect(page.locator("#message-box")).toHaveValue("buy milk");
   await expect(bar(page)).toHaveCount(0);
 });
 
@@ -281,13 +252,8 @@ test("Enter stops a listening dictation and sends it, unless a field or a button
   await page.keyboard.press("Enter");
   await expect(bar(page)).toHaveCount(0);
   await expect(row(page, "conv", TRANSCRIPT).first()).toBeVisible();
-  // Space stops and sends too
-  await page.getByRole("button", { name: "Dictate" }).click();
-  await expect(bar(page)).toHaveAttribute("data-heard", /^remind me/);
-  await page.keyboard.press("Space");
-  await expect(bar(page)).toHaveCount(0);
-  await expect.poll(async () => ((await control.get(`/conversations/${s.plan.id}/messages`)).messages as { role: string; text: string }[])
-    .filter((m) => m.role === "user" && m.text === TRANSCRIPT).length).toBe(2);
+  const messages = (await control.get(`/conversations/${s.plan.id}/messages`)).messages;
+  expect(messages.filter((m: { role: string; text: string }) => m.role === "user" && m.text === TRANSCRIPT)).toHaveLength(1);
 });
 
 test("Enter sends Ask's dictation", async ({ page }) => {

@@ -4,7 +4,7 @@
 // box's paperclip). It is always one line high and shows no preview of the words heard (Alan,
 // 2026-12-16: it grew the box and moved the send button); `data-heard` carries the message so far for
 // tests. From Stop and send the box is back and the words wait in the thread ("Transcribing…").
-// Space and Enter are Stop and send too (Alan, 2026-12-21 and 2026-12-19), unless a field or a button has the keys.
+// Enter is Stop and send too (Alan, 2026-12-19), unless a field or a button has the keys.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { App } from "./app.ts";
@@ -66,13 +66,12 @@ export function DictationBar(props: { app: App; box: string; attach?: ComponentC
   const { app, box } = props;
   const d = app.dictations.of(box);
   const listening = d?.state.phase === "listening";
-  // Space (Alan, 2026-12-21: Space starts one in the box, Space sends it) and Enter stop and send, as the button does:
-  // caught before the keys engine (where Space is the leader and Enter opens the row).
+  // Enter stops and sends, as the button does: caught before the keys engine (where Enter opens the row).
   // A field keeps it (a message typed meanwhile is sent by it) and so does a focused button (Cancel cancels).
   useEffect(() => {
     if (!listening) return;
     const enter = (e: KeyboardEvent) => {
-      if ((e.key !== "Enter" && e.key !== " ") || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.repeat) return;
+      if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.repeat) return;
       const target = e.target as HTMLElement | null;
       if (isTyping(target) || target?.closest?.("button, a")) return;
       if (app.dictations.starting) return;
@@ -96,7 +95,7 @@ export function DictationBar(props: { app: App; box: string; attach?: ComponentC
         </div>
       </div>
       {props.attach}
-      <button class="sendbtn" aria-label="Stop and send" title="Stop and send (Space or Enter)" disabled={starting} onClick={() => app.stopDictation()}>
+      <button class="sendbtn" aria-label="Stop and send" title="Stop and send (Enter)" disabled={starting} onClick={() => app.stopDictation()}>
         <Send size={16} />
       </button>
     </div>
@@ -115,7 +114,7 @@ export function MicButton(props: { app: App; box: string }) {
   const typed = !!app.store.drafts.get(box)?.trim();
   return (
     <button class="sendbtn micbtn" aria-label="Dictate" disabled={app.dictations.starting}
-      title={listening ? "Send the dictation running and dictate here" : typed ? "Dictate the rest of the message" : app.attaching.of(box).length ? "Dictate a message to send with the files (Space)" : "Dictate a message (Space)"}
+      title={listening ? "Send the dictation running and dictate here" : typed ? "Dictate the rest of the message" : app.attaching.of(box).length ? "Dictate a message to send with the files" : "Dictate a message"}
       onClick={() => app.dictate(box)}>
       <Mic size={17} />
     </button>
