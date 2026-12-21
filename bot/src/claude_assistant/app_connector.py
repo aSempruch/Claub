@@ -439,6 +439,7 @@ class AppConnector:
                     self._store(endpoint.conversation_id, "notice", f"Call, {minutes} min", notice="call")
                 except Exception:
                     log.exception("Could not note call %s in its conversation", endpoint.call_id)
+                self.title_call(endpoint.agent, endpoint.conversation_id)
 
     async def _stop_ringing(self, call_id: str) -> None:
         try:
@@ -558,6 +559,7 @@ class AppConnector:
         self, agent: str, kind: str, title_source: str, *, conversation_id: str | None = None,
         topic_id: str | None = None, title: str | None = None, start_dir: str | None = None,
         model_override: str | None = None, effort_override: str | None = None, adopt: bool = False,
+        title_later: bool = False,
     ) -> str:
         """A new app conversation under a provisional title; returns its id.
 
@@ -569,16 +571,19 @@ class AppConnector:
         person's new conversation) it takes the agent prepared for its topic
         (``AgentRuntime.prepare``), unless it starts in a directory or on a
         model or effort of its own, which that process was not started with.
+        With *title_later*, *title* is provisional and is not replaced here: a
+        call's conversation is named when the call ends (``title_call``).
         """
         store = self.store
         shown = title or provisional_title(title_source)
+        provisional = title is None or title_later
         with store.transaction():
             if conversation_id is None:
                 topic_id = topic_id or store.topics.id_of(agent)
                 plain = start_dir is None and model_override is None and effort_override is None
                 conversation_id = store.conversations.create(
                     topic_id, kind, link=(self.name, None),
-                    title=shown, title_provisional=title is None, start_dir=start_dir,
+                    title=shown, title_provisional=provisional, start_dir=start_dir,
                     conversation_id=self.core.runtime.claim_prepared(agent, topic_id) if adopt and plain else None,
                 ).id
                 if model_override is not None:
@@ -591,6 +596,17 @@ class AppConnector:
         if title is None:
             self._spawn(self._retitle(agent, conversation_id, title_source))
         return conversation_id
+
+    def title_call(self, agent: str, conversation_id: str) -> None:
+        """A call ended: its conversation, still under its provisional "Call", is named from everything said
+        in it. The whole call, so a false start that opened it does not name it."""
+        conversation = self.store.conversations.get(conversation_id)
+        if conversation is None or not conversation.title_provisional:
+            return
+        lines = [f"{'User' if m.role == 'user' else 'Agent'}: {m.said.strip()}"
+                 for m in self.store.messages.said_in(conversation_id) if m.role in ("user", "agent") and m.said.strip()]
+        if lines:
+            self._spawn(self._retitle(agent, conversation_id, "\n\n".join(lines)))
 
     async def _retitle(self, agent: str, conversation_id: str, title_source: str) -> None:
         if not self.core.config.titles_enabled:

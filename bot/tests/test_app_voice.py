@@ -564,6 +564,64 @@ def test_a_call_that_connected_leaves_a_call_notice(h) -> None:
     assert h.store.conversations.get(conversation).origin == "voice"
 
 
+def _hang_up_after(h, call_id: str, said: list[tuple[str, str]]) -> None:
+    """Answer *call_id*, say *said* ((role, text) pairs) in its conversation, hang up and wait for the end."""
+    conversation = next(c["conversation_id"] for c in h.frames if c["id"] == call_id)
+    with h.audio(call_id) as ws:
+        ws.receive_json()
+        for role, text in said:
+            h.store.messages.record(conversation, role, "voice", said=text)
+        ws.send_text(json.dumps({"type": "hangup"}))
+        ws.receive_json()
+    eventually(lambda: h.core.voice.voice_session is None)
+
+
+def test_a_new_calls_conversation_is_named_from_the_whole_call_once_it_ends(h, monkeypatch) -> None:
+    """"Call" only while the call runs; at its end a title from everything said, so a false start that
+    opened it does not name it."""
+    sources: list[str] = []
+
+    async def title(source, model, providers):
+        sources.append(source)
+        return "Coding Model Fallbacks"
+
+    monkeypatch.setattr("claude_assistant.app_connector.generate_title", title)
+    call_id = h.place()
+    conversation = h.frames[0]["conversation_id"]
+    assert h.store.conversations.get(conversation).title == "Call"
+    _hang_up_after(h, call_id, [("user", "Hello? Can you hear me?"), ("agent", "Yes, I'm here."),
+                                ("user", "Compare pay-as-you-go model providers like OpenRouter.")])
+    eventually(lambda: h.store.conversations.get(conversation).title == "Coding Model Fallbacks")
+    assert not h.store.conversations.get(conversation).title_provisional
+    assert sources == ["User: Hello? Can you hear me?\n\nAgent: Yes, I'm here.\n\n"
+                       "User: Compare pay-as-you-go model providers like OpenRouter."]
+
+
+def test_a_call_with_nothing_said_stays_call(h, monkeypatch) -> None:
+    asked = []
+
+    async def title(source, model, providers):
+        asked.append(source)
+        return "Anything"
+
+    monkeypatch.setattr("claude_assistant.app_connector.generate_title", title)
+    call_id = h.place()
+    conversation = h.frames[0]["conversation_id"]
+    _hang_up_after(h, call_id, [])
+    time.sleep(0.2)
+    assert h.store.conversations.get(conversation).title == "Call" and asked == []
+
+
+def test_a_call_in_a_named_conversation_keeps_its_name(h) -> None:
+    conversation = h.store.conversations.create(h.topic(), "chat", link=("app", None), title="Lisbon trip").id
+    r = h.post("/calls", {"conversation_id": conversation})
+    assert r.status_code == 201, r.text
+    call_id = r.json()["call"]["id"]
+    _hang_up_after(h, call_id, [("user", "Book the flights for Lisbon.")])
+    time.sleep(0.2)
+    assert h.store.conversations.get(conversation).title == "Lisbon trip"
+
+
 def test_decline_during_the_opening_frees_the_slot_at_once(h) -> None:
     """A decline snoozes at once and stops the opening, so the next call can ring without waiting it out."""
     FakeSession.opening_s = 20.0

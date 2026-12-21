@@ -98,7 +98,9 @@ class VoiceRoutes:
         if conversation is not None:
             self.v2.take_message(conversation)
         if conversation is None:
-            made = self.connector._new_conversation(agent, "voice", "Call", topic_id=topic.id, title="Call")
+            # "Call" until the call ends; then it is named from all that was said (``AppConnector.title_call``).
+            made = self.connector._new_conversation(agent, "voice", "Call", topic_id=topic.id, title="Call",
+                                                    title_later=True)
         if voice_model is not None:
             # Kept as the conversation's voice model, as PATCH would: the call starts on it, and so do later ones.
             self.core.runtime.models.set_conversation_voice_model(made or conversation.id, voice_model)
