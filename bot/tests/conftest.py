@@ -29,5 +29,5 @@ def _fresh_mcp_helpers() -> None:
 @pytest.fixture(autouse=True)
 def _auth_accepted() -> Iterator[MagicMock]:
     """main() probes ``claude auth status`` at startup; tests that run main() must not run the real CLI."""
-    with patch("claude_assistant.main.require_auth") as probe:
+    with patch("claude_assistant.instance.require_auth") as probe:
         yield probe

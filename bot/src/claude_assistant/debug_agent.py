@@ -30,7 +30,8 @@ from claude_assistant.claude_process import AgentProcess
 from claude_assistant.config import discover_skills, load_config
 from claude_assistant.features import default_features, harness_of
 from claude_assistant.layout import Layout
-from claude_assistant.main import _resolve_paths, use_claub_tmpdir
+from claude_assistant.instance import _resolve_paths
+from claude_assistant.main import use_claub_tmpdir
 from claude_assistant.store import DB_NAME, SchemaTooNew, SchemaTooOld, Store
 
 log = logging.getLogger("claude_assistant.debug_agent")

@@ -139,3 +139,31 @@ def test_the_built_in_servers_are_the_names_claub_yaml_may_not_use() -> None:
     every = AssistantConfig(app_enabled=True, app_url="https://claub.example")
     assert sorted(s.name for s in harness_of(default_features(every))) == sorted(HARNESS_SERVERS)
     assert {type(f) for f in default_features(AssistantConfig())} >= {Memory, Voice, Topics, Subagents}
+
+
+def _build(monkeypatch, tmp_path, features):
+    from claude_assistant import instance
+
+    monkeypatch.setenv("CLAUB_HOME", str(tmp_path))
+    monkeypatch.delenv("DISCORD_BOT_TOKEN", raising=False)
+    config_dir = tmp_path / "config"
+    config_dir.mkdir(exist_ok=True)
+    (config_dir / "agents.yaml").write_text("app_enabled: true\n")
+    monkeypatch.setattr(instance, "_resolve_paths", lambda: (tmp_path, config_dir))
+    return instance.build(features)
+
+
+def test_an_entry_point_adds_its_own_feature(monkeypatch, tmp_path) -> None:
+    built = _build(monkeypatch, tmp_path, lambda config: [*default_features(config), Extra()])
+    try:
+        assert built.core.feature(Extra) is built.features[-1] and built.core.features == built.features
+        assert "extra" in {s.name for s in built.runtime.builder.harness}
+        assert built.app_port is not None and built.discord_token == ""
+    finally:
+        built.store.close()
+
+
+def test_a_clashing_feature_stops_the_start(monkeypatch, tmp_path, caplog) -> None:
+    with pytest.raises(SystemExit) as exited:
+        _build(monkeypatch, tmp_path, lambda config: [*default_features(config), Extra("memory")])
+    assert exited.value.code == 2 and "Not starting: two features are named 'memory'" in caplog.text

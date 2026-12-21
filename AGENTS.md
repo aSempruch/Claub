@@ -78,7 +78,9 @@ Claude CLI uses its native `~/.claude/` path inside the container. Claub compile
 bot/                              # Python package (discord bot)
   pyproject.toml                  # deps: discord.py, croniter, pyyaml, python-dotenv, fastmcp
   src/claude_assistant/
-    main.py                       # Entry point — resolves paths, builds the core and the Discord connector, runs them
+    main.py                       # The console script: logging, .envrc, CLAUB_TMPDIR and old snapshots, then instance.main()
+    instance.py                   # build(features) — paths, config, lock, integrity, store, runtime and core; run() attaches the connectors
+    features.py                   # Feature, HarnessServer and default_features(config): what an instance runs, chosen once at startup
     claub_config.py               # Validates claub.yaml and builds private runtime config
     config.py                     # Parses generated agent settings into AssistantConfig
     claub_core.py                 # ClaubCore — lifecycle and wiring: connectors, servers, the scheduler and heartbeat loops, turns
@@ -122,7 +124,7 @@ bot/                              # Python package (discord bot)
     presence.py                   # Presence — what each device shows, from its presence frames
     speech.py                     # STT/TTS streams, 16 kHz phone ↔ 48 kHz call frame conversion, MarkerFilter
     dictation.py                  # WS /app/v2/dictate: the composer mic's speech in, Whisper's transcript out (the speech server's /v1/dictate, else claub-stt), nothing stored
-    discord/                      # The Discord connector: main.py builds it, the core reaches it through connector.py
+    discord/                      # The Discord connector: instance.py builds it, the core reaches it through connector.py
       connector.py                # DiscordConnector — channels, threads, webhooks, slash commands, voice channel
       voice.py                    # DiscordVoiceEndpoint — joins the voice channel, passes on allowed users' audio
       activity.py                 # Discord's view of a running turn: tool calls and narration as activity messages
@@ -261,7 +263,7 @@ A **machine** is a computer whose topic tree runs its conversations' `claude` ov
 
 ### App Connector
 
-With `app: {enabled: true}` in the instance's `claub.yaml` (never in a shared base), `main.py` also attaches `AppConnector`, which serves the Claub web and Android apps on `CLAUB_APP_PORT` (default 9420, all interfaces; publish it in the instance's compose file, as Alan's does at `192.168.20.58:9420` on Homelab, where the Cloudflare tunnel reaches it). It is a connector like Discord's: the core runs the turns, the connector stores and shows them; a conversation is the app's when it has an `app` connector link, which names it by its core id. **The wire contract is protocol v2, [`protocol/v2/schema.json`](protocol/v2/README.md)** (served by `app_v2/` under `/app/v2`; there is no other protocol): change the code and the schema together, and land a protocol change in Claub before a client relies on it. Design: `docs/superpowers/specs/2026-11-07-claub-app-and-connectors-design.md`, `docs/superpowers/specs/2026-11-14-app-protocol-v2-design.md`.
+With `app: {enabled: true}` in the instance's `claub.yaml` (never in a shared base), `instance.run` also attaches `AppConnector`, which serves the Claub web and Android apps on `CLAUB_APP_PORT` (default 9420, all interfaces; publish it in the instance's compose file, as Alan's does at `192.168.20.58:9420` on Homelab, where the Cloudflare tunnel reaches it). It is a connector like Discord's: the core runs the turns, the connector stores and shows them; a conversation is the app's when it has an `app` connector link, which names it by its core id. **The wire contract is protocol v2, [`protocol/v2/schema.json`](protocol/v2/README.md)** (served by `app_v2/` under `/app/v2`; there is no other protocol): change the code and the schema together, and land a protocol change in Claub before a client relies on it. Design: `docs/superpowers/specs/2026-11-07-claub-app-and-connectors-design.md`, `docs/superpowers/specs/2026-11-14-app-protocol-v2-design.md`.
 
 - **Environment (deploy side, never the repo):** `CLAUB_APP_PORT` is the listen port. `CLAUB_FCM_CREDENTIALS` is the in-container path of the Firebase service-account JSON; without it push is off (`NoPush`), and a bad file stops startup. Every request is authenticated by Cloudflare Access (`app.access` in `claub.yaml`, `access.py`); there is no bearer token (the conformance server's token auth is built only there).
 - **Surface:** `/app/v2` (`protocol/v2/schema.json`): REST, the `/events` WebSocket (the change feed and ephemeral frames), `/calls/{id}/audio` (a call's 16 kHz mono audio), `/ask` (the side-button quick question: speech in, spoken reply out), `GET /messages/{id}/speech` (2.31: a stored reply spoken in its topic's voice as 16 kHz PCM; the watch app speaks quick commands' replies with it) and `/dictate` (the composer's mic in the Android and web apps: speech in, its transcript out, nothing stored; `dictation.py`); the web app's files after it (`app.web`). Turns start through `ClaubCore.run_conversation_turn`; calls through the core's single voice slot, shared with the Discord voice channel.

@@ -7,7 +7,7 @@ import yaml
 
 from claude_assistant.config import load_config
 from claude_assistant.process_builder import build_agent_process
-from claude_assistant.main import _resolve_paths
+from claude_assistant.instance import _resolve_paths
 
 
 def test_new_config_resolves_to_private_runtime_without_changing_instance(tmp_path, monkeypatch):

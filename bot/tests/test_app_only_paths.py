@@ -16,7 +16,7 @@ LIST = REPO / "scripts" / "homelab" / "app-only-paths"
 PACKAGE = REPO / "bot" / "src" / "claude_assistant"
 # These import listed modules but construct them only with app.enabled (``features``: the Reach and Pages features,
 # which ``default_features`` chooses only with the app).
-GATED = {"main", "claub_core", "features"}
+GATED = {"instance", "claub_core", "features"}
 
 
 def _patterns() -> list[str]:

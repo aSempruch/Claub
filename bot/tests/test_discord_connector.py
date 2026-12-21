@@ -116,7 +116,7 @@ def _main_with_minimal_instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     config_dir = tmp_path / "config"
     config_dir.mkdir()
     (config_dir / "agents.yaml").write_text("app_enabled: false\n")
-    monkeypatch.setattr(main, "_resolve_paths", lambda: (tmp_path, config_dir))
+    monkeypatch.setattr("claude_assistant.instance._resolve_paths", lambda: (tmp_path, config_dir))
     main.main()
 
 
@@ -127,7 +127,7 @@ def test_main_wires_core_and_discord(monkeypatch: pytest.MonkeyPatch, tmp_path: 
         ran["coro"], ran["core"] = coro, coro.cr_frame.f_locals["self"]
         coro.close()
 
-    monkeypatch.setattr("claude_assistant.main.asyncio.run", run)
+    monkeypatch.setattr("claude_assistant.instance.asyncio.run", run)
     _main_with_minimal_instance(monkeypatch, tmp_path)
     assert ran["coro"].__qualname__ == "ClaubCore.run"
     core = ran["core"]
@@ -143,7 +143,7 @@ def test_main_checks_the_databases_before_starting(monkeypatch: pytest.MonkeyPat
         ran["core"] = coro.cr_frame.f_locals["self"]
         coro.close()
 
-    monkeypatch.setattr("claude_assistant.main.asyncio.run", run)
+    monkeypatch.setattr("claude_assistant.instance.asyncio.run", run)
     _main_with_minimal_instance(monkeypatch, tmp_path)
     assert ran["core"].integrity == {}  # the first start creates the database after the check
     ran["core"].runtime.store.close()
@@ -2027,7 +2027,7 @@ def test_main_probes_auth_in_the_loaded_configs_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, _auth_accepted,
 ) -> None:
     from claude_assistant.config import AssistantConfig
-    monkeypatch.setattr("claude_assistant.main.asyncio.run", lambda coro: coro.close())
+    monkeypatch.setattr("claude_assistant.instance.asyncio.run", lambda coro: coro.close())
     _main_with_minimal_instance(monkeypatch, tmp_path)
     (config,), _ = _auth_accepted.call_args
     assert isinstance(config, AssistantConfig)
@@ -2036,7 +2036,7 @@ def test_main_probes_auth_in_the_loaded_configs_environment(
 def test_main_refuses_to_start_on_a_damaged_harness_key(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog,
 ) -> None:
-    monkeypatch.setattr("claude_assistant.main.asyncio.run", lambda coro: coro.close())
+    monkeypatch.setattr("claude_assistant.instance.asyncio.run", lambda coro: coro.close())
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / "harness.key").write_text("not a key")
     with pytest.raises(SystemExit) as exited:
@@ -2111,7 +2111,7 @@ async def test_an_empty_allowed_list_starts_no_discord_voice_call(tmp_path: Path
 def test_main_logs_an_error_for_discord_with_no_allowed_users(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr("claude_assistant.main.asyncio.run", lambda coro: coro.close())
+    monkeypatch.setattr("claude_assistant.instance.asyncio.run", lambda coro: coro.close())
     with caplog.at_level(logging.ERROR, logger="claude_assistant.main"):
         _main_with_minimal_instance(monkeypatch, tmp_path)
     assert any(r.levelno == logging.ERROR and "allowed_user_ids" in r.getMessage() for r in caplog.records)

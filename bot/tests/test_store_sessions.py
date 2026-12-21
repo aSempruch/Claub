@@ -73,7 +73,7 @@ def test_a_crash_after_creating_a_conversation_leaves_it_without_a_session(tmp_p
 
 
 def test_startup_of_a_new_instance_makes_an_empty_database(tmp_path: Path) -> None:
-    from claude_assistant.main import open_instance
+    from claude_assistant.instance import open_instance
     store, _layout = open_instance(tmp_path)
     try:
         assert store.db.schema_version == 25 and store.conversations.count() == 0
@@ -83,7 +83,7 @@ def test_startup_of_a_new_instance_makes_an_empty_database(tmp_path: Path) -> No
 
 
 def test_startup_refuses_a_database_it_cannot_open(tmp_path: Path) -> None:
-    from claude_assistant.main import StartupRefused, open_instance
+    from claude_assistant.instance import StartupRefused, open_instance
     data = tmp_path / "data"
     data.mkdir()
     (data / "claub.sqlite3").write_bytes(b"not a database" * 500)

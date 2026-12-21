@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import pytest
 
+from claude_assistant import instance as instance_module
 from claude_assistant import main as main_module
 from claude_assistant.app_connector import AppConnector, NOTICE_CONVERSATION_TITLE
 from claude_assistant.reach import Step
@@ -40,18 +41,18 @@ def _main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, agents_yaml: str) -> 
     config_dir = tmp_path / "config"
     config_dir.mkdir(exist_ok=True)
     (config_dir / "agents.yaml").write_text(agents_yaml)
-    monkeypatch.setattr(main_module, "_resolve_paths", lambda: (tmp_path, config_dir))
+    monkeypatch.setattr("claude_assistant.instance._resolve_paths", lambda: (tmp_path, config_dir))
 
     def no_discord(*args, **kwargs):
         raise AssertionError("an instance without DISCORD_BOT_TOKEN made a Discord connector")
 
-    monkeypatch.setattr(main_module.DiscordConnector, "__init__", no_discord)
+    monkeypatch.setattr(instance_module.DiscordConnector, "__init__", no_discord)
     ran: dict = {}
 
     async def core_run(self) -> None:
         ran["core"] = self
 
-    monkeypatch.setattr(main_module.ClaubCore, "run", core_run)
+    monkeypatch.setattr(instance_module.ClaubCore, "run", core_run)
     main_module.main()
     return ran
 
@@ -67,14 +68,14 @@ def test_it_starts_on_the_app_alone(monkeypatch, tmp_path, caplog) -> None:
 def test_the_stale_snapshot_sweep_runs_before_this_runs_snapshot(monkeypatch, tmp_path) -> None:
     """The sweep removes every claub-config-* dir, so after _resolve_paths it would delete the live config."""
     calls: list[str] = []
-    real_load = main_module.load_config
+    real_load = instance_module.load_config
 
     def load(path):
         calls.append("config read from the snapshot")
         return real_load(path)
 
     monkeypatch.setattr(main_module, "remove_stale_snapshots", lambda *a: calls.append("sweep"))
-    monkeypatch.setattr(main_module, "load_config", load)
+    monkeypatch.setattr(instance_module, "load_config", load)
     _main(monkeypatch, tmp_path, "app_enabled: true\n")
     assert calls == ["sweep", "config read from the snapshot"]
 

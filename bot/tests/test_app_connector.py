@@ -1159,7 +1159,7 @@ def _main_with_app(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, extra: str =
     config_dir = tmp_path / "config"
     config_dir.mkdir()
     (config_dir / "agents.yaml").write_text("app_enabled: true\n" + extra)
-    monkeypatch.setattr(main, "_resolve_paths", lambda: (tmp_path, config_dir))
+    monkeypatch.setattr("claude_assistant.instance._resolve_paths", lambda: (tmp_path, config_dir))
     main.main()
 
 
@@ -1170,7 +1170,7 @@ def _record_core(monkeypatch) -> dict:
     async def core_run(self) -> None:
         ran["core"] = self
 
-    monkeypatch.setattr(main.ClaubCore, "run", core_run)
+    monkeypatch.setattr("claude_assistant.instance.ClaubCore.run", core_run)
     return ran
 
 
