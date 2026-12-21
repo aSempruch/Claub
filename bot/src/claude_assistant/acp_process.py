@@ -124,6 +124,12 @@ def normalize_acp_tool_call(update: Mapping[str, Any]) -> tuple[str, dict[str, A
     return name, args
 
 
+def _has_input(update: Mapping[str, Any]) -> bool:
+    """Whether a tool call update carries the call's arguments (a working directory alone is not one)."""
+    raw = update.get("args") if isinstance(update.get("args"), Mapping) else update.get("rawInput")
+    return isinstance(raw, Mapping) and any(k not in ("cwd", "workdir") for k in raw)
+
+
 class _AcpTurn:
     """Accumulates one ACP turn's ``session/update`` notifications into ``TurnEvent``s and a ``TurnResult``."""
 
@@ -139,6 +145,9 @@ class _AcpTurn:
         self._current_chunks: list[str] = []
         self._seen_tools: set[str] = set()
         self.running_tools: set[str] = set()
+        # Calls announced before their arguments (OpenCode sends ``pending`` with an empty input and the input in
+        # the ``in_progress`` update): shown when the input comes, or when the call ends.
+        self._unshown: dict[str, Mapping[str, Any]] = {}
 
     def _flush_as_narration(self) -> None:
         raw = "".join(self._current_chunks).strip()
@@ -167,12 +176,19 @@ class _AcpTurn:
             if call_id and call_id not in self._seen_tools:
                 self._seen_tools.add(call_id)
                 self._flush_as_narration()
-                tool_name, tool_input = normalize_acp_tool_call(upd)
-                _emit(self.on_event, ToolUse(tool_name, tool_input, subagent=False))
                 if status not in ("completed", "failed"):
                     self.running_tools.add(call_id)
-            elif call_id and status in ("completed", "failed"):
-                self.running_tools.discard(call_id)
+                if status == "pending" and not _has_input(upd):
+                    self._unshown[call_id] = upd
+                else:
+                    self._show_tool(upd)
+            elif call_id:
+                first = self._unshown.get(call_id)
+                if first is not None and (_has_input(upd) or status in ("completed", "failed")):
+                    del self._unshown[call_id]
+                    self._show_tool({**first, **{k: v for k, v in upd.items() if v is not None}})
+                if status in ("completed", "failed"):
+                    self.running_tools.discard(call_id)
         elif kind == "compaction_update":
             self.compaction_status = upd.get("status")
         elif kind == "usage_update":
@@ -183,7 +199,14 @@ class _AcpTurn:
                 self.context_pct = 100.0 * float(used) / float(size)
                 self.process._context_pct = self.context_pct
 
+    def _show_tool(self, upd: Mapping[str, Any]) -> None:
+        tool_name, tool_input = normalize_acp_tool_call(upd)
+        _emit(self.on_event, ToolUse(tool_name, tool_input, subagent=False))
+
     def finish(self, *, limited: bool = False, limit_resets: float | None = None) -> TurnResult:
+        for upd in list(self._unshown.values()):  # calls whose arguments never came: shown as they were
+            self._show_tool(upd)
+        self._unshown.clear()
         tail = "".join(self._current_chunks).strip()
         self._current_chunks.clear()
         all_pieces = [*self.pieces, *([tail] if tail else [])]

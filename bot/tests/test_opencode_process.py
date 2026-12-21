@@ -184,3 +184,34 @@ async def test_generated_config_refuses_opencode(tmp_path: Path, script: Path) -
     proc = _process(tmp_path, script, host_config=False)
     with pytest.raises(ConfigurationError, match="machine topics"):
         await proc.start(None)
+
+
+def test_a_tool_call_announced_before_its_input_is_shown_with_it() -> None:
+    """OpenCode announces a call ``pending`` with no arguments (a shell call only its working directory) and sends
+    them in the ``in_progress`` update: the step shows the command, not the bare tool."""
+    from claude_assistant.acp_client import AcpUpdate
+    from claude_assistant.acp_process import _AcpTurn
+    from claude_assistant.turn_events import ToolUse
+
+    events: list = []
+    turn = _AcpTurn(object(), events.append)  # type: ignore[arg-type]
+
+    def update(**u) -> AcpUpdate:
+        return AcpUpdate("session/update", {"sessionId": "s", "update": u})
+
+    turn.feed(update(sessionUpdate="tool_call", toolCallId="t1", name="bash", title="bash", kind="execute",
+                     status="pending", rawInput={"cwd": "/root"}))
+    turn.feed(update(sessionUpdate="tool_call", toolCallId="t2", name="execute", title="execute", kind="other",
+                     status="pending", rawInput={}))
+    assert events == [] and turn.running_tools == {"t1", "t2"}
+    turn.feed(update(sessionUpdate="tool_call_update", toolCallId="t1", status="in_progress", title="ls -la",
+                     rawInput={"command": "ls -la", "cwd": "/root"}))
+    turn.feed(update(sessionUpdate="tool_call_update", toolCallId="t1", status="completed"))
+    turn.feed(update(sessionUpdate="tool_call_update", toolCallId="t2", status="in_progress",
+                     rawInput={"code": "await tools.read({path: 'x'})"}))
+    turn.feed(update(sessionUpdate="tool_call", toolCallId="t3", name="read", status="pending", rawInput={}))
+    turn.finish()
+    assert events == [ToolUse("bash", {"command": "ls -la", "cwd": "/root"}),
+                      ToolUse("execute", {"code": "await tools.read({path: 'x'})"}),
+                      ToolUse("read", {})]  # never got its input: shown at the end anyway
+    assert turn.running_tools == {"t2", "t3"}
