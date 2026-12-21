@@ -23,7 +23,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from claude_assistant import browser
+from claude_assistant import browser, icons
 from claude_assistant.store.db import Database
 from claude_assistant.store.ids import new_id
 
@@ -43,8 +43,9 @@ SETTING_KEYS = (
     "description", "compact_pct",
     # The directory its conversations start in (an absolute path; a conversation may name its own).
     "start_dir",
-    # The topic's own emoji (protocol 2.14): drawn instead of its monogram's letter. Never inherited.
-    "emoji",
+    # The topic's own emoji (protocol 2.14) or Material Design icon (2.44, its name): drawn instead of its
+    # monogram's letter. Never inherited; a topic has at most one of the two.
+    "emoji", "icon",
     # Protocol 2.32: whether conversations made in it are ephemeral (``Conversations.create`` reads it).
     "ephemeral",
     # Protocol 2.43: whether its conversations are quiet (no unread, badge or push; not in Recent). Read live.
@@ -59,7 +60,9 @@ ACTIONS = ("create", "rename", "close", "reopen", "set", "seed", "move", "instru
 # Settings whose keys inherit one by one rather than as a whole.
 _MERGED = ("voice", "heartbeat")
 # Settings that belong to their topic alone: a topic without one has none, whatever its parent has.
-_OWN = ("emoji",)
+_OWN = ("emoji", "icon")
+# Settings that replace each other: setting one removes the other.
+_EXCLUSIVE = {"emoji": "icon", "icon": "emoji"}
 # An emoji is one short sequence (a ZWJ family, a flag, a keycap): at most this many code points.
 EMOJI_MAX = 16
 
@@ -141,6 +144,9 @@ def check_setting(key: str, value: Any) -> Any:
         if (not isinstance(value, str) or not value or value != value.strip() or len(value) > EMOJI_MAX
                 or any(ch.isspace() for ch in value) or value.isascii()):
             raise BadSetting(key, f"emoji: one emoji (up to {EMOJI_MAX} code points, no spaces)")
+    elif key == "icon":
+        if not icons.exists(value):
+            raise BadSetting(key, "icon: the name of a Material Design icon (thermometer, sail-boat)")
     elif key in ("ephemeral", "quiet"):
         if not isinstance(value, bool):
             raise BadSetting(key, f"{key}: true or false")
@@ -512,12 +518,17 @@ class Topics:
                 settings.pop(key, None)
             else:
                 settings[key] = value
-            if before != value:
+            changes = [(key, before, value)] if before != value else []
+            other = _EXCLUSIVE.get(key)
+            if value is not None and other in settings:
+                changes.append((other, settings.pop(other), None))
+            if changes:
                 self._db.execute(
                     "UPDATE topics SET settings=?, updated_at=? WHERE id=?",
                     (json.dumps(settings, sort_keys=True), time.time(), topic_id),
                 )
-                self._log(topic_id, actor, "set", key, before, value)
+                for name, old, new in changes:
+                    self._log(topic_id, actor, "set", name, old, new)
                 self._touch_subtree(topic_id)
         return settings
 

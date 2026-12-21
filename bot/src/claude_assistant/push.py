@@ -40,6 +40,8 @@ TTL_S = 3600
 # Room for a notification's text, in UTF-8 bytes: FCM caps the whole data
 # payload at 4 KB, and counts bytes, not characters.
 MAX_BODY_BYTES = 1000
+# The longest icon a push carries (its SVG path, in bytes); a longer one is left out and the letter drawn instead.
+MAX_ICON_BYTES = 1500
 # Longest FCM registration token accepted from a device.
 MAX_TOKEN_LEN = 4096
 
@@ -80,6 +82,7 @@ class Where:
     topic_colors: tuple[str, ...]  # each of those topics' resolved colour name ("" when none)
     avatar_url: str = ""
     topic_emoji: str = ""  # the topic's own emoji ("" when none), drawn instead of its monogram's letter
+    topic_icon: str = ""  # its own icon's SVG path ("" when none or longer than MAX_ICON_BYTES), likewise
     private: bool = False  # a private machine's conversation: nothing of its text goes in the push
 
     def keys(self) -> dict[str, str]:
@@ -87,6 +90,7 @@ class Where:
             "conversation_id": self.conversation_id, "topic_id": self.topic_id, "title": self.title,
             "topic_path": " \u203a ".join(self.topic_path), "topic_colors": ",".join(self.topic_colors),
             "topic_title": self.topic_title, "avatar_url": self.avatar_url, "topic_emoji": self.topic_emoji,
+            "topic_icon": self.topic_icon if len(self.topic_icon) <= MAX_ICON_BYTES else "",
         }
 
 
@@ -113,7 +117,8 @@ def call_push(where: Where, *, call_id: str, ring_s: int) -> tuple[dict[str, str
     return {
         "type": "call", "call_id": call_id, "conversation_id": keys["conversation_id"], "topic_id": keys["topic_id"],
         "topic_title": keys["topic_title"], "topic_path": keys["topic_path"], "topic_colors": keys["topic_colors"],
-        "topic_emoji": keys["topic_emoji"], "avatar_url": keys["avatar_url"], "ring_s": str(int(ring_s)),
+        "topic_emoji": keys["topic_emoji"], "topic_icon": keys["topic_icon"], "avatar_url": keys["avatar_url"],
+        "ring_s": str(int(ring_s)),
     }, int(ring_s)
 
 

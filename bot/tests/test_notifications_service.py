@@ -77,7 +77,7 @@ def test_one_reply_is_one_push_per_device_by_its_sender(h) -> None:
     assert phone == {
         "type": "message", "conversation_id": cid, "topic_id": child.id, "message_id": f"m_{message.id}",
         "seq": str(message.seq), "title": "Compare funds", "topic_path": "Main › Roth IRA",
-        "topic_colors": "red,red", "topic_emoji": "", "topic_title": "Roth IRA", "avatar_url": "", "body": "VT is the simplest choice.",
+        "topic_colors": "red,red", "topic_emoji": "", "topic_icon": "", "topic_title": "Roth IRA", "avatar_url": "", "body": "VT is the simplest choice.",
         "level": "needs_you", "silent": "0", "unread": "1"}
     assert h.webpush.sent[0][0] == SUB and h.webpush.sent[0][2] == 3600
 

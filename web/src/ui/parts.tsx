@@ -2,13 +2,13 @@
 // that draws the cursor, the relative number and a jump label.
 import type { ComponentChildren, JSX } from "preact";
 import { useRef } from "preact/hooks";
-import type { PathSegment, TopicColor } from "@protocol";
+import type { PathSegment, Topic, TopicColor } from "@protocol";
 import type { MarkInfo } from "../model/tree.ts";
 import { ago, due } from "../model/fmt.ts";
 import type { App, Pane } from "./app.ts";
 import { deployQueued } from "../model/continuation.ts";
 import type { Conversation } from "@protocol";
-import { Clock, Restart } from "./icons.tsx";
+import { Clock, Restart, Terminal } from "./icons.tsx";
 import { renderMarkdown } from "./markdown.ts";
 
 /** The palette a topic's colour is chosen from (`unknown` is never sent, so it is not offered). */
@@ -57,23 +57,31 @@ export function PathText(props: { path: PathSegment[]; onOpen?: (id: string) => 
         <>
           {i > 0 && <span class="sep"> › </span>}
           {props.onOpen
-            ? <button class="seg" style={{ color: tint(seg.color) }} onClick={(e) => { e.stopPropagation(); props.onOpen!(seg.id); }}><Emoji emoji={seg.emoji} />{seg.title}</button>
-            : <span class="seg" style={{ color: tint(seg.color) }}><Emoji emoji={seg.emoji} />{seg.title}</span>}
+            ? <button class="seg" style={{ color: tint(seg.color) }} onClick={(e) => { e.stopPropagation(); props.onOpen!(seg.id); }}><Glyph emoji={seg.emoji} icon={seg.icon_path} />{seg.title}</button>
+            : <span class="seg" style={{ color: tint(seg.color) }}><Glyph emoji={seg.emoji} icon={seg.icon_path} />{seg.title}</span>}
         </>
       ))}
     </span>
   );
 }
 
-/** A topic's own emoji (2.14), before its title; nothing when it has none. Emoji are never inherited. */
-export function Emoji(props: { emoji: string | null | undefined }) {
+/** A topic's own emoji (2.14) or Material Design icon (2.44, its SVG path), before its title; nothing when it has
+ * neither. Neither is ever inherited. */
+export function Glyph(props: { emoji?: string | null; icon?: string | null }) {
+  if (props.icon) return <IconSvg path={props.icon} class="emoji mdi" />;
   return props.emoji ? <span class="emoji" aria-hidden="true">{props.emoji}</span> : null;
 }
 
-/** A topic's own `emoji` setting, or null. */
-export function emojiOf(topic: { settings: Record<string, unknown> }): string | null {
+/** A Material Design icon's path (viewBox 0 0 24 24) as a 1em glyph in the text's colour. */
+export function IconSvg(props: { path: string; class?: string; size?: number | string }) {
+  const size = props.size ?? "1em";
+  return <svg class={props.class} viewBox="0 0 24 24" width={size} height={size} fill="currentColor" aria-hidden="true"><path d={props.path} /></svg>;
+}
+
+/** A topic's own emoji and icon path, as `Glyph` takes them. */
+export function glyphOf(topic: { settings: Record<string, unknown>; icon_path?: string | null }): { emoji: string | null; icon: string | null } {
   const e = topic.settings.emoji;
-  return typeof e === "string" && e ? e : null;
+  return { emoji: typeof e === "string" && e ? e : null, icon: topic.icon_path ?? null };
 }
 
 export function Swatch(props: { color: TopicColor | null }) {
@@ -267,4 +275,18 @@ export function DeployChip(props: { app: App; c: Conversation | undefined | null
 /** Agent text rendered from sanitized Markdown. */
 export function Markdown(props: { text: string }) {
   return <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(props.text) }} />;
+}
+
+/** A machine's accent (`--system`, which its tab, title and rows use): its top-level topic's colour (Alan, 2026-12-21). */
+export function machineAccent(color: TopicColor | null): Record<string, string> | undefined {
+  if (!color || color === "unknown") return undefined;
+  return { "--system": tint(color), "--system-tint": `color-mix(in srgb, ${tint(color)} 12%, transparent)` };
+}
+
+/** A machine's mark: its top-level topic's icon or emoji, else the terminal. */
+export function MachineIcon(props: { topic: Topic; size: number }) {
+  const { emoji, icon } = glyphOf(props.topic);
+  if (icon) return <IconSvg path={icon} size={props.size} />;
+  if (emoji) return <span class="machineemoji" aria-hidden="true" style={{ fontSize: `${props.size}px`, lineHeight: 1 }}>{emoji}</span>;
+  return <Terminal size={props.size} />;
 }

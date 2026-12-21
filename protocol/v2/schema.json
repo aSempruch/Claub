@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 43
+    "minor": 44
   },
   "$defs": {
     "Step": {
@@ -399,7 +399,7 @@
       "x-unknown": "ok"
     },
     "TopicSettings": {
-      "description": "A topic's own settings, key by key. Known keys: `model`, `effort`, `voice` (an object of `model`, `effort` and `name`, each optional and inherited key by key; `effort`, since 2.39, is what its conversations' calls default to instead of medium), `grants` (connection name, as its tool names carry it, to the tools of it the topic may use: `[\"*\"]` all of them, else exactly the listed names; `[]` none of it (since 2.3). A connection of the user's own Claude config is granted whole where no topic names it), `browser_profile`, `skills`, `avatar`, `heartbeat`, `ceiling` (a Step), `notify` (a NotifyLevel), `color` (a TopicColor), `start_dir` (the absolute directory on the server its conversations start in; added in 2.3), `emoji` (since 2.14: the topic's own emoji, one short sequence, drawn instead of its monogram's letter; never inherited, so `resolved.emoji` is the topic's own or null), `ephemeral` (since 2.32: true or false; conversations made in the topic are ephemeral, see `Conversation.ephemeral`), `quiet` (since 2.43: true or false; its conversations are quiet, see `Conversation.quiet`; read live, so turning it on or off reaches the conversations already in it). Unknown keys are carried, shown read-only and never written back.",
+      "description": "A topic's own settings, key by key. Known keys: `model`, `effort`, `voice` (an object of `model`, `effort` and `name`, each optional and inherited key by key; `effort`, since 2.39, is what its conversations' calls default to instead of medium), `grants` (connection name, as its tool names carry it, to the tools of it the topic may use: `[\"*\"]` all of them, else exactly the listed names; `[]` none of it (since 2.3). A connection of the user's own Claude config is granted whole where no topic names it), `browser_profile`, `skills`, `avatar`, `heartbeat`, `ceiling` (a Step), `notify` (a NotifyLevel), `color` (a TopicColor), `start_dir` (the absolute directory on the server its conversations start in; added in 2.3), `emoji` (since 2.14: the topic's own emoji, one short sequence, drawn instead of its monogram's letter; never inherited, so `resolved.emoji` is the topic's own or null), `icon` (since 2.44: the name of a Material Design icon, `thermometer`, drawn instead of its monogram's letter; never inherited, and setting it removes `emoji` as setting `emoji` removes it, so a topic has at most one; the topic carries its SVG path as `icon_path`), `ephemeral` (since 2.32: true or false; conversations made in the topic are ephemeral, see `Conversation.ephemeral`), `quiet` (since 2.43: true or false; its conversations are quiet, see `Conversation.quiet`; read live, so turning it on or off reaches the conversations already in it). Unknown keys are carried, shown read-only and never written back.",
       "type": "object",
       "additionalProperties": {}
     },
@@ -466,6 +466,13 @@
         },
         "settings": {
           "$ref": "#/$defs/TopicSettings"
+        },
+        "icon_path": {
+          "description": "The SVG path (viewBox 0 0 24 24) of the topic's own `icon` setting, drawn in the monogram's letter colour instead of its letter; null when it has none (never inherited). Optional (added in 2.44): absent from an older server.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "resolved": {
           "description": "Every setting after inheritance, by key; `color` is set on every topic below the root.",
@@ -544,7 +551,7 @@
       "additionalProperties": false
     },
     "PathSegment": {
-      "description": "One topic of a path, with its resolved colour and its own emoji, so a row can be drawn without the tree.",
+      "description": "One topic of a path, with its resolved colour and its own emoji or icon, so a row can be drawn without the tree.",
       "type": "object",
       "properties": {
         "id": {
@@ -566,6 +573,13 @@
         },
         "emoji": {
           "description": "The topic's own `emoji` setting, drawn instead of its monogram's letter; null when it has none (never inherited). Optional (added in 2.14): absent from an older server.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "icon_path": {
+          "description": "The SVG path of the topic's own `icon` setting (as `Topic.icon_path`), drawn instead of its emoji or monogram's letter; null when it has none. Optional (added in 2.44): absent from an older server.",
           "type": [
             "string",
             "null"
@@ -2988,6 +3002,10 @@
           "description": "The topic's own emoji, drawn instead of its monogram's letter; empty when it has none. Optional (added in 2.14): absent from an older server.",
           "type": "string"
         },
+        "topic_icon": {
+          "description": "The SVG path of the topic's own icon (as `Topic.icon_path`), drawn instead of its monogram's letter; empty when it has none or the path is longer than 1500 bytes (the letter is drawn then). Optional (added in 2.44): absent from an older server.",
+          "type": "string"
+        },
         "topic_title": {
           "type": "string"
         },
@@ -3059,6 +3077,10 @@
           "description": "The topic's own emoji, drawn instead of its monogram's letter; empty when it has none. Optional (added in 2.14): absent from an older server.",
           "type": "string"
         },
+        "topic_icon": {
+          "description": "The SVG path of the topic's own icon (as `Topic.icon_path`), drawn instead of its monogram's letter; empty when it has none or the path is longer than 1500 bytes (the letter is drawn then). Optional (added in 2.44): absent from an older server.",
+          "type": "string"
+        },
         "topic_title": {
           "type": "string"
         },
@@ -3125,6 +3147,10 @@
         },
         "topic_emoji": {
           "description": "The topic's own emoji, drawn instead of its monogram's letter; empty when it has none. Optional (added in 2.14): absent from an older server.",
+          "type": "string"
+        },
+        "topic_icon": {
+          "description": "The SVG path of the topic's own icon (as `Topic.icon_path`), drawn instead of its monogram's letter; empty when it has none or the path is longer than 1500 bytes (the letter is drawn then). Optional (added in 2.44): absent from an older server.",
           "type": "string"
         },
         "avatar_url": {
@@ -4131,6 +4157,39 @@
       "required": [
         "hits",
         "next"
+      ],
+      "additionalProperties": false
+    },
+    "IconMatch": {
+      "description": "A Material Design icon `GET /icons` found: its name (the value of a topic's `icon` setting) and its SVG path (viewBox 0 0 24 24).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "IconsResponse": {
+      "description": "`GET /icons?q=` (2.44): the Material Design icons matching `q` (a name or words of one), best first: the name itself, an alias, names starting with it, names whose parts start with its words, then aliases the same way, then names containing it. `limit` caps them (default 60, at most 200).",
+      "type": "object",
+      "properties": {
+        "icons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IconMatch"
+          }
+        }
+      },
+      "required": [
+        "icons"
       ],
       "additionalProperties": false
     },

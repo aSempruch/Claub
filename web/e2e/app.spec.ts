@@ -303,7 +303,7 @@ test("a topic's emoji is set in settings and shown before its title, never inher
   await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "Topic settings" });
   const setting = panel.locator('[data-setting="emoji"]');
-  await expect(setting.locator(".name")).toHaveText("Emoji");
+  await expect(setting.locator(".name")).toHaveText("Icon");
   await setting.locator("input").fill("🔬");
   await setting.locator("input").press("Enter");
   await expect.poll(async () => (await control.topicByTitle("Research")).settings.emoji).toBe("🔬");
@@ -312,10 +312,31 @@ test("a topic's emoji is set in settings and shown before its title, never inher
   // cleared, it is gone
   await row(page, "home", "Research").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-  await setting.getByRole("button", { name: "Clear Emoji" }).click();
+  await setting.getByRole("button", { name: "Clear Icon" }).click();
   await expect.poll(async () => (await control.topicByTitle("Research")).settings.emoji).toBeUndefined();
   await page.locator(".scrim").click({ position: { x: 5, y: 5 } });
   await expect(row(page, "home", "Research").locator(".title .emoji")).toHaveCount(0);
+});
+
+test("the same field searches Material Design icons by words; an icon replaces the emoji", async ({ page }) => {
+  await seedSmall();
+  await open(page);
+  await row(page, "home", "Research").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Topic settings" });
+  const setting = panel.locator('[data-setting="emoji"]');
+  await setting.locator("input").fill("🔬");
+  await setting.locator("input").press("Enter");
+  await expect.poll(async () => (await control.topicByTitle("Research")).settings.emoji).toBe("🔬");
+  await setting.locator("input").fill("therm");
+  const grid = setting.getByRole("listbox", { name: "Icons" });
+  await expect(grid.getByRole("option", { name: "thermometer", exact: true })).toBeVisible();
+  await grid.getByRole("option", { name: "thermometer", exact: true }).click();
+  await expect.poll(async () => (await control.topicByTitle("Research")).settings.icon).toBe("thermometer");
+  expect((await control.topicByTitle("Research")).settings.emoji).toBeUndefined();
+  await page.locator(".scrim").click({ position: { x: 5, y: 5 } });
+  await expect(row(page, "home", "Research").locator(".title svg.emoji.mdi")).toHaveCount(1);
+  await expect(row(page, "home", "Research").locator(".title span.emoji")).toHaveCount(0);
 });
 
 test("a send the server refused is reachable from the status bar wherever you are, and can be discarded there", async ({ page }) => {

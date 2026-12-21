@@ -48,6 +48,7 @@ from typing import Any
 
 import aiohttp
 
+from claude_assistant import icons
 from claude_assistant import push as push_module
 from claude_assistant import webpush as webpush_module
 from claude_assistant.health import Health
@@ -316,7 +317,7 @@ class Notifications:
         where = Where(
             conversation_id=conversation_id, topic_id=topic.id, title=body["title"] or "", topic_title=topic.title,
             topic_path=tuple(p["title"] for p in path), topic_colors=tuple(p["color"] or "" for p in path),
-            avatar_url=avatar, topic_emoji=topic.settings.get("emoji") or "",
+            avatar_url=avatar, topic_emoji=topic.settings.get("emoji") or "", topic_icon=icons.path(topic.settings.get("icon") or "") or "",
         )
         return where, body, tree.resolved(topic.id)["notify"].value
 

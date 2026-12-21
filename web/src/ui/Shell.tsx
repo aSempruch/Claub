@@ -12,12 +12,13 @@ import { labelBoxes, paintFlash } from "./flash.ts";
 import { ConversationPane } from "./Conversation.tsx";
 import { useApp } from "./hooks.ts";
 import { Home, UsageMeter, topicMenu } from "./Home.tsx";
-import { Agents, Keyboard, Terminal } from "./icons.tsx";
+import { Agents, Keyboard } from "./icons.tsx";
 import { modeBadge, type Mode } from "../model/tree.ts";
 import { Overlays } from "./Overlays.tsx";
 import { Picker } from "./Picker.tsx";
 import { TopicPane } from "./TopicPane.tsx";
 import { WhichKey } from "./WhichKey.tsx";
+import { MachineIcon, machineAccent } from "./parts.tsx";
 
 const WIDE = "(min-width: 980px)";
 
@@ -67,6 +68,7 @@ function ModeTabs() {
     const system = app.tree.systemTopic(mode);
     return (
       <button role="tab" key={mode} class={"modetab " + (system ? "system" : "agents") + (mode === open ? " open" : "")} aria-selected={mode === open}
+        style={system ? machineAccent(app.tree.color(system)) : undefined}
         title={`${label} (Shift-H / Shift-L move between tabs; Space m switches)`} onClick={() => app.setMode(mode)}
         onContextMenu={system ? (e) => { e.preventDefault(); topicMenu(app, e, system.id); } : undefined}>
         {icon}<span>{label}</span>
@@ -79,7 +81,7 @@ function ModeTabs() {
     <nav class="modetabs">
       <div class="modetablist" role="tablist" aria-label="Mode">
         {tab("agents", "Agents", <Agents size={15} />)}
-        {app.tree.machineTopics().map((t) => tab(t.machine!, t.title, <Terminal size={15} />))}
+        {app.tree.machineTopics().map((t) => tab(t.machine!, t.title, <MachineIcon topic={t} size={15} />))}
       </div>
       <UsageMeter app={app} />
     </nav>
@@ -261,7 +263,8 @@ export function Shell() {
   const typing = typeof document !== "undefined" && isTyping(document.activeElement as HTMLElement | null);
   const pending = [app.keyState.count !== null ? String(app.keyState.count) : "", ...app.keyState.pending.map(showKey)].filter(Boolean).join(" ");
   return (
-    <div class={"shell " + (app.wide ? "wide" : "narrow") + ` at-${app.pane}` + (app.flash ? " flashing" : "") + (app.mode() !== "agents" ? " system" : "")}>
+    <div class={"shell " + (app.wide ? "wide" : "narrow") + ` at-${app.pane}` + (app.flash ? " flashing" : "") + (app.mode() !== "agents" ? " system" : "")}
+      style={machineAccent(app.tree.color(app.tree.systemTopic(app.mode())))}>
       {/* On a phone the status line is easy to miss: signed out (Access's session ended) is a bar along the top.
           Only a page load lets Access sign in again, so it reloads. */}
       {!app.wide && conn === "signed_out" && (

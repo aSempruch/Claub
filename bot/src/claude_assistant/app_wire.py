@@ -19,6 +19,7 @@ from typing import Any
 
 from starlette.responses import JSONResponse
 
+from claude_assistant import icons
 from claude_assistant.machines import is_private
 from claude_assistant.model_catalog import DEFAULT_PINNED_MODELS
 from claude_assistant.schedule_words import summary as schedule_summary
@@ -33,7 +34,7 @@ from claude_assistant.store.topics import PALETTE, Sourced, Topic, resolve_sourc
 from claude_assistant.subagents import card_json
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 43}
+PROTOCOL = {"major": 2, "minor": 44}
 # Upload limits (the app connector enforces them).
 LIMITS = {"upload_bytes": 20 * 1024 * 1024, "message_files": 8, "message_bytes": 32 * 1024 * 1024}
 # Origins on the wire; the store's ``agent`` and ``api`` (old archives) show as chat.
@@ -130,7 +131,13 @@ class Tree:
             chain = chain[1:]
         return [{"id": t.id, "title": t.title,
                  "color": self.resolved(t.id)["color"].value if t.parent_id is not None else None,
-                 "emoji": t.settings.get("emoji")} for t in chain]
+                 "emoji": t.settings.get("emoji"), "icon_path": icon_path(t)} for t in chain]
+
+
+def icon_path(topic: Topic) -> str | None:
+    """The SVG path (24x24) of the topic's own ``icon`` setting (2.44), None when it has none."""
+    name = topic.settings.get("icon")
+    return icons.path(name) if isinstance(name, str) else None
 
 
 class Wire:
@@ -181,6 +188,7 @@ class Wire:
             "state": topic.state, "locked": topic.locked, "pinned": topic.id in pinned,
             "avatar_url": self._avatar_url(topic, avatar) if isinstance(avatar, str) and avatar else None,
             "settings": dict(topic.settings),
+            "icon_path": icon_path(topic),
             "resolved": {key: {"value": s.value, "from": s.from_id} for key, s in resolved.items()},
             "grantable": sorted(grantable), "tools": grantable,
             "created_at": topic.created_at, "updated_at": topic.updated_at, "closed_at": topic.closed_at,

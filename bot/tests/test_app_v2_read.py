@@ -41,7 +41,7 @@ def test_sync_holds_the_whole_tree_and_only_live_or_pinned_conversations(h) -> N
     listed = {c["id"]: c for c in sync["conversations"]}
     assert set(listed) == {recent, pinned} and old not in listed
     assert listed[recent]["topic_path"] == [
-        {"id": h.topic(), "title": "Main", "color": "red", "emoji": None}, {"id": child.id, "title": "Trips", "color": "red", "emoji": None}]
+        {"id": h.topic(), "title": "Main", "color": "red", "emoji": None, "icon_path": None}, {"id": child.id, "title": "Trips", "color": "red", "emoji": None, "icon_path": None}]
     assert listed[recent]["attention"] == "needs_you" and listed[recent]["bucket"] == "needs_you"
     assert listed[pinned]["pinned"] and listed[pinned]["live"]
     assert sync["seq"] == h.store.feed.newest() and all(t["seq"] <= sync["seq"] for t in sync["topics"])
@@ -112,7 +112,7 @@ def test_a_too_old_client_gets_426_with_the_minimum(h) -> None:
 
 def test_sync_names_the_protocol_and_the_capabilities(h) -> None:
     server = h.get("/sync").json()["server"]
-    assert server["protocol"] == {"major": 2, "minor": 43}
+    assert server["protocol"] == {"major": 2, "minor": 44}
     assert server["capabilities"] == ["instructions", "prepare", "route", "subagents", "top_level"]
     assert server["push"] == {"fcm": "ok", "webpush": "none"}
 

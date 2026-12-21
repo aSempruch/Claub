@@ -90,6 +90,11 @@ export class Requests {
     return [...all.conversations, ...trash.conversations].sort((a, b) => b.last_activity_at - a.last_activity_at).slice(0, 50);
   }
 
+  /** Material Design icons matching *q* (2.44), best first, for a topic's icon picker. */
+  async icons(q: string) {
+    return (await this.api.get("/icons", "IconsResponse", { q, limit: 48 })).icons;
+  }
+
   async search(q: string, conversationId?: string) {
     return (await this.api.get("/search", "SearchResponse", { q, conversation: conversationId, kinds: "message", limit: 50 })).hits;
   }

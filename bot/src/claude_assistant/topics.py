@@ -20,7 +20,8 @@ value (``model=``) removes the setting. Settings: ``model``, ``effort``,
 ``browser_profile``, ``skills`` (a list), ``avatar``, ``heartbeat``
 (``{"enabled": …, "median_minutes": …}``), and for the app (protocol v2)
 ``ceiling`` (``quiet``, ``bubble``, ``nag``, ``call``), ``notify`` (``all``,
-``needs_you``, ``none``) and ``color`` (a palette name).
+``needs_you``, ``none``), ``color`` (a palette name), ``emoji`` and ``icon`` (a Material
+Design icon's name, ``thermometer``; setting one removes the other).
 
 The bot keeps running: the database is in WAL mode, and each change is one
 short transaction, logged in ``topic_log`` as ``admin``. A conversation's

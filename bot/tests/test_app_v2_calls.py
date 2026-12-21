@@ -191,7 +191,7 @@ def test_a_reminders_call_rings_the_devices_that_can_carry_calls_in_its_conversa
     call = h.get("/calls/current").json()["call"]
     assert call["direction"] == "incoming" and call["reminder_id"] == r.id and call["conversation_id"] == cid
     assert v2 == {"type": "call", "call_id": call["id"], "conversation_id": cid, "topic_id": child.id,
-                  "topic_title": "Trips", "topic_path": "Main › Trips", "topic_colors": "red,red", "topic_emoji": "",
+                  "topic_title": "Trips", "topic_path": "Main › Trips", "topic_colors": "red,red", "topic_emoji": "", "topic_icon": "",
                   "avatar_url": "", "ring_s": "45"}
     assert h.reach.get(r.id).step is Step.CALL
 

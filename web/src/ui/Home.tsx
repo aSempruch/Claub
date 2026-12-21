@@ -11,7 +11,7 @@ import { useApp, useTick } from "./hooks.ts";
 import { dismissPushOffer, enablePush, pushOffered } from "../push.ts";
 import { useState } from "preact/hooks";
 import { Chevron, Lock, Pin, Plus, Search, Sliders, Compose, ModelMark, ProviderMark, hasProviderMark } from "./icons.tsx";
-import { DeployChip, FilterLine, Guides, IconButton, MarkCell, MarkGlyph, PathText, RowShell, SectionLabel, Emoji, emojiOf, Trail, numbering, tint, type Numbering, type RowDrag } from "./parts.tsx";
+import { DeployChip, FilterLine, Guides, IconButton, MarkCell, MarkGlyph, PathText, RowShell, SectionLabel, Glyph, glyphOf, MachineIcon, Trail, numbering, tint, type Numbering, type RowDrag } from "./parts.tsx";
 
 export function topicMenu(app: App, e: MouseEvent, topicId: string): void {
   const t = app.store.topics.get(topicId);
@@ -175,7 +175,7 @@ export function TopicRow(props: { app: App; pane: "home" | "topic"; row: Extract
           <Chevron open={!row.folded} />
         </button>
       ) : <span class="arrow none" />}
-      <span class="title"><Emoji emoji={emojiOf(t)} />{t.title}</span>
+      <span class="title"><Glyph {...glyphOf(t)} />{t.title}</span>
       <button class="newconv" aria-label={`New conversation in ${t.title}`} title={`New conversation in ${t.title} (Space c n)`} tabIndex={-1}
         onClick={(e) => { e.stopPropagation(); app.pane = pane; app.cursor[pane] = row.key; app.draftConversation(t.id); }}>
         <Plus size={13} />
@@ -338,7 +338,7 @@ export function Home() {
             the title above the meter (styles.css, "titlecol"). With one, the meter is in the strip. */}
         <div class="titlecol">
           {system ? (
-            <h1 class="systemtitle"><button class="link" title={`Open ${system.title}`} onClick={() => app.showTopic(system.id, { focus: true })}>{system.title}</button></h1>
+            <h1 class="systemtitle"><button class="link" title={`Open ${system.title}`} onClick={() => app.showTopic(system.id, { focus: true })}><MachineIcon topic={system} size={18} />{system.title}</button></h1>
           ) : <h1>Claub</h1>}
           {!app.tree.hasSystem() && <UsageMeter app={app} />}
         </div>

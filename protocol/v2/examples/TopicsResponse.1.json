@@ -11,6 +11,7 @@
       "pinned": false,
       "avatar_url": null,
       "settings": {},
+      "icon_path": null,
       "resolved": {
         "model": {
           "value": null,
@@ -80,6 +81,7 @@
         "color": "amber",
         "model": "sonnet"
       },
+      "icon_path": null,
       "resolved": {
         "model": {
           "value": "sonnet",
@@ -162,6 +164,7 @@
         "model": "opus",
         "color": "teal"
       },
+      "icon_path": null,
       "resolved": {
         "model": {
           "value": "opus",

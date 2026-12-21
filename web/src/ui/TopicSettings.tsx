@@ -1,16 +1,16 @@
 // Topic settings dialog: inherited and topic-local settings, MCP connections and topic actions.
-import { useState } from "preact/hooks";
-import type { Json } from "@protocol";
+import { useEffect, useState } from "preact/hooks";
+import type { IconMatch, Json, Topic } from "@protocol";
 import { modelDefaultEffort, VOICE_EFFORT } from "../model/modelinfo.ts";
 import type { App } from "./app.ts";
 import { useApp } from "./hooks.ts";
 import { Chevron } from "./icons.tsx";
 import { EFFORTS, EFFORT_LABELS, EffortChoices, ModelChoices } from "./ModelChoices.tsx";
-import { NOTIFY_WORDS, PALETTE, PathText, tint } from "./parts.tsx";
+import { Glyph, IconSvg, NOTIFY_WORDS, PALETTE, PathText, glyphOf, tint } from "./parts.tsx";
 
 const CHOICES: Record<string, string[]> = { notify: ["all", "needs_you", "none"], ceiling: ["quiet", "bubble", "nag", "call"], effort: [...EFFORTS] };
 const KNOWN = ["color", "emoji", "notify", "ceiling", "grants", "model", "effort", "voice", "start_dir", "ephemeral", "quiet"];
-export const NAMES: Record<string, string> = { color: "Colour", notify: "Notify", ceiling: "Loudest step", model: "Model", effort: "Effort", browser_profile: "Browser profile", heartbeat: "Heartbeat", grants: "Connections", voice: "Voice", skills: "Skills", avatar: "Picture", start_dir: "Starts in", emoji: "Emoji", ephemeral: "Ephemeral conversations", quiet: "Quiet conversations" };
+export const NAMES: Record<string, string> = { color: "Colour", notify: "Notify", ceiling: "Loudest step", model: "Model", effort: "Effort", browser_profile: "Browser profile", heartbeat: "Heartbeat", grants: "Connections", voice: "Voice", skills: "Skills", avatar: "Picture", start_dir: "Starts in", emoji: "Icon", ephemeral: "Ephemeral conversations", quiet: "Quiet conversations" };
 
 /** What the on/off settings do, as their tooltips say. */
 const TOGGLES: Record<string, string> = {
@@ -122,6 +122,55 @@ function VoiceSetting(props: { own: Json; value: Json; parent: Json; set: (value
   );
 }
 
+/** Text with no ASCII in it is an emoji; anything else is words to look an icon up by. */
+const isEmoji = (text: string) => !/^[\x00-\x7f]*$/.test(text);
+
+/**
+ * The topic's icon (2.44) or emoji (2.14), in one field: type an emoji and press Enter to use it, or words
+ * ("thermometer") to search the Material Design icons and pick one (Enter takes the first). Empty + Enter clears.
+ */
+function IconField(props: { app: App; topic: Topic }) {
+  const { app, topic } = props;
+  const [q, setQ] = useState("");
+  const [found, setFound] = useState<IconMatch[]>([]);
+  const words = q.trim() && !isEmoji(q.trim()) ? q.trim() : "";
+  useEffect(() => {
+    if (words.length < 2) { setFound([]); return; }
+    let live = true;
+    const timer = setTimeout(() => { app.requests.icons(words).then((icons) => { if (live) setFound(icons); }, () => {}); }, 180);
+    return () => { live = false; clearTimeout(timer); };
+  }, [words]);
+  const patch = (settings: Record<string, Json>) => app.run(() => app.requests.patchTopic(topic.id, { settings }));
+  const pick = (name: string) => { setQ(""); setFound([]); patch({ icon: name }); };
+  const own = topic.settings.icon;
+  return (
+    <div class="iconfield">
+      <div class="iconinput">
+        <span class="now"><Glyph {...glyphOf(topic)} /></span>
+        <input value={q} aria-label="Icon" spellcheck={false} placeholder={typeof own === "string" ? own : "an emoji, or search icons"}
+          onInput={(e) => setQ((e.target as HTMLInputElement).value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            const v = q.trim();
+            if (!v) patch({ emoji: null, icon: null });
+            else if (isEmoji(v)) { setQ(""); patch({ emoji: v }); }
+            else if (found[0]) pick(found[0].name);
+          }} />
+      </div>
+      {found.length > 0 && (
+        <div class="icongrid" role="listbox" aria-label="Icons">
+          {found.map((icon) => (
+            <button role="option" class={own === icon.name ? "on" : ""} title={icon.name} aria-label={icon.name} onClick={() => pick(icon.name)}>
+              <IconSvg path={icon.path} size={20} />
+            </button>
+          ))}
+        </div>
+      )}
+      {words.length >= 2 && found.length === 0 && <span class="meta">no icon matches</span>}
+    </div>
+  );
+}
+
 /** Where a setting's value comes from: this topic, an ancestor (in its colour), or the instance default. */
 function From(props: { app: App; topicId: string; source: string | null | undefined }) {
   const { app, topicId, source } = props;
@@ -137,7 +186,8 @@ export function TopicSettings(props: { topicId: string }) {
   const t = app.store.topics.get(props.topicId);
   if (!t) return null;
   const set = (key: string, value: Json) => app.run(() => app.requests.patchTopic(t.id, { settings: { [key]: value } }));
-  const keys = [...new Set([...KNOWN, ...Object.keys(t.resolved), ...Object.keys(t.settings)])];
+  // The icon (2.44) shares the emoji's row: one field takes either.
+  const keys = [...new Set([...KNOWN, ...Object.keys(t.resolved), ...Object.keys(t.settings)])].filter((k) => k !== "icon");
   const color = app.tree.color(t);
   const act = (id: string) => () => { app.overlay = null; app.act(id, null, { topicId: t.id }); app.redraw(); };
   return (
@@ -147,7 +197,7 @@ export function TopicSettings(props: { topicId: string }) {
         <div class="dialoghead"><PathText path={app.tree.path(t.id)} /></div>
         <div class="settingslist">
           {keys.map((key) => {
-            const own = key in t.settings;
+            const own = key in t.settings || (key === "emoji" && "icon" in t.settings);
             const rawValue = t.resolved[key]?.value ?? null;
             const topicModel = typeof t.resolved["model"]?.value === "string" ? t.resolved["model"].value : null;
             const modelEffort = key === "effort" && !own && !t.resolved[key]?.from
@@ -191,9 +241,11 @@ export function TopicSettings(props: { topicId: string }) {
                   ) : key === "voice" ? (
                     <VoiceSetting own={t.settings[key] ?? null} value={value} set={(v) => set("voice", v)} localOnly={t.private === true}
                       parent={app.store.topics.get(t.parent_id ?? "")?.root ? null : app.store.topics.get(t.parent_id ?? "")?.resolved.voice?.value ?? null} />
-                  ) : key === "start_dir" || key === "emoji" ? (
+                  ) : key === "emoji" ? (
+                    <IconField app={app} topic={t} />
+                  ) : key === "start_dir" ? (
                     <input key={`${key}:${show(value)}`} defaultValue={typeof value === "string" ? value : ""} aria-label={NAMES[key]} spellcheck={false}
-                      placeholder={key === "start_dir" ? "default" : "none"}
+                      placeholder="default"
                       onKeyDown={(e) => {
                         if (e.key !== "Enter") return;
                         const v = (e.target as HTMLInputElement).value.trim();
@@ -202,7 +254,7 @@ export function TopicSettings(props: { topicId: string }) {
                   ) : <span class="readonly" title={editable ? "" : "Shown as it is; set by asking the agent or in Claub's config"}>{show(value)}</span>}
                 </div>
                 {modelEffort ? <span class="from">model default</span> : <From app={app} topicId={t.id} source={t.resolved[key]?.from ?? (own ? t.id : null)} />}
-                {own && editable ? <button class="link" onClick={() => set(key, null)} aria-label={`Clear ${NAMES[key] ?? key}`}>Clear</button> : <span />}
+                {own && editable ? <button class="link" onClick={() => key === "emoji" ? app.run(() => app.requests.patchTopic(t.id, { settings: { emoji: null, icon: null } })) : set(key, null)} aria-label={`Clear ${NAMES[key] ?? key}`}>Clear</button> : <span />}
               </div>
             );
           })}
@@ -214,7 +266,7 @@ export function TopicSettings(props: { topicId: string }) {
           {app.can("instructions") && <div class="kv"><span>Instructions</span><span><button class="pill small" onClick={act("topic-instructions")}>Open TOPIC.md</button></span></div>}
           <div class="kv"><span>Log</span><span><button class="pill small" onClick={act("topic-log")}>What changed</button></span></div>
         </div>
-        <div class="dialogfoot"><span class="meta">Emoji, model, voice model: type and press Enter (empty clears) · Tab moves · Esc closes</span><span class="grow" /><button class="pill" onClick={() => app.closeOverlay()}>Close</button></div>
+        <div class="dialogfoot"><span class="meta">Icon (an emoji, or words to search), model, voice model: type and press Enter (empty clears) · Tab moves · Esc closes</span><span class="grow" /><button class="pill" onClick={() => app.closeOverlay()}>Close</button></div>
       </div>
     </div>
   );

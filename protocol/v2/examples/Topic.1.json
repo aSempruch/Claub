@@ -12,6 +12,7 @@
     "model": "opus",
     "color": "teal"
   },
+  "icon_path": null,
   "resolved": {
     "model": {
       "value": "opus",

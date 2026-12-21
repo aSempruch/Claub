@@ -99,3 +99,27 @@ def test_an_emoji_is_the_topics_own_and_paths_carry_it(client: Client) -> None:
         assert r.status == 400 and r["error"] == "bad_setting", bad
     cleared = client.patch(f"/topics/{child['id']}", {"settings": {"emoji": None}}, expect=200).body
     assert cleared["resolved"]["emoji"]["value"] is None and "emoji" not in cleared["settings"]
+
+
+@pytest.mark.needs("topics.read", "topics.create", "send")
+def test_an_icon_replaces_the_emoji_and_carries_its_path(client: Client) -> None:
+    """`icon` (2.44) names a Material Design icon: the topic carries its SVG path as `icon_path`, a path segment
+    likewise, and a child has none of its parent's. Setting an icon removes the emoji and the other way round; a name
+    that is no icon is refused. `GET /icons?q=` finds it, the name itself first."""
+    found = client.get("/icons?q=thermometer", expect=200).body["icons"]
+    assert found[0]["name"] == "thermometer" and found[0]["path"].startswith("M")
+    assert client.get("/icons", expect=None).status == 400
+    parent = open_topic(client.sync())
+    child = client.post("/topics", {"parent_id": parent["id"], "title": "Gauges"}, expect=201).body
+    client.patch(f"/topics/{child['id']}", {"settings": {"emoji": "🐙"}}, expect=200)
+    iconed = client.patch(f"/topics/{child['id']}", {"settings": {"icon": "thermometer"}}, expect=200).body
+    assert iconed["settings"].get("icon") == "thermometer" and "emoji" not in iconed["settings"]
+    assert iconed["icon_path"] == found[0]["path"]
+    below = client.post("/topics", {"parent_id": child["id"], "title": "Plain"}, expect=201).body
+    assert below["icon_path"] is None and below["resolved"]["icon"]["value"] is None
+    path = client.start("which icon?", child["id"])["conversation"]["topic_path"]
+    assert path[-1]["icon_path"] == found[0]["path"] and path[-1]["emoji"] is None
+    r = client.patch(f"/topics/{child['id']}", {"settings": {"icon": "no-such-icon-at-all"}})
+    assert r.status == 400 and r["error"] == "bad_setting"
+    back = client.patch(f"/topics/{child['id']}", {"settings": {"emoji": "🐙"}}, expect=200).body
+    assert back["settings"].get("emoji") == "🐙" and "icon" not in back["settings"] and back["icon_path"] is None

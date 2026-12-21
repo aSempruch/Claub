@@ -8,13 +8,15 @@
           "id": "t_01JC00INVEST",
           "title": "Investing",
           "color": "amber",
-          "emoji": null
+          "emoji": null,
+          "icon_path": null
         },
         {
           "id": "t_01JD00RESRCH",
           "title": "Research",
           "color": "teal",
-          "emoji": null
+          "emoji": null,
+          "icon_path": null
         }
       ],
       "title": "Compare index funds for the Roth",

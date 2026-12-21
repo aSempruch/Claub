@@ -8,6 +8,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from claude_assistant.app_v2.request import Refusal, flag, int_param
+from claude_assistant import icons
 from claude_assistant.app_wire import DEFAULT_TITLE, message_wire_id
 from claude_assistant.archive import DEMOTED_KINDS, HIDDEN_KINDS, query_terms
 
@@ -19,11 +20,19 @@ SEARCH_LIMIT, SEARCH_MAX, SEARCH_NOTES, SEARCH_SCAN = 20, 100, 5, 300
 
 
 class SearchRoutes:
-    """``GET /search`` handler."""
+    """``GET /search`` and ``GET /icons`` handlers."""
 
     def __init__(self, v2: AppV2) -> None:
         self.v2 = v2
         self.store = v2.store
+
+    async def icons(self, request: Request) -> Response:
+        """``GET /icons`` (2.44): the Material Design icons matching ``q`` (a name or words of one, ``thermometer``),
+        best first, each with its SVG path, for a topic's ``icon`` picker. ``limit`` caps them."""
+        q = request.query_params.get("q", "").strip()
+        if not q:
+            raise Refusal(400, "bad_request", "q is required.")
+        return JSONResponse({"icons": icons.search(q, int_param(request, "limit", icons.SEARCH_LIMIT, 1, icons.SEARCH_MAX))})
 
     async def search(self, request: Request) -> Response:
         """``GET /search``: shown messages and notes matching ``q``.

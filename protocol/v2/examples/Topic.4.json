@@ -12,6 +12,7 @@
     "color": "amber",
     "model": "sonnet"
   },
+  "icon_path": null,
   "resolved": {
     "model": {
       "value": "sonnet",

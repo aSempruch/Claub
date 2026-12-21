@@ -5,7 +5,7 @@ import { ago, due } from "../model/fmt.ts";
 import { useApp, useTick } from "./hooks.ts";
 import { TopicRow, TreeConvRow, conversationMenu, topicMenu } from "./Home.tsx";
 import { Back, Clock, Compose, Lock, More, Phone, Pin, Plus, Sliders } from "./icons.tsx";
-import { DeployChip, FilterLine, IconButton, MarkCell, MarkGlyph, PathText, RowShell, SectionLabel, Emoji, emojiOf, numbering } from "./parts.tsx";
+import { DeployChip, FilterLine, IconButton, MarkCell, MarkGlyph, PathText, RowShell, SectionLabel, Glyph, glyphOf, numbering } from "./parts.tsx";
 
 export function TopicPane() {
   const app = useApp();
@@ -37,7 +37,7 @@ export function TopicPane() {
         <div class="headpath">
           {path.length > 1 && <PathText path={path.slice(0, -1)} onOpen={(t) => app.showTopic(t)} />}
           {path.length > 1 && <span class="sep"> › </span>}
-          <h2><Emoji emoji={emojiOf(topic)} />{topic.title}</h2>
+          <h2><Glyph {...glyphOf(topic)} />{topic.title}</h2>
           {topic.locked && <span class="glyph"><Lock /></span>}
           {topic.pinned && <span class="glyph"><Pin /></span>}
           {topic.state === "closed" && <span class="chip">closed</span>}

@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 43}
+PROTOCOL = {"major": 2, "minor": 44}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
@@ -60,7 +60,20 @@ CAPABILITIES = ["calls", "ask", "speech", "dictate", "dictate_resume", "dictate_
 PALETTE = ["red", "orange", "amber", "green", "teal", "cyan", "blue", "indigo", "pink", "slate"]
 STEPS = ["quiet", "bubble", "nag", "call"]
 SETTING_KEYS = ["model", "effort", "voice", "grants", "browser_profile", "skills", "avatar", "heartbeat",
-                "ceiling", "notify", "color", "start_dir", "emoji", "ephemeral", "quiet"]
+                "ceiling", "notify", "color", "start_dir", "emoji", "icon", "ephemeral", "quiet"]
+# A few Material Design icons (2.44), name to SVG path: the server ships the whole set, the fake these.
+ICONS = {
+    "thermometer": "M15 13V5A3 3 0 0 0 9 5V13A5 5 0 1 0 15 13M12 4A1 1 0 0 1 13 5V8H11V5A1 1 0 0 1 12 4Z",
+    "thermometer-low": "M15 13V5A3 3 0 0 0 9 5V13A5 5 0 1 0 15 13M12 4A1 1 0 0 1 13 5V12H11V5A1 1 0 0 1 12 4Z",
+    "flask": "M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L16.53,14.47L14,17L8.93,11.93L5.18,18.43C5.07,18.59 5,18.79 5,19M13,10A1,1 0 0,0 12,11A1,1 0 0,0 13,12A1,1 0 0,0 14,11A1,1 0 0,0 13,10Z",
+    "sail-boat": "M3 13.5L11 2.03V13.5H3M12.5 13.5C13.85 9.75 13.67 4.71 12.5 1C17.26 2.54 20.9 8.4 20.96 13.5H12.5M21.1 17.08C20.69 17.72 20.21 18.27 19.65 18.74C19 18.45 18.42 18 17.96 17.5C16.47 19.43 13.46 19.43 11.97 17.5C10.5 19.43 7.47 19.43 6 17.5C5.5 18 4.95 18.45 4.3 18.74C3.16 17.8 2.3 16.46 2 15H21.94C21.78 15.75 21.5 16.44 21.1 17.08M20.96 23C19.9 23 18.9 22.75 17.96 22.25C16.12 23.25 13.81 23.25 11.97 22.25C10.13 23.25 7.82 23.25 6 22.25C4.77 22.94 3.36 23.05 2 23V21C3.41 21.05 4.77 20.9 6 20C7.74 21.25 10.21 21.25 11.97 20C13.74 21.25 16.2 21.25 17.96 20C19.17 20.9 20.54 21.05 21.94 21V23H20.96Z",
+    "home": "M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z",
+    "home-lock": "M12,3L2,12H5V20H19V12H22L12,3M12,9A3,3 0 0,1 15,12V13H16V17H8V13H9V12A3,3 0 0,1 12,9M12,11A1,1 0 0,0 11,12V13H13V12C13,11.5 12.6,11 12,11Z",
+    "school": "M12,3L1,9L12,15L21,10.09V17H23V9M5,13.18V17.18L12,21L19,17.18V13.18L12,17L5,13.18Z",
+    "robot": "M12,2A2,2 0 0,1 14,4C14,4.74 13.6,5.39 13,5.73V7H14A7,7 0 0,1 21,14H22A1,1 0 0,1 23,15V18A1,1 0 0,1 22,19H21V20A2,2 0 0,1 19,22H5A2,2 0 0,1 3,20V19H2A1,1 0 0,1 1,18V15A1,1 0 0,1 2,14H3A7,7 0 0,1 10,7H11V5.73C10.4,5.39 10,4.74 10,4A2,2 0 0,1 12,2M7.5,13A2.5,2.5 0 0,0 5,15.5A2.5,2.5 0 0,0 7.5,18A2.5,2.5 0 0,0 10,15.5A2.5,2.5 0 0,0 7.5,13M16.5,13A2.5,2.5 0 0,0 14,15.5A2.5,2.5 0 0,0 16.5,18A2.5,2.5 0 0,0 19,15.5A2.5,2.5 0 0,0 16.5,13Z",
+    "server": "M4,1H20A1,1 0 0,1 21,2V6A1,1 0 0,1 20,7H4A1,1 0 0,1 3,6V2A1,1 0 0,1 4,1M4,9H20A1,1 0 0,1 21,10V14A1,1 0 0,1 20,15H4A1,1 0 0,1 3,14V10A1,1 0 0,1 4,9M4,17H20A1,1 0 0,1 21,18V22A1,1 0 0,1 20,23H4A1,1 0 0,1 3,22V18A1,1 0 0,1 4,17M9,5H10V3H9V5M9,13H10V11H9V13M9,21H10V19H9V21M5,3V5H7V3H5M5,11V13H7V11H5M5,19V21H7V19H5Z",
+    "flask-outline": "M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6M13,16L14.34,14.66L16.27,18H7.73L10.39,13.39L13,16M12.5,12A0.5,0.5 0 0,1 13,12.5A0.5,0.5 0 0,1 12.5,13A0.5,0.5 0 0,1 12,12.5A0.5,0.5 0 0,1 12.5,12Z",
+}
 MERGED = ("voice", "heartbeat")
 DEFAULTS = {"model": "opus", "effort": "high", "voice": {}, "heartbeat": {}, "notify": "all"}
 # The connections a topic below the root could be given, with their tools (brokerage's not yet listed).
@@ -372,7 +385,7 @@ class State:
                         source = t["id"]
                 out[key] = {"value": value, "from": source}
                 continue
-            if key == "emoji":  # the topic's own, never inherited
+            if key in ("emoji", "icon"):  # the topic's own, never inherited
                 own = chain[0]["settings"].get(key)
                 out[key] = {"value": own, "from": chain[0]["id"] if own is not None else None}
                 continue
@@ -400,7 +413,7 @@ class State:
                 "position": t["position"],
                 "state": t["state"], "locked": t["locked"], "pinned": self.pinned("topic", t["id"]),
                 "avatar_url": f"{API}/topics/{t['id']}/avatar" if avatar else None,
-                "settings": dict(t["settings"]), "resolved": resolved,
+                "settings": dict(t["settings"]), "icon_path": ICONS.get(t["settings"].get("icon")), "resolved": resolved,
                 "grantable": [] if t["parent_id"] is None else list(GRANTABLE),
                 "tools": {} if t["parent_id"] is None else {k: list(v) for k, v in GRANTABLE.items()},
                 "created_at": t["created_at"], "updated_at": t["updated_at"], "closed_at": t["closed_at"],
@@ -416,7 +429,7 @@ class State:
             chain = chain[1:]  # below a machine's top-level topic: its tab names the machine
         return [{"id": t["id"], "title": t["title"],
                  "color": self.resolve(t["id"])["color"]["value"] if t["parent_id"] else None,
-                 "emoji": t["settings"].get("emoji")} for t in chain]
+                 "emoji": t["settings"].get("emoji"), "icon_path": ICONS.get(t["settings"].get("icon"))} for t in chain]
 
     def touch_topics(self, topics: list[dict], conversations: bool = True) -> None:
         """Restamps topics (resolved settings, titles and colours shown below them changed) and,
@@ -875,7 +888,7 @@ class State:
         avatar = self.topic_json(t)["avatar_url"] or ""
         return {"conversation_id": conv["id"], "topic_id": t["id"], "title": conv["title"],
                 **self.path_strings(t["id"]), "topic_title": t["title"], "avatar_url": avatar,
-                "topic_emoji": t["settings"].get("emoji") or ""}
+                "topic_emoji": t["settings"].get("emoji") or "", "topic_icon": ICONS.get(t["settings"].get("icon"), "")}
 
     def message_shown(self, msg: dict) -> None:
         if msg["role"] == "user" or msg["kind"] in ("activity", "note", "call") or msg["reminder_id"]:
@@ -912,7 +925,7 @@ class State:
             self.record_push(d, {"type": "message", **{k: ids[k] for k in ("conversation_id", "topic_id")},
                                  "message_id": msg["id"], "seq": msg["seq"], "title": ids["title"],
                                  "topic_path": ids["topic_path"], "topic_colors": ids["topic_colors"],
-                                 "topic_emoji": ids["topic_emoji"],
+                                 "topic_emoji": ids["topic_emoji"], "topic_icon": ids["topic_icon"],
                                  "topic_title": ids["topic_title"], "avatar_url": ids["avatar_url"], "body": body,
                                  "level": level, "silent": "1" if silent else "0",
                                  "unread": max(1, self.derive(conv)["unread"])}, 3600)
@@ -935,7 +948,7 @@ class State:
             self.record_push(d, {"type": "reminder", "conversation_id": conv["id"], "topic_id": conv["topic_id"],
                                  "message_id": carrier, "title": ids["title"], "topic_path": ids["topic_path"],
                                  "topic_colors": ids["topic_colors"], "topic_title": ids["topic_title"],
-                                 "topic_emoji": ids["topic_emoji"],
+                                 "topic_emoji": ids["topic_emoji"], "topic_icon": ids["topic_icon"],
                                  "avatar_url": ids["avatar_url"], "reminder_id": r["id"], "step": step,
                                  "body": r["text"], "one_off": "0" if r["reminder"] else "1"}, 3600)
 
@@ -988,7 +1001,7 @@ class State:
                     self.record_push(d, {"type": "call", "call_id": call["id"], "conversation_id": conv["id"],
                                          "topic_id": topic["id"], "topic_title": topic["title"],
                                          "topic_path": ids["topic_path"], "topic_colors": ids["topic_colors"],
-                                         "topic_emoji": ids["topic_emoji"],
+                                         "topic_emoji": ids["topic_emoji"], "topic_icon": ids["topic_icon"],
                                          "avatar_url": ids["avatar_url"], "ring_s": call["ring_s"]}, call["ring_s"])
         return call
 
@@ -1276,6 +1289,7 @@ def check_settings(settings: Any, allow_null: bool) -> dict:
                or (key in ("ephemeral", "quiet") and not isinstance(value, bool))
                or (key == "emoji" and not (isinstance(value, str) and value and len(value) <= 16 and not value.isascii()
                                            and not any(ch.isspace() for ch in value)))
+               or (key == "icon" and value not in ICONS)
                or (key in ("voice", "heartbeat", "grants") and not isinstance(value, dict))
                # A connection's tools: ["*"] (all), a list of tool names, or [] (none of it).
                or (key == "grants" and not all(
@@ -1331,6 +1345,9 @@ async def patch_topic(request: web.Request) -> web.Response:
         else:
             t["settings"][key] = value
         s.log_topic(t["id"], who, "set", key, before, value)
+        other = {"emoji": "icon", "icon": "emoji"}.get(key)
+        if value is not None and other in t["settings"]:  # a topic has an emoji or an icon, not both (2.44)
+            s.log_topic(t["id"], who, "set", other, t["settings"].pop(other), None)
     s.assign_color(t)
     t["updated_at"] = s.now()
     s.touch_topics(s.subtree(t["id"]))
@@ -2010,6 +2027,15 @@ async def get_attachment(request: web.Request) -> web.Response:
 
 
 # ------------------------------------------------------------ search, reminders, schedules
+
+async def icons(request: web.Request) -> web.Response:
+    q = "-".join(request.query.get("q", "").lower().split())
+    if not q:
+        raise Refusal(400, "bad_request", "q is required")
+    limit = int_query(request, "limit", 60, 1, 200)
+    found = sorted((not name.startswith(q), len(name), name) for name in ICONS if q in name)
+    return web.json_response({"icons": [{"name": n, "path": ICONS[n]} for _, _, n in found[:limit]]})
+
 
 async def search(request: web.Request) -> web.Response:
     s = S(request)
@@ -3422,6 +3448,7 @@ def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Appli
         web.post(f"{a}/uploads", upload), web.get(f"{a}/attachments/{{id}}", get_attachment),
         web.get(f"{a}/messages/{{id}}/speech", get_speech),
         web.get(f"{a}/search", search),
+        web.get(f"{a}/icons", icons),
         web.get(f"{a}/reminders", list_reminders), web.post(f"{a}/reminders/{{id}}/actions", reminder_action),
         web.get(f"{a}/schedules", list_schedules), web.post(f"{a}/schedules/{{id}}/pause", pause_schedule),
         web.post(f"{a}/schedules/{{id}}/resume", resume_schedule), web.delete(f"{a}/schedules/{{id}}", delete_schedule),

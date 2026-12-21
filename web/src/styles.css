@@ -120,6 +120,15 @@ button.arrow:not(:disabled):hover { background: var(--surface-2); }
 .chevron.open { transform: rotate(90deg); }
 .swatch { width: 8px; height: 8px; border-radius: 2.5px; flex: none; margin-right: 8px; }
 .emoji { margin-right: 0.35em; font-style: normal; font-weight: 400; }
+svg.emoji.mdi { vertical-align: -0.125em; flex: none; }
+.iconfield { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.iconfield .iconinput { display: flex; align-items: center; gap: 8px; }
+.iconfield .iconinput > .now { display: inline-flex; width: 22px; justify-content: center; font-size: 18px; color: var(--text); }
+.iconfield .iconinput > input { flex: 1; min-width: 0; }
+.iconfield .icongrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 2px; max-height: 180px; overflow-y: auto; }
+.iconfield .icongrid button { display: inline-flex; align-items: center; justify-content: center; height: 34px; border: 0; border-radius: 6px; background: transparent; color: var(--text-2); cursor: pointer; }
+.iconfield .icongrid button:hover, .iconfield .icongrid button:focus-visible { background: var(--surface-2); color: var(--text); }
+.iconfield .icongrid button.on { color: var(--accent); }
 .row.tree.topic .title { font-weight: 500; }
 .row.tree.conv .title { color: var(--text-2); padding-left: 4px; }
 .row.tree .title, .row.listconv .title, .row.action .title { flex: 0 1 auto; }
@@ -838,7 +847,7 @@ button.subagentcard:hover { border-color: var(--accent); }
 .shell.system { --accent: var(--system); --accent-tint: var(--system-tint); }
 .shell.system .pane.home .panehead { background: var(--system-tint); }
 .panehead h1.systemtitle { font-family: var(--mono); font-weight: 500; letter-spacing: 0; }
-.panehead h1.systemtitle .link { font: inherit; color: var(--system); padding: 0; }
+.panehead h1.systemtitle .link { font: inherit; color: var(--system); padding: 0; display: inline-flex; align-items: center; gap: 8px; }
 /* Home's header never overflows its pane: the buttons keep their size, the title gives way with an ellipsis,
    and in a Home under 420px in system mode (its long monospace title) or on a phone, New/Ask is its icon
    alone (2026-12-02: the settings button stuck out into the conversation's header). */
