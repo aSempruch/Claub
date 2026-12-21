@@ -125,8 +125,13 @@ for (const scheme of ["dark", "light"] as const) {
 // Icons (2.44, Alan 2026-12-21): the one field where words search the icons, and a machine tab in its topic's colour and icon.
 for (const scheme of ["dark", "light"] as const) {
   test(`iphone icons ${scheme}`, async ({ browser }) => {
-    const play = await control.machine("playground", "Playground");
+    // the fake keeps machines between runs: the dark run's, or an earlier test's
+    const play = (await control.topics()).find((t: { machine?: string | null }) => t.machine === "playground") ?? await control.machine("playground", "Playground");
     await control.patch(`/topics/${play.id}`, { settings: { color: "pink", icon: "flask" } });
+    // and an agent working there, so both tabs carry the running mark (2026-12-21)
+    const build = await control.chat(play.id, "Build the web app", "Built.", { title: "Build the web app" });
+    await control.script(build.id, [{ outcome: "reply", text: "Built again.", run_s: 6 * 3600 }]);
+    await control.post(`/conversations/${build.id}/messages`, { client_id: crypto.randomUUID(), text: "Build it again", attachments: [] });
     const { defaultBrowserType: _, ...iphone } = devices["iPhone 13"];
     const context = await browser.newContext({ ...iphone, colorScheme: scheme, serviceWorkers: "block" });
     const page = await context.newPage();

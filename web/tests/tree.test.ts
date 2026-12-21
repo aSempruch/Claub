@@ -304,7 +304,7 @@ describe("the machine's tab (2.15; system mode since 2.8)", () => {
     expect(k).not.toContain("rec:build");
     expect(keys(homeRows(tree, { folds: {}, showClosed: false, mode: "playground" }))).not.toContain("rec:ux");
     expect(tree.path("app").map((s) => s.id)).toEqual(["app"]);
-    expect(modeBadge(tree, "smedia-faculty")).toEqual({ needs: 1, unread: false });
+    expect(modeBadge(tree, "smedia-faculty")).toEqual({ needs: 1, unread: false, running: false });
   });
 
   it("orders the tabs as Settings.tab_order says (2.45), a tab it leaves out after the rest, an unknown id ignored", () => {
@@ -325,10 +325,15 @@ describe("the machine's tab (2.15; system mode since 2.8)", () => {
     expect(movedMode(["a", "b", "c"], "x", 1)).toEqual(["a", "b", "c"]);
   });
 
-  it("badges a mode with what needs Alan there and whether anything is unread", () => {
+  it("badges a mode with what needs Alan there, whether anything is unread and whether an agent works there", () => {
     const tree = new Tree(systemData());
-    expect(modeBadge(tree, "playground")).toEqual({ needs: 1, unread: false });
-    expect(modeBadge(tree, "agents")).toEqual({ needs: 1, unread: true });
+    expect(modeBadge(tree, "playground")).toEqual({ needs: 1, unread: false, running: true });
+    expect(modeBadge(tree, "agents")).toEqual({ needs: 1, unread: true, running: true });
+    const d = systemData();
+    d.conversations.set("deploy", conversation("deploy", "claub", { last_activity_at: 60 }));
+    expect(modeBadge(new Tree(d), "playground").running).toBe(false);
+    d.conversations.set("deploy", conversation("deploy", "claub", { background_tasks: [{ id: "t" }] } as never));
+    expect(modeBadge(new Tree(d), "playground").running).toBe(true);
   });
 });
 

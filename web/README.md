@@ -31,7 +31,7 @@ phone too narrow for both, the tabs scroll sideways and the meter stays whole. A
 report (one not used lately, like Gemini) is left out of the meter (Alan, 2026-12-16; `src/model/usage.ts`); the rest keep their mark, even
 when only one is left. Each Home lists only its half; in system mode the tree starts at the system
 topic's children, its own conversations follow, and New/Ask starts a conversation in the system
-topic (never routed). Every tab, the open one too (its width stays put; Alan, 2026-12-21), shows a count of what needs you there, or a dot for unread.
+topic (never routed). Every tab, the open one too (its width stays put; Alan, 2026-12-21), shows a count of what needs you there, or a dot for unread, and the running mark after its label while an agent works there (a turn runs or waits, or a background task runs; like the Android tab bar, Alan 2026-12-21).
 `Shift-H` and `Shift-L` open the left and right tab (as buffers switch in his editor; vim's `H` and `L`
 screen-row moves have no key since, only the help picker), `Space m` switches; opening a topic or conversation of the other half switches with it. The open
 tab is kept in `localStorage` (`claub.ui`, `mode`). Model: `Tree.systemTopic`, `modeOf`, `modeBadge`.
