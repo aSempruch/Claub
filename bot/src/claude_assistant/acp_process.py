@@ -41,6 +41,8 @@ from .agent_process import (
 from .grants import process_env, tool_server
 from .instructions import ChainTopic
 from .remote import Remote, redact_secrets, remote_command, ssh_env
+from .local_llm import progressing as local_progressing
+from .local_llm import stall_cause
 from .secret_requests import waiting as secret_waiting
 from .turn_events import Narration, OnEvent, TextDelta, ToolUse, TurnResult
 
@@ -702,10 +704,12 @@ class AcpAgentProcess:
                 if silent_for >= limit:
                     if running and secret_waiting(self.conversation_id):
                         continue
+                    if local_progressing(self.conversation_id, limit):
+                        continue  # a local model still working (waking, loading, reading, generating)
                     waiting = f" with {len(turn.running_tools)} tool call(s) unanswered" if running else ""
                     raise TurnTimedOut(
                         f"Agent {self.agent_name} stream silent for {limit:.0f}s{waiting} — "
-                        "likely stuck on a tool call or MCP child"
+                        f"{stall_cause(self.conversation_id)}"
                     )
             return prompt_task.result()
         finally:

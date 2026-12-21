@@ -12,6 +12,12 @@ request is open the proxy polls the gate (``/_llm_gate/health``, ``/running``, `
 a second and reports what the conversation's turn waits on through *on_status* (``LiveTurn.status``, the protocol's
 ``turn_status``): waking the computer, queued behind another client, loading the model, reading the prompt (with
 progress), generating. ``local_models.status: false`` (a server without those endpoints) reports only the waking.
+
+A local model can stay silent far longer than a cloud one (waking the computer, loading the model, reading a long prompt,
+writing a long tool call that the agent shows only once it is whole), so the agents' stall watchdogs ask
+``progressing(conversation, within)`` before they take a silent turn for stuck: the proxy marks a conversation's open
+request as making progress whenever bytes of the answer pass, the computer is being woken, the request is queued or
+the model loads, or the prompt read or the tokens generated have grown since the last poll.
 """
 from __future__ import annotations
 
@@ -43,6 +49,26 @@ _DROP_OUT = {"content-length", "transfer-encoding", "connection", "keep-alive", 
 
 Status = dict[str, Any]
 OnStatus = Callable[[str, "Status | None"], None]
+
+# When each conversation with an open request last saw it make progress (monotonic), for the stall watchdogs.
+_PROGRESS: dict[str, float] = {}
+
+
+def _progressed(conversation: str) -> None:
+    _PROGRESS[conversation] = time.monotonic()
+
+
+def progressing(conversation: str | None, within: float) -> bool:
+    """Whether *conversation* has a local model request open that made progress in the last *within* seconds."""
+    seen = _PROGRESS.get(conversation or "")
+    return seen is not None and time.monotonic() - seen < within
+
+
+def stall_cause(conversation: str | None) -> str:
+    """How a stall watchdog names what a silent turn of *conversation* is stuck on."""
+    if (conversation or "") in _PROGRESS:
+        return "its local model request stopped making progress"
+    return "likely stuck on a tool call or MCP child"
 
 
 def client_label(conversation: str) -> str:
@@ -149,6 +175,7 @@ class LocalModelProxy:
         model_label = ((local.get("models") or {}).get(model) or {}).get("label") or model or "the model"
 
         self._open[conversation] = self._open.get(conversation, 0) + 1
+        _progressed(conversation)
         monitor: asyncio.Task | None = None
         upstream: aiohttp.ClientResponse | None = None
         try:
@@ -166,6 +193,7 @@ class LocalModelProxy:
                         return JSONResponse({"error": {"message": "The local model server did not wake up."}},
                                             status_code=503)
                     self._status(conversation, {"status": "Waking the PC", "phase": "waking", "progress": None})
+                    _progressed(conversation)
                     await self._wake(wake, conversation)
                     await asyncio.sleep(2)
             # The server answered: no longer waking. While its answer is pending or streams, watch the gate.
@@ -181,6 +209,7 @@ class LocalModelProxy:
         async def stream():
             try:
                 async for chunk in upstream.content.iter_any():
+                    _progressed(conversation)
                     yield chunk
             finally:
                 upstream.release()
@@ -197,6 +226,7 @@ class LocalModelProxy:
             self._open[conversation] = left
         else:
             self._open.pop(conversation, None)
+            _PROGRESS.pop(conversation, None)
             self._status(conversation, None)
 
     async def _get(self, url: str, key: str | None) -> Any:
@@ -214,6 +244,7 @@ class LocalModelProxy:
         label = client_label(conversation)
         last: tuple[float, int] | None = None
         rate: float | None = None
+        seen: tuple | None = None
         base = local["url"]
         while True:
             health, running, slots = await asyncio.gather(
@@ -235,7 +266,12 @@ class LocalModelProxy:
                               model_label, rate)
             if status is not None:
                 self._status(conversation, status)
+                # Waiting on the computer (queued, loading) is progress; reading and generating only when they advance.
+                mark = (status["phase"], status["progress"], last[1] if last else None)
+                if status["phase"] in ("queued", "loading") or mark != seen:
+                    _progressed(conversation)
+                seen = mark
             await asyncio.sleep(POLL_S)
 
 
-__all__ = ["LocalModelProxy", "client_label", "describe"]
+__all__ = ["LocalModelProxy", "client_label", "describe", "progressing", "stall_cause"]

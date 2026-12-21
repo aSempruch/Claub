@@ -130,6 +130,41 @@ def test_a_request_goes_on_with_the_servers_key_and_label_and_reports_progress(m
     shown = [s for c, s in statuses if s]
     assert {"status": "Reading the prompt · 1,000 / 4,000", "phase": "prompt", "progress": 0.25} in shown
     assert statuses[-1] == (CONV, None)  # cleared when the answer ends
+    assert not local_llm.progressing(CONV, 60)  # no request open any more
+
+
+def test_an_open_request_counts_as_progress_only_while_it_advances(monkeypatch) -> None:
+    """The stall watchdogs' view: an open request progresses while the prompt read grows, then not once it stops."""
+    monkeypatch.setenv("LLM_TEST_KEY", "server-key")
+    monkeypatch.setattr(local_llm, "POLL_S", 0.05)
+    port = _free_port()
+    server = FakeServer()
+    proxy = LocalModelProxy(lambda: _local(port), lambda c: TOKEN, lambda c, s: None)
+    seen: list[tuple[bool, bool]] = []
+
+    async def sample() -> None:
+        await asyncio.sleep(0.5)
+        server.slot["n_prompt_tokens_processed"] = 2000  # advancing
+        await asyncio.sleep(0.15)
+        seen.append((local_llm.progressing(CONV, 0.4), local_llm.stall_cause(CONV).startswith("its local model")))
+        await asyncio.sleep(0.6)  # the slot stays at 2,000 / 4,000: no progress
+        seen.append((local_llm.progressing(CONV, 0.4), local_llm.stall_cause(CONV).startswith("its local model")))
+
+    async def run() -> None:
+        runner = await _start(server, port)
+        try:
+            with _client(proxy) as client:
+                sampler = asyncio.create_task(sample())
+                r = await asyncio.to_thread(client.post, f"/llm/{CONV}/v1/messages", headers={"x-api-key": TOKEN},
+                                            json={"model": "qwen4"})
+                assert r.status_code == 200
+                await sampler
+        finally:
+            await runner.cleanup()
+
+    asyncio.run(run())
+    assert seen == [(True, True), (False, True)]
+    assert local_llm.stall_cause(CONV) == "likely stuck on a tool call or MCP child"
 
 
 def test_a_sleeping_server_is_woken_and_waited_for(monkeypatch) -> None:

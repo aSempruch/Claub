@@ -1473,6 +1473,28 @@ class TestTimeouts:
         await feeder
 
     @pytest.mark.asyncio
+    async def test_a_local_model_making_progress_is_not_a_stall(self, workspace: Path, monkeypatch) -> None:
+        from claude_assistant import local_llm
+        from claude_assistant.claude_process import TurnTimedOut
+        proc, stdout = self._proc(workspace)
+        proc.conversation_id = "c_local"
+        monkeypatch.setattr(local_llm, "_PROGRESS", {})
+
+        async def model_works_then_answers() -> None:
+            for _ in range(10):  # 0.2 s of silence on the stream, the model advancing all along
+                local_llm._progressed("c_local")
+                await asyncio.sleep(0.02)
+            self._feed(stdout, {"type": "result", "result": "done"})
+
+        feeder = asyncio.create_task(model_works_then_answers())
+        assert (await proc._read_until_result(inactivity_timeout=0.05)).text == "done"
+        await feeder
+        # Its request still open but stuck: a stall, named as the local model's.
+        local_llm._PROGRESS["c_local"] = 0.0
+        with pytest.raises(TurnTimedOut, match="local model request stopped making progress"):
+            await proc._read_until_result(inactivity_timeout=0.05)
+
+    @pytest.mark.asyncio
     async def test_after_the_tool_result_the_short_limit_applies_again(self, workspace: Path) -> None:
         from claude_assistant.claude_process import TurnTimedOut
         proc, stdout = self._proc(workspace)

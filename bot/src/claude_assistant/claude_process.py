@@ -58,6 +58,8 @@ from .remote import (
     remote_command,
     ssh_env,
 )
+from .local_llm import progressing as local_progressing
+from .local_llm import stall_cause
 from .secret_requests import waiting as secret_waiting
 from .turn_events import Narration, OnEvent, TextDelta, ToolUse, TurnEvent, TurnResult
 from .usage_limit import LimitWatch
@@ -1500,10 +1502,12 @@ class AgentProcess:
             except TimeoutError:
                 if running and secret_waiting(self.conversation_id):
                     continue  # a tool call waits for the user to answer a secret request (hours, not stuck)
+                if local_progressing(self.conversation_id, limit):
+                    continue  # a local model still working (waking, loading, reading, generating)
                 waiting = f" with {len(running)} tool call(s) unanswered" if running else ""
                 raise TurnTimedOut(
                     f"Agent {self.agent_name} stream silent for {limit:.0f}s{waiting} — "
-                    "likely stuck on a tool call or MCP child"
+                    f"{stall_cause(self.conversation_id)}"
                 ) from None
             if not line:
                 if lines is not self._lines:
