@@ -8,6 +8,7 @@ after startup nothing asks the config whether a part is on: a part that is off i
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -20,6 +21,9 @@ if TYPE_CHECKING:
     from claude_assistant.app_connector import AppConnector
     from claude_assistant.claub_core import ClaubCore
     from claude_assistant.config import AssistantConfig
+    from claude_assistant.continuations import ContinuationLane
+    from claude_assistant.pages import PageHost
+    from claude_assistant.scheduler import Scheduler
 
 log = logging.getLogger(__name__)
 
@@ -54,7 +58,8 @@ class Feature:
         return []
 
     def app_routes(self, connector: AppConnector) -> list[BaseRoute]:
-        """Routes the app connector serves after protocol v2's own; asked only on an instance with the app."""
+        """Routes the app connector serves after protocol v2's own, asked once as it is made, only on an instance
+        with the app; a route that needs v2's authorization wraps itself with ``connector.v2.authorize``."""
         return []
 
     async def start(self, core: ClaubCore) -> None:
@@ -173,30 +178,76 @@ def _subagents_server(core: ClaubCore) -> fastmcp.FastMCP:
 
 
 class Schedules(Feature):
-    """The ``schedules`` server (schedules and continuations); a subagent's process does not get it."""
+    """Schedules and continuations: the ``Scheduler``, the ``ContinuationLane``, the ``schedules`` server (not for a
+    subagent's process) and the resume after the usage limit (``runtime.on_limited``). Without it the app lists no
+    schedules and ``/schedules`` answers 503."""
 
     name = "schedules"
 
+    def __init__(self) -> None:
+        # Made at start.
+        self.scheduler: Scheduler | None = None
+        self.continuations: ContinuationLane | None = None
+
     def harness_servers(self) -> list[HarnessServer]:
-        return [HarnessServer("schedules", "/", subagents=False, create=_schedules_server)]
+        return [HarnessServer("schedules", "/", subagents=False, create=self._server)]
 
+    def _server(self, core: ClaubCore) -> fastmcp.FastMCP:
+        from claude_assistant.mcp_server import create_mcp_server  # noqa: PLC0415
 
-def _schedules_server(core: ClaubCore) -> fastmcp.FastMCP:
-    from claude_assistant.mcp_server import create_mcp_server  # noqa: PLC0415
+        return create_mcp_server(
+            core.schedule_store, self.scheduler, notify=core.notify, history=core.firing_history,
+            quiet=core.config.quiet_hours, auth=core.runtime.builder.harness_auth, continuations=self.continuations,
+        )
 
-    return create_mcp_server(
-        core.schedule_store, core._scheduler, notify=core.notify, history=core.firing_history,
-        quiet=core.config.quiet_hours, auth=core.runtime.builder.harness_auth, continuations=core._continuations,
-    )
+    async def start(self, core: ClaubCore) -> None:
+        from claude_assistant.continuations import ContinuationLane  # noqa: PLC0415
+        from claude_assistant.scheduler import Scheduler  # noqa: PLC0415
+
+        self.scheduler = Scheduler(
+            core.schedule_store,
+            core.scheduled_turns.handle_scheduled,
+            valid_agents=core.runtime.known,
+            history=core.firing_history,
+            health=core.health,
+            report_missed=core._report_missed,
+            report_agents=core._agents_without_heartbeat,
+            quiet=core.config.quiet_hours,
+        )
+        self.scheduler.start()
+        # Rows set before this start fire once the connectors can post; later ones at their deadline.
+        self.continuations = ContinuationLane(
+            core.runtime.store, core.scheduled_turns.handle_continuation, started_at=core._started_at,
+            health=core.health, ready=core.connectors_ready,
+        )
+        self.continuations.start()
+        core.runtime.on_limited = core.continue_after_limit
+
+    async def stop(self) -> None:
+        if self.scheduler is not None:
+            self.scheduler.stop()
+        if self.continuations is not None:
+            self.continuations.stop()
 
 
 class Reach(Feature):
-    """The ``reach`` server (``reach_user``, reminders); a subagent's process does not get it."""
+    """Reminders that climb on their own: the ``reach`` server (``reach_user``, ``list_reminders``; not for a
+    subagent's process) and the escalation loop (``ReachEngine.escalate_reminders``)."""
 
     name = "reach"
 
+    def __init__(self) -> None:
+        self._task: asyncio.Task | None = None
+
     def harness_servers(self) -> list[HarnessServer]:
         return [HarnessServer("reach", "/reach", subagents=False, create=_reach_server)]
+
+    async def start(self, core: ClaubCore) -> None:
+        self._task = asyncio.create_task(core.reach_engine.escalate_reminders())
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
 
 
 def _reach_server(core: ClaubCore) -> fastmcp.FastMCP:
@@ -206,18 +257,33 @@ def _reach_server(core: ClaubCore) -> fastmcp.FastMCP:
 
 
 class Pages(Feature):
-    """Hosted pages: the ``pages`` server."""
+    """Hosted pages: the ``PageHost`` (made with the app connector, beside its files in ``data/``), its routes and
+    the ``pages`` server. With it a voice copy is told which pages are open (``ProcessBuilder.pages``)."""
 
     name = "pages"
 
+    def __init__(self) -> None:
+        # Made with the app connector (``app_routes``).
+        self.host: PageHost | None = None
+
     def harness_servers(self) -> list[HarnessServer]:
-        return [HarnessServer("pages", "/pages", subagents=True, create=_pages_server)]
+        return [HarnessServer("pages", "/pages", subagents=True, create=self._server)]
 
+    def _server(self, core: ClaubCore) -> fastmcp.FastMCP:
+        from claude_assistant.pages_server import create_pages_server  # noqa: PLC0415
 
-def _pages_server(core: ClaubCore) -> fastmcp.FastMCP:
-    from claude_assistant.pages_server import create_pages_server  # noqa: PLC0415
+        return create_pages_server(self.host, core.runtime.known, auth=core.runtime.builder.harness_auth)
 
-    return create_pages_server(core.runtime.builder.pages, core.runtime.known, auth=core.runtime.builder.harness_auth)
+    def app_routes(self, connector: AppConnector) -> list[BaseRoute]:
+        from claude_assistant.pages import FilePolicy, PageHost  # noqa: PLC0415
+
+        core = connector.core
+        layout = core.runtime.layout
+        self.host = PageHost(core.runtime.store, connector.files.dir.parent / "pages", core.config.app_url,
+                             workspace=layout.workspace_dir, roots=layout.agent_file_roots,
+                             policy=FilePolicy.of(core.runtime.builder.config_dir))
+        core.runtime.builder.pages = self.host
+        return self.host.routes(connector.v2.authorize)
 
 
 def default_features(config: AssistantConfig) -> list[Feature]:

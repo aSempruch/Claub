@@ -14,7 +14,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from claude_assistant import pages as pages_module
 from claude_assistant.embedded_mcp import harness_mcp_config
-from claude_assistant.features import default_features, harness_of
+from claude_assistant.features import Pages, default_features, harness_of
 from claude_assistant.pages import TOKEN_GRACE_S, PageError, page_csp
 from tests.fakes import V2Harness, harness_auth, harness_request
 
@@ -32,7 +32,7 @@ def h(tmp_path, monkeypatch):
 
 @pytest.fixture
 def host(h):
-    return h.app.pages
+    return h.core.feature(Pages).host
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def deck(h) -> Path:
 
 
 def publish(h, path, agent="main", conversation="c_1") -> dict:
-    return h.run(h.app.pages.publish, agent, conversation, str(path))
+    return h.run(h.core.feature(Pages).host.publish, agent, conversation, str(path))
 
 
 def socket(h, page_id, **headers):
@@ -569,7 +569,7 @@ def test_processes_get_the_pages_server_only_where_pages_exist(h, tmp_path) -> N
     assert "pages" not in harness_mcp_config(9400, auth, "main", "c_1", without)["mcpServers"]
     entry = harness_mcp_config(9400, auth, "main", "c_1", h.core.runtime.builder.harness)["mcpServers"]["pages"]
     assert entry["url"] == "http://127.0.0.1:9400/pages/mcp" and entry["headers"]["X-Claub-Conversation"] == "c_1"
-    assert h.core.runtime.builder.pages is h.app.pages
+    assert h.core.runtime.builder.pages is h.core.feature(Pages).host
     assert "/pages" in {getattr(r, "path", None) for r in h.core._build_mcp_app().routes}
     h.core.runtime.builder.harness = without
     assert "/pages" not in {getattr(r, "path", None) for r in h.core._build_mcp_app().routes}
@@ -579,7 +579,7 @@ def test_without_app_url_there_are_no_pages(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(V2Harness, "URL", None)
     harness = V2Harness(tmp_path, monkeypatch)
     try:
-        assert harness.app.pages is None and harness.core.runtime.builder.pages is None
+        assert harness.core.feature(Pages) is None and harness.core.runtime.builder.pages is None
         assert harness.client.get("/app/pages/wrapper.js", headers=harness.headers).status_code == 404
     finally:
         harness.close()

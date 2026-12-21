@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from claude_assistant.features import default_features
+from claude_assistant.features import Schedules, default_features
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.claude_process import AgentProcess
@@ -172,7 +172,7 @@ def core(tmp_path: Path, store: Store):
     runtime = AgentRuntime(config=config, layout=make_topics(store, tmp_path, ("main",), channels={"main": "100"}),
                            store=store, config_dir=None, mcp_config=None, all_skills=[])
     core = ClaubCore(config=config, runtime=runtime, features=default_features(config))
-    core._scheduler = Scheduler(ScheduleStore(store), core.scheduled_turns.handle_scheduled, valid_agents={"main"},
+    core.feature(Schedules).scheduler = Scheduler(ScheduleStore(store), core.scheduled_turns.handle_scheduled, valid_agents={"main"},
                                 rng=random.Random(7))
     runtime.on_limited = core.continue_after_limit
     with patch("claude_assistant.process_builder.build_agent_process", side_effect=_build):
@@ -229,7 +229,7 @@ def test_continue_after_limit_times(core: ClaubCore, store: Store) -> None:
 
 
 def test_without_schedules_nothing_is_set(core: ClaubCore, store: Store) -> None:
-    core._scheduler = None
+    core.feature(Schedules).scheduler = None
     conv = _conv(store)
     assert core.continue_after_limit(conv, SIX_PM, now=NOW) is None and store.schedules.resuming(conv) == []
 

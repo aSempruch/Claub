@@ -8,6 +8,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from claude_assistant.app_v2.request import Refusal, flag
+from claude_assistant.features import Schedules
 
 if TYPE_CHECKING:
     from claude_assistant.app_v2 import AppV2
@@ -26,7 +27,7 @@ class ScheduleRoutes:
 
     def _schedules_on(self) -> None:
         """``503 unavailable`` with ``schedules.enabled: false``: none fires, so none is listed or changed."""
-        if not self.core.config.schedules_enabled:
+        if self.core.feature(Schedules) is None:
             raise Refusal(503, "unavailable", "Schedules are off on this server (schedules.enabled: false).")
 
     async def list(self, request: Request) -> Response:

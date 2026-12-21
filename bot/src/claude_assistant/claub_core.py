@@ -1,7 +1,8 @@
 """Claub's core: the lifecycle, and the wiring between the connectors, the runtime and each concern.
 
-``ClaubCore`` starts and stops everything (the scheduler, the runtime's
-loops, the embedded MCP server, the heartbeat loops), picks connectors by what
+``ClaubCore`` starts and stops everything (the instance's features, chosen at
+startup (``features``): the scheduler, reminders and pages among them; the
+runtime's loops, the embedded MCP server, the heartbeat loops), picks connectors by what
 they can do, and runs a connector's conversation turns
 (``run_conversation_turn``). Whatever reaches the user goes through one of the
 attached connectors (see ``connector``), and every flow names its route: a
@@ -43,13 +44,12 @@ from claude_assistant.browser import BrowserLeases
 from claude_assistant.claude_process import AuthenticationError
 from claude_assistant.config import AssistantConfig, HeartbeatConfig, validate_model
 from claude_assistant.connector import Connector, Notice, TurnOutcome
-from claude_assistant.continuations import ContinuationLane
 from claude_assistant.cron_compat import zone as cron_zone
 from claude_assistant.daily_backup import DailyBackup
 from claude_assistant.providers import FALLBACK, authentication_message, backend_of, refusal, triage_model_for
 from claude_assistant.usage_limit import LIMIT_RETRY_S, RESUME_PROMPT
 from claude_assistant.embedded_mcp import combine_mcp_apps, secret_endpoint
-from claude_assistant.features import F, Feature, check_names, find, harness_of
+from claude_assistant.features import F, Feature, Schedules, check_names, find, harness_of
 from claude_assistant.file_sender import extract_files
 from claude_assistant.firing_history import FiringHistory
 from claude_assistant.health import Health
@@ -155,8 +155,6 @@ class ClaubCore:
         self._started = False
         self._shutting_down = False
         self._stopping: asyncio.Task[None] | None = None
-        self._scheduler: Scheduler | None = None
-        self._continuations: ContinuationLane | None = None
         self._restart_wakes: asyncio.Task | None = None
         self._supervisor_task: asyncio.Task | None = None
         self._idle_reaper_task: asyncio.Task | None = None
@@ -172,7 +170,6 @@ class ClaubCore:
         self.scheduled_turns = ScheduledTurns(self)
         # Background subagents the agents start, and their handbacks (``subagents``).
         self.subagents = Subagents(self)
-        self._reach_task: asyncio.Task | None = None
         self._link_task: asyncio.Task | None = None
         self._warm_models = warm_models
         self._models_task: asyncio.Task | None = None
@@ -252,7 +249,7 @@ class ClaubCore:
     # --- Lifecycle ---
 
     async def start(self) -> None:
-        """Start the scheduler, the runtime's loops, the servers and the heartbeats.
+        """Start the features (in their order), the runtime's loops, the servers and the heartbeats.
 
         Runs once: a second scheduler, supervisor or MCP server would fire
         schedules twice and fail to bind the port.
@@ -288,27 +285,9 @@ class ClaubCore:
                         ", ".join(interrupted_subagents))
         # Queued and running turns lived in memory; none survived the stop.
         self.runtime.store.conversations.reset_states()
-        if self.config.schedules_enabled:
-            self._scheduler = Scheduler(
-                self.schedule_store,
-                self.scheduled_turns.handle_scheduled,
-                valid_agents=self.runtime.known,
-                history=self.firing_history,
-                health=self.health,
-                report_missed=self._report_missed,
-                report_agents=self._agents_without_heartbeat,
-                quiet=self.config.quiet_hours,
-            )
-            self._scheduler.start()
-            # Rows set before this start fire once the connectors can post; later ones at their deadline.
-            self._continuations = ContinuationLane(
-                self.runtime.store, self.scheduled_turns.handle_continuation, started_at=self._started_at, health=self.health,
-                ready=self.connectors_ready,
-            )
-            self._continuations.start()
-            self.runtime.on_limited = self.continue_after_limit
-        else:
+        if self.feature(Schedules) is None:
             log.info("Schedules and reminders are off (schedules.enabled: false)")
+        # Before the embedded server is built (the schedules server needs the scheduler) and the connectors run.
         for feature in self.features:
             await feature.start(self)
         if cut_off:
@@ -330,8 +309,6 @@ class ClaubCore:
             self._models_task = asyncio.create_task(model_catalog.refresh_forever(providers=self.config.providers))
         if self.daily_backup.backup_dir is not None:
             self._backup_task = asyncio.create_task(self.daily_backup.back_up_daily())
-        if self.reach_engine.store is not None and self.config.schedules_enabled:
-            self._reach_task = asyncio.create_task(self.reach_engine.escalate_reminders())
 
         self._index_notes()
         self._follow_heartbeats()
@@ -368,7 +345,7 @@ class ClaubCore:
             tidy=self.scheduled_turns.handle_memory_tidy,
             quiet=self.config.quiet_hours,
             health=self.health,
-            schedules=self.config.schedules_enabled,
+            schedules=self.feature(Schedules) is not None,
         )
 
     async def _follow_topics(self) -> None:
@@ -484,8 +461,6 @@ class ClaubCore:
             task.cancel()
         if self._mcp_server_task:
             self._mcp_server_task.cancel()
-        if self._reach_task:
-            self._reach_task.cancel()
         if self._link_task:
             self._link_task.cancel()
         if self._models_task:
@@ -500,10 +475,6 @@ class ClaubCore:
             self._heartbeat_follower.cancel()
         for task in self._heartbeat_tasks.values():
             task.cancel()
-        if self._scheduler is not None:
-            self._scheduler.stop()
-        if self._continuations is not None:
-            self._continuations.stop()
         for feature in reversed(self.features):
             try:
                 await feature.stop()
@@ -744,7 +715,7 @@ class ClaubCore:
             ]
 
         def schedules() -> dict:
-            jobs = self._scheduler.get_jobs() if self._scheduler is not None else []
+            jobs = self.scheduler.get_jobs() if self.scheduler is not None else []
             runs = [job.next_fire_at for job in jobs]
             return {
                 "count": len(jobs),
@@ -838,6 +809,12 @@ class ClaubCore:
 
     # --- Schedules ---
 
+    @property
+    def scheduler(self) -> Scheduler | None:
+        """The running scheduler: the ``Schedules`` feature's once started; None without it."""
+        schedules = self.feature(Schedules)
+        return schedules.scheduler if schedules is not None else None
+
     def pause_schedule(self, schedule_id: str) -> bool:
         """Pause an active schedule by hand (``paused_by`` ``user``); whether it was active."""
         return self.runtime.store.schedules.pause(schedule_id, "user")
@@ -854,11 +831,12 @@ class ClaubCore:
         now = time.time()
         fire_at = s.fire_at if s.one_shot else next_fire_ts(s.cron, now)
         resumed = store.schedules.resume(schedule_id, fire_at=fire_at, next_fire_at=fire_at)
-        if resumed and self._scheduler is not None:
+        scheduler = self.scheduler
+        if resumed and scheduler is not None:
             armed = store.schedules.get(schedule_id)
             if armed is not None and not armed.one_shot:
-                self._scheduler.arm(armed, now)  # with its jitter
-            self._scheduler.wake()
+                scheduler.arm(armed, now)  # with its jitter
+            scheduler.wake()
         return resumed
 
     def continue_after_limit(self, conv: str, resets_at: float | None, now: float | None = None) -> float | None:
@@ -867,7 +845,8 @@ class ClaubCore:
         Due a minute after the reset (``LIMIT_RETRY_S`` on when none is known), plus the scheduler's lognormal
         jitter; it replaces one set before for *conv*. Returns when it fires, or None with schedules off.
         """
-        if self._scheduler is None:
+        scheduler = self.scheduler
+        if scheduler is None:
             return None
         store = self.runtime.store
         conversation = store.conversations.get(conv)
@@ -884,7 +863,7 @@ class ClaubCore:
             conversation.topic_id, kind="once", cron=cron, fire_at=fire_at, prompt=RESUME_PROMPT,
             created_by=conv, conversation_id=conv, resumes=True, created_at=now,
         )
-        self._scheduler.add_job(agent, s.id, cron, RESUME_PROMPT, one_shot=True)
+        scheduler.add_job(agent, s.id, cron, RESUME_PROMPT, one_shot=True)
         armed = store.schedules.get(s.id)
         due = armed.next_fire_at if armed is not None and armed.next_fire_at is not None else fire_at
         log.info("Schedule %s: the usage limit stopped a turn in %s; it resumes at %s",

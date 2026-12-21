@@ -66,7 +66,6 @@ from claude_assistant.connector import Notice, Request, TurnOutcome, VoiceCall
 from claude_assistant.file_sender import extract_files
 from claude_assistant.idle_compaction import Compacted
 from claude_assistant.notifications import Notifications, failing_notice
-from claude_assistant.pages import FilePolicy, PageHost
 from claude_assistant.providers import authentication_message
 from claude_assistant.push import PushSender
 from claude_assistant.reach import ReachStore, Reminder
@@ -177,15 +176,6 @@ class AppConnector:
         self.notifications = Notifications(
             core.runtime.store, self.v2.wire, reach, self._senders, on_failing=self._push_started_failing,
             is_private=core.runtime.is_private)
-        # Hosted pages (``pages``), beside the app's files in data/; only with app.url, which their links,
-        # CSP and the Origin check need. The runtime gives processes the ``pages`` server when they exist.
-        self.pages: PageHost | None = None
-        if core.config.app_url:
-            layout = core.runtime.layout
-            self.pages = PageHost(core.runtime.store, files_dir.parent / "pages", core.config.app_url,
-                                  workspace=layout.workspace_dir, roots=layout.agent_file_roots,
-                                  policy=FilePolicy.of(core.runtime.builder.config_dir))
-            core.runtime.builder.pages = self.pages
         self.app = Starlette(routes=self._routes())
 
     @property
@@ -860,7 +850,8 @@ class AppConnector:
     def _routes(self) -> list[BaseRoute]:
         return [
             *self.v2.routes(),
-            *(self.pages.routes(self.v2.authorize) if self.pages is not None else []),
+            # Then each feature's (``Feature.app_routes``): hosted pages (``features.Pages``).
+            *(route for feature in self.core.features for route in feature.app_routes(self)),
             # Last: the web app's files (app.web), so the API comes first.
             *([WebFiles(Path(self.core.config.app_web_root), lambda: self.v2.auth).route()]
               if self.core.config.app_web_root else []),

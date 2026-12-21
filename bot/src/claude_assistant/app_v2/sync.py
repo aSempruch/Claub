@@ -10,6 +10,7 @@ from starlette.websockets import WebSocket
 
 from claude_assistant.app_events import EventsSocket
 from claude_assistant.app_v2.request import Refusal, int_param
+from claude_assistant.features import Schedules
 from claude_assistant.store import ResyncRequired
 from claude_assistant.store.feed import DEFAULT_LIMIT, MAX_LIMIT
 
@@ -40,7 +41,7 @@ class SyncRoutes:
         reminders = self.connector.reach.open_or_snoozed() if self.connector.reach is not None else []
         shown = self.store.conversations.shown_many(r.conversation_id for r in reminders)
         reminders = [r for r in reminders if r.conversation_id in shown]
-        schedules = self.store.schedules.list(states=("active", "paused")) if self.core.config.schedules_enabled else []
+        schedules = self.store.schedules.list(states=("active", "paused")) if self.core.feature(Schedules) is not None else []
         return JSONResponse({
             "seq": seq, "now": time.time(), "topics": self.wire.topics_json(tree), "conversations": self.wire.conversations_json(rows, tree),
             "reminders": [self.wire.reminder_json(r) for r in reminders],

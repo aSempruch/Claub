@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from claude_assistant.features import default_features
+from claude_assistant.features import Reach, Schedules, default_features
 from claude_assistant.providers import authentication_message
 from claude_assistant.turn_events import ToolUse, TurnResult
 from claude_assistant import (
@@ -507,7 +507,7 @@ async def test_without_schedules_nothing_fires_and_no_process_is_offered_them(tm
     with patch.object(core, "_start_mcp_server", new=AsyncMock()):
         await core.start()
     try:
-        assert core._scheduler is None and core._reach_task is None
+        assert core.feature(Schedules) is None and core.feature(Reach) is None
         assert core.status()["schedules"]["count"] == 0
     finally:
         await core.shutdown()
@@ -523,7 +523,7 @@ async def test_an_agent_without_a_heartbeat_hears_of_missed_one_shots_in_its_cha
     with patch.object(core, "_start_mcp_server", new=AsyncMock()):
         await core.start()
     try:
-        assert list(core._scheduler._report_agents()) == ["journalist"]
+        assert list(core.scheduler._report_agents()) == ["journalist"]
         entry = core.schedule_store.create("journalist", cron="0 9 1 1 *", prompt="file the story", one_shot=True)
         await core._report_missed("journalist", [core.runtime.store.schedules.get(entry["id"])])
         agent, text = connector.notify.await_args.args
@@ -1149,7 +1149,7 @@ async def test_heartbeat_loops_follow_the_top_level_topics_made_and_closed_while
         assert journalist.cancelled() or journalist.done()
         # One whose heartbeat is turned off is told of missed one-shots by the scheduler instead.
         _no_heartbeat(core, coach)
-        assert list(core._scheduler._report_agents()) == [coach]
+        assert list(core.scheduler._report_agents()) == [coach]
         core._follow_heartbeats()
         assert set(core._heartbeat_tasks) == {"main"}
     finally:

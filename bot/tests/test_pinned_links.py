@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from claude_assistant.features import Pages
 from claude_assistant.store import Store
 from claude_assistant.store.conversations import MAX_LINK_TITLE, MAX_PINNED_LINKS, clean_link
 from claude_assistant.store.db import Database
@@ -127,8 +128,8 @@ def test_a_published_page_pins_itself_in_its_conversation_once(h) -> None:
     folder = h.core.runtime.layout.agent_dir("main") / "preview"
     folder.mkdir(parents=True)
     (folder / "index.html").write_text(DECK)
-    out = h.run(h.app.pages.publish, "main", cid, str(folder))
-    h.run(h.app.pages.publish, "main", cid, str(folder))
+    out = h.run(h.core.feature(Pages).host.publish, "main", cid, str(folder))
+    h.run(h.core.feature(Pages).host.publish, "main", cid, str(folder))
     assert [(link["url"], link["title"]) for link in h.store.conversations.get(cid).pinned_links] == [
         (out["url"], "Tray preview")]
 
@@ -140,7 +141,7 @@ def test_the_pin_tools_act_on_the_calling_conversation(h) -> None:
     folder = h.core.runtime.layout.agent_dir("main") / "preview"
     folder.mkdir(parents=True)
     (folder / "index.html").write_text(DECK)
-    server = create_pages_server(h.app.pages, h.core.runtime.known, auth=harness_auth())
+    server = create_pages_server(h.core.feature(Pages).host, h.core.runtime.known, auth=harness_auth())
     request = harness_request("main", cid)
 
     async def calls():

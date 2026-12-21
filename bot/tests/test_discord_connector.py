@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
-from claude_assistant.features import default_features
+from claude_assistant.features import Schedules, default_features
 from claude_assistant.turn_events import Narration, ToolUse, TurnResult
 from claude_assistant.agent_runtime import AgentRuntime
 from claude_assistant.claub_core import ClaubCore
@@ -1471,7 +1471,7 @@ async def test_voice_channel_chat_routes_text_and_files_only_to_voice_copy(bot: 
 
 def _wire_schedule_state(bot: DiscordConnector, tmp_path: Path) -> None:
     from claude_assistant.scheduler import Scheduler
-    bot.core._scheduler = Scheduler(bot.core.schedule_store, AsyncMock(), history=bot.core.firing_history)
+    bot.core.feature(Schedules).scheduler = Scheduler(bot.core.schedule_store, AsyncMock(), history=bot.core.firing_history)
 
 
 @pytest.mark.asyncio
