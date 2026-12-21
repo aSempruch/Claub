@@ -233,6 +233,37 @@ test("Enter in the box with a file picked sends the file, not a dictation", asyn
   await expect(bar(page)).toHaveCount(0);
 });
 
+// Alan, 2026-12-21: Option (left or right) tapped alone toggles dictation; Option with a key is that key's; Enter still works.
+test("a tap of Option starts a dictation and another stops and sends it, from the box too; Option with a key does not", async ({ page }) => {
+  const s = await seedSmall();
+  await control.post("/_test/voice", { transcript: TRANSCRIPT });
+  await open(page, `/#/c/${s.plan.id}`);
+  await expect(page.locator('[data-pane="conv"] h2')).toHaveText("Plan the week");
+
+  await keys(page, "Alt");
+  await expect(bar(page)).toHaveAttribute("data-heard", /^remind me/);
+  await keys(page, "AltRight");
+  await expect(bar(page)).toHaveCount(0);
+  await expect(row(page, "conv", TRANSCRIPT).first()).toBeVisible();
+
+  // in the box with text typed: the words go after it
+  await page.locator("#message-box").focus();
+  await page.keyboard.type("note:");
+  await keys(page, "Alt");
+  await expect(bar(page)).toHaveAttribute("data-heard", /^note: remind me/);
+  await keys(page, "Alt");
+  await expect(bar(page)).toHaveCount(0);
+  await expect.poll(async () => ((await control.get(`/conversations/${s.plan.id}/messages`)).messages as { role: string; text: string }[])
+    .some((m) => m.role === "user" && m.text.startsWith("note:") && m.text.includes(TRANSCRIPT))).toBe(true);
+
+  // Option held with another key is no tap
+  await page.keyboard.down("Alt");
+  await page.keyboard.press("KeyJ");
+  await page.keyboard.up("Alt");
+  await page.waitForTimeout(300);
+  await expect(bar(page)).toHaveCount(0);
+});
+
 test("Enter stops a listening dictation and sends it, unless a field or a button has the keys", async ({ page }) => {
   const s = await seedSmall();
   await control.post("/_test/voice", { transcript: TRANSCRIPT });

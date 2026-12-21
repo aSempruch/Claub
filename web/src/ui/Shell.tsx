@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { Ringer } from "../call/ringer.ts";
 import { isTyping, tokenOf } from "../keys/engine.ts";
+import { ModifierTap } from "../keys/modtap.ts";
 import { showKey } from "../keys/keymap.ts";
 import { deviceId } from "../push.ts";
 import { presenceTracker } from "../model/presence.ts";
@@ -248,6 +249,33 @@ export function Shell() {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", lost);
+    };
+  }, [app]);
+
+  // Option (left or right) tapped on its own toggles dictation, wherever the keys are, a field included: it starts one
+  // where Enter would (the open conversation, after what is typed in its box) or stops and sends the one listening
+  // (Alan, 2026-12-21). Enter keeps working as before. In capture, so no field or the keys engine sees it first.
+  useEffect(() => {
+    const tap = new ModifierTap("Alt");
+    const down = (e: KeyboardEvent) => tap.keydown(e, performance.now());
+    const up = (e: KeyboardEvent) => {
+      if (!tap.keyup(e, performance.now()) || e.isComposing) return;
+      e.preventDefault(); // Firefox on Windows/Linux would move to the menu bar
+      if (app.dictations.starting) return;
+      if (app.dictations.active?.state.phase === "listening") return app.stopDictation();
+      if (app.overlay) return; // a dialog or a picker is open: nothing to dictate into
+      app.dictateHere();
+    };
+    const cancel = () => tap.cancel();
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    window.addEventListener("pointerdown", cancel, true);
+    window.addEventListener("blur", cancel);
+    return () => {
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
+      window.removeEventListener("pointerdown", cancel, true);
+      window.removeEventListener("blur", cancel);
     };
   }, [app]);
 

@@ -183,7 +183,11 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   In the message box Enter dictates too while the box is empty (no text, no files: `MessageBox` `onKeyDown`), and sends otherwise.
   While one listens, Enter anywhere (Ask's dialog too) is Stop and send, unless a field (a message typed meanwhile) or a focused button (Cancel) has the keys
   (`DictationBar` catches it before the keys engine; `e2e/dictate.spec.ts` "Enter …"). Space is the leader everywhere, never a dictation key
-  (Alan tried Space in the box on 2026-12-21 and went back: one key, one meaning). A dropped socket keeps the words, audio waits in the page (up to
+  (Alan tried Space in the box on 2026-12-21 and went back: one key, one meaning).
+  **Option** (left or right) tapped on its own toggles dictation anywhere, a field included: it starts one where Enter would
+  (after what the box holds) or stops and sends the one listening; Option held with a key (Option-j) is that key's, and a hold
+  over 600 ms, a click or leaving the window cancels the tap (Alan, 2026-12-21; `src/keys/modtap.ts`, Shell; tests
+  `tests/modtap.test.ts`, `e2e/dictate.spec.ts` "a tap of Option…"). A dropped socket keeps the words, audio waits in the page (up to
   ten minutes) and a new socket is opened with backoff; with `dictate_resume` every socket names the
   dictation (`?dictation=<id>`) and Claub's text replaces what was shown; a drop after Stop asks for the
   final again for up to four minutes, then sends what is known with "[dictation cut short: …]". A browser
