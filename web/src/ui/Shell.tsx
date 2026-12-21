@@ -109,7 +109,7 @@ function ModeTabs() {
   if (!app.tree.hasSystem()) return null;
   const open = app.mode();
   const tab = (mode: Mode, label: string, icon: preact.JSX.Element) => {
-    const badge = mode === open ? null : modeBadge(app.tree, mode);
+    const badge = modeBadge(app.tree, mode); // the open tab keeps it too: its width doesn't jump (Alan, 2026-12-21)
     const system = app.tree.systemTopic(mode);
     return (
       <button role="tab" key={mode} data-mode={mode} class={"modetab " + (system ? "system" : "agents") + (mode === open ? " open" : "")} aria-selected={mode === open}
@@ -118,8 +118,8 @@ function ModeTabs() {
         title={`${label} (Shift-H / Shift-L move between tabs; Space m switches)`} onClick={() => app.setMode(mode)}
         onContextMenu={system ? (e) => { e.preventDefault(); topicMenu(app, e, system.id); } : undefined}>
         {icon}<span>{label}</span>
-        {badge && badge.needs > 0 && <span class="count">{badge.needs}</span>}
-        {badge && badge.needs === 0 && badge.unread && <span class="dot" aria-label="unread" />}
+        {badge.needs > 0 && <span class="count">{badge.needs}</span>}
+        {badge.needs === 0 && badge.unread && <span class="dot" aria-label="unread" />}
       </button>
     );
   };

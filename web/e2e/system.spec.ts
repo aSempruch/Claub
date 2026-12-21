@@ -14,8 +14,13 @@ test("a machine has its own tab; the agents' Home leaves it out; Space m and Shi
   await expect(row(page, "home", "Main")).toBeVisible();
   await expect(row(page, "home", "Playground")).toHaveCount(0);
   await expect(row(page, "home", "Claub")).toHaveCount(0);
+  // A conversation waiting on Alan badges its tab while that tab is open too, so opening a tab never changes its width (2026-12-21).
+  await control.post(`/conversations/${vm.id}/unread`);
+  const playBadge = tabs.getByRole("tab", { name: "Playground" }).locator(".count, .dot");
+  await expect(playBadge).toHaveCount(1);
 
   await tabs.getByRole("tab", { name: "Playground" }).click();
+  await expect(playBadge).toHaveCount(1);
   await expect(page.locator(".shell")).toHaveClass(/system/);
   await expect(row(page, "home", "Claub")).toBeVisible();
   await expect(row(page, "home", "Main")).toHaveCount(0);
