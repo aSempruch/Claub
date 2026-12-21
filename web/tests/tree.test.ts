@@ -110,6 +110,22 @@ describe("tree", () => {
     expect(treeConversations(new Tree(d), "main", {}).shown.map((c) => c.id)).toContain("lights");
   });
 
+  it("leaves quiet conversations out of Recent too (2.43), and the tree still lists them", () => {
+    const d = data();
+    for (const c of [
+      conversation("a", "main", { last_activity_at: 9000 }),
+      conversation("chat", "main", { last_activity_at: 9500, quiet: true }),
+      conversation("chat-run", "main", { run: "running", bucket: "running", last_activity_at: 9999, quiet: true }),
+    ]) d.conversations.set(c.id, c);
+    const rows = homeRows(new Tree(d), { folds: {}, showClosed: false });
+    const start = rows.findIndex((r) => r.key === "h:recent");
+    const end = rows.findIndex((r) => r.key === "h:topics");
+    const recentKeys = rows.slice(start + 1, end).map((r) => r.key);
+    expect(recentKeys).toContain("rec:a");
+    expect(recentKeys.filter((k) => k.startsWith("rec:chat"))).toEqual([]);
+    expect(treeConversations(new Tree(d), "main", {}).shown.map((c) => c.id)).toContain("chat");
+  });
+
   it("lets Show more under Recent add older live ones three at a time, and Show fewer go back (Alan, 2026-12-11)", () => {
     const d = data();
     for (let i = 0; i < 15; i++) d.conversations.set(`o${i}`, conversation(`o${i}`, "main", { last_activity_at: 9000 - i }));

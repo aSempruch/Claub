@@ -38,21 +38,23 @@ class Derived:
     unread: int
     live: bool
     bucket: str | None  # needs_you | running | waiting | idle; None when not live
+    quiet: bool = False  # its replies count for nothing; the apps leave it out of Recent (protocol 2.43)
 
 
 def derive(*, origin: str, run: str, closed: bool, last_activity_at: float, facts: Facts, now: float,
-           background: bool = False, ephemeral: bool = False) -> Derived:
+           background: bool = False, quiet: bool = False) -> Derived:
     """The attention table, the live rule and the bucket order of the spec's section 6.
 
     A conversation whose process runs a *background* task is running too: it is live and in the Running bucket.
-    An *ephemeral* one's unread replies count for nothing (Alan, 2026-12-15: quick commands to the Home Assistant
-    topic should not badge the tabs or push): no ``reply`` reason, no ``unread`` attention. A reminder or a
+    A *quiet* one's unread replies count for nothing (its topic's ``quiet`` setting, or a subagent's; Alan,
+    2026-12-15: quick commands to the Home Assistant topic should not badge the tabs or push; 2026-12-20: nor an
+    embed's conversations, whose own app notifies): no ``reply`` reason, no ``unread`` attention. A reminder or a
     failure still needs him.
     """
     reasons: list[str] = []
     if facts.open_reminder:
         reasons.append("reminder")
-    counted = facts.unread and not ephemeral
+    counted = facts.unread and not quiet
     if counted and (origin in CHAT_ORIGINS or facts.user_wrote):
         reasons.append("reply")
     if facts.failed_after_mark:
@@ -70,4 +72,4 @@ def derive(*, origin: str, run: str, closed: bool, last_activity_at: float, fact
         needs_you = attention == "needs_you" and (not running or reasons != ["reply"])
         bucket = ("needs_you" if needs_you else "running" if running
                   else "waiting" if facts.pending is not None else "idle")
-    return Derived(attention, tuple(reasons), facts.pending, facts.unread, live, bucket)
+    return Derived(attention, tuple(reasons), facts.pending, facts.unread, live, bucket, quiet)

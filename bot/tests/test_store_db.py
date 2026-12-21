@@ -25,7 +25,7 @@ def test_a_new_database_is_created_and_migrated(tmp_path: Path) -> None:
     db = Database(path)
     try:
         assert path.exists()
-        assert db.schema_version == LATEST == 24
+        assert db.schema_version == LATEST == 25
         tables = {r["name"] for r in db.all("SELECT name FROM sqlite_master WHERE type='table'")}
         assert TABLES <= tables
     finally:
@@ -332,7 +332,7 @@ def test_version_10_adds_a_messages_summary(tmp_path: Path) -> None:
     db.close()
     store = Store(Database(path))
     try:
-        assert store.db.schema_version == 24
+        assert store.db.schema_version == 25
         old = store.messages.record("c_1", "agent", "chat", shown="Plain.", said="Plain.")
         assert store.messages.get(old.id).summary is None
         new = store.messages.record("c_1", "agent", "chat", shown="The report.", summary="Short.")
@@ -353,7 +353,7 @@ def test_version_11_adds_a_conversations_background(tmp_path: Path) -> None:
     db.close()
     store = Store(Database(path))
     try:
-        assert store.db.schema_version == 24
+        assert store.db.schema_version == 25
         assert store.conversations.get("c_1").background == ()
         seq = store.conversations.get("c_1").seq
         task = {"id": "b1", "description": "npm run dev", "kind": "local_bash", "started_at": 5.0}
@@ -397,7 +397,7 @@ def test_version_16_indexes_the_hot_lookups_and_clears_drawn_numbers(tmp_path: P
     db.close()
     db = Database(path)
     try:
-        assert db.schema_version == 24
+        assert db.schema_version == 25
         assert [tuple(r) for r in db.all("SELECT seq, kind FROM changes")] == [(deleted, "stamp.deleted")]
         assert db.next_seq("message") == deleted + 1
         plans = {
@@ -433,3 +433,27 @@ def test_a_drawn_number_leaves_no_row(store: Store) -> None:
     with store.db.transaction():
         inside = store.next_seq("turn")
     assert inside == seq + 1 and store.db.one("SELECT count(*) FROM changes")[0] == 0
+
+
+def test_v25_gives_a_topic_that_sets_ephemeral_quiet_too(tmp_path: Path) -> None:
+    """``quiet`` (protocol 2.43) took over the unread half of ``ephemeral`` (``MIGRATIONS[21]``): a topic that set
+    ``ephemeral: true`` itself gets ``quiet: true``, so it behaves as before; nothing else changes."""
+    import json
+
+    path = tmp_path / "claub.sqlite3"
+    db = Database(path, migrations=MIGRATIONS[:21])
+    db.execute("INSERT INTO topics(id, title, settings, created_at, updated_at) VALUES ('t_root', 'Inbox', '{}', 0, 0)")
+    rows = {"t_home": {"ephemeral": True, "model": "haiku"}, "t_off": {"ephemeral": False},
+            "t_set": {"ephemeral": True, "quiet": False}, "t_none": {}}
+    for position, (topic_id, settings) in enumerate(rows.items()):
+        db.execute("INSERT INTO topics(id, parent_id, title, settings, created_at, updated_at, folder, position)"
+                   " VALUES (?, 't_root', ?, ?, 0, 0, ?, ?)", (topic_id, topic_id, json.dumps(settings), topic_id, position))
+    db.close()
+    db = Database(path, migrations=MIGRATIONS[:22])
+    try:
+        assert db.schema_version == 25
+        settings = {r["id"]: json.loads(r["settings"]) for r in db.all("SELECT id, settings FROM topics")}
+        assert settings == {"t_root": {}, "t_home": {"ephemeral": True, "model": "haiku", "quiet": True},
+                            "t_off": {"ephemeral": False}, "t_set": {"ephemeral": True, "quiet": False}, "t_none": {}}
+    finally:
+        db.close()

@@ -167,11 +167,16 @@ def test_keeping_one_renamed_by_hand_leaves_its_name(h) -> None:
     assert h.get(f"/conversations/{cid}").json()["title"] == "Porch light"
 
 
-def test_its_replies_neither_badge_nor_push_until_it_is_kept(h) -> None:
+def test_its_replies_count_unless_its_topic_is_also_quiet_and_keep_leaves_that_to_the_topic(h) -> None:
+    """Since 2.43 ``ephemeral`` is only how long it lives; ``quiet`` (test_quiet.py) is whether replies count."""
     home = _child(h, h.topic(), "Home", ephemeral=True)
+    assert h.get(f"/conversations/{_started(h, home)}").json()["attention"] == "needs_you"
+    _set(h, home, quiet=True)
     cid = _started(h, home)
     c = h.get(f"/conversations/{cid}").json()
     assert c["unread"] >= 1 and c["attention"] == "none" and c["bucket"] != "needs_you"
     r = h.client.patch(f"/app/v2/conversations/{cid}", headers=h.headers, json={"ephemeral": False})
     assert r.status_code == 200, r.text
+    assert h.get(f"/conversations/{cid}").json()["attention"] == "none"
+    _set(h, home, quiet=False)
     assert h.get(f"/conversations/{cid}").json()["attention"] == "needs_you"

@@ -41,6 +41,10 @@ for (const scheme of ["dark", "light"] as const) {
     await settings.locator('[data-setting="voice"]').scrollIntoViewIfNeeded();
     await page.waitForTimeout(200);
     await shot("topic-settings");
+    // the on/off toggles at its end (ephemeral, quiet)
+    await settings.locator('[data-setting="quiet"]').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(200);
+    await shot("topic-settings-toggles");
     await settings.locator(".dialogfoot").getByRole("button", { name: "Close" }).tap();
     await expect(settings).toHaveCount(0);
 

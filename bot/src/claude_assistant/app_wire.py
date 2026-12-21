@@ -33,7 +33,7 @@ from claude_assistant.store.topics import PALETTE, Sourced, Topic, resolve_sourc
 from claude_assistant.subagents import card_json
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 42}
+PROTOCOL = {"major": 2, "minor": 43}
 # Upload limits (the app connector enforces them).
 LIMITS = {"upload_bytes": 20 * 1024 * 1024, "message_files": 8, "message_bytes": 32 * 1024 * 1024}
 # Origins on the wire; the store's ``agent`` and ``api`` (old archives) show as chat.
@@ -264,7 +264,7 @@ class Wire:
             "last_activity_at": c.last_activity_at or c.updated_at,
             "model_override": c.model_override, "voice_model_override": c.voice_model_override,
             "voice_effort_override": c.voice_effort_override,
-            "effort_override": c.effort_override, "ephemeral": c.ephemeral,
+            "effort_override": c.effort_override, "ephemeral": c.ephemeral, "quiet": d.quiet,
             "context_pct": c.context_pct, "model": c.model,
             "links": {k: v for k, v in links.items() if k != "app"},
             "created_at": c.created_at, "seq": int(c.seq),

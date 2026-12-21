@@ -662,7 +662,13 @@ _V24 = ("ALTER TABLE conversations ADD COLUMN voice_effort_override TEXT;\n"
         "DROP TRIGGER v3_conversations_update;\n"
         + _update_trigger("conversations", _V24_CONVERSATION_COLUMNS))
 
+# 25 (2026-12-20): a topic's ``quiet`` setting (protocol 2.43) took over what ``ephemeral`` also did (its
+# conversations' replies count for nothing, and they stay out of Recent); the two are separate toggles now. A
+# topic that sets ``ephemeral: true`` itself gets ``quiet: true`` too, so it behaves as before.
+_V25 = ("UPDATE topics SET settings = json_set(settings, '$.quiet', json('true'))"
+        " WHERE json_type(settings, '$.ephemeral') = 'true' AND json_type(settings, '$.quiet') IS NULL;\n")
+
 MIGRATIONS: tuple[str, ...] = (
     _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19, _V20, _V21, _V22, _V23,
-    _V24,
+    _V24, _V25,
 )

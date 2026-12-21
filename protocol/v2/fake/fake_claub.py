@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 42}
+PROTOCOL = {"major": 2, "minor": 43}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
@@ -60,7 +60,7 @@ CAPABILITIES = ["calls", "ask", "speech", "dictate", "dictate_resume", "dictate_
 PALETTE = ["red", "orange", "amber", "green", "teal", "cyan", "blue", "indigo", "pink", "slate"]
 STEPS = ["quiet", "bubble", "nag", "call"]
 SETTING_KEYS = ["model", "effort", "voice", "grants", "browser_profile", "skills", "avatar", "heartbeat",
-                "ceiling", "notify", "color", "start_dir", "emoji", "ephemeral"]
+                "ceiling", "notify", "color", "start_dir", "emoji", "ephemeral", "quiet"]
 MERGED = ("voice", "heartbeat")
 DEFAULTS = {"model": "opus", "effort": "high", "voice": {}, "heartbeat": {}, "notify": "all"}
 # The connections a topic below the root could be given, with their tools (brokerage's not yet listed).
@@ -487,13 +487,17 @@ class State:
         return {"msgs": msgs, "unread": unread, "user_wrote": user_wrote, "failed": failed, "open_reminder": open_rem,
                 "pending": {"kind": pending[1], "at": pending[0]} if pending else None}
 
+    def quiet(self, c: dict) -> bool:
+        return c["origin"] == "subagent" or self.resolve(c["topic_id"]).get("quiet", {}).get("value") is True
+
     def derive(self, c: dict) -> dict:
         f = self.facts(c)
         reasons = []
         if f["open_reminder"]:
             reasons.append("reminder")
-        # An ephemeral one's (2.32) unread replies count for nothing: no badge, no push.
-        counted = f["unread"] and not c.get("ephemeral")
+        # A quiet one's (2.43: its topic's `quiet` setting, read live; a subagent's) unread replies count for
+        # nothing: no badge, no push.
+        counted = f["unread"] and not self.quiet(c)
         if counted and (c["origin"] in ("chat", "quick", "voice") or f["user_wrote"]):
             reasons.append("reply")
         if f["failed"]:
@@ -533,7 +537,7 @@ class State:
                 "last_activity_at": c["last_activity_at"], "model_override": c["model_override"],
                 "voice_model_override": c["voice_model_override"], "voice_effort_override": c.get("voice_effort_override"),
                 "effort_override": c.get("effort_override"),
-                "ephemeral": bool(c.get("ephemeral")),
+                "ephemeral": bool(c.get("ephemeral")), "quiet": self.quiet(c),
                 "context_pct": c.get("context_pct"),
                 "model": c.get("model"), "links": dict(c.get("links") or {}),
                 "created_at": c["created_at"], "seq": c["seq"]}
@@ -1269,7 +1273,7 @@ def check_settings(settings: Any, allow_null: bool) -> dict:
             raise Refusal(400, "bad_setting", f"{key} cannot be null here", {"key": key})
         bad = ((key == "ceiling" and value not in STEPS) or (key == "notify" and value not in ("all", "needs_you", "none"))
                or (key == "color" and value not in PALETTE)
-               or (key == "ephemeral" and not isinstance(value, bool))
+               or (key in ("ephemeral", "quiet") and not isinstance(value, bool))
                or (key == "emoji" and not (isinstance(value, str) and value and len(value) <= 16 and not value.isascii()
                                            and not any(ch.isspace() for ch in value)))
                or (key in ("voice", "heartbeat", "grants") and not isinstance(value, dict))

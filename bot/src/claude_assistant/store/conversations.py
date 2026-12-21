@@ -748,11 +748,37 @@ class Conversations:
         """Each conversation's facts and derived fields at *now*."""
         now = time.time() if now is None else now
         facts = self.facts([c.id for c in conversations]) if facts is None else facts
+        quiet = self.quiet_topics() if conversations else frozenset()
         return {c.id: (facts[c.id], derive(
             origin=c.origin, run=c.state, closed=c.closed_by is not None,
             last_activity_at=c.last_activity_at or c.updated_at, facts=facts[c.id], now=now,
-            background=bool(c.background), ephemeral=c.ephemeral))
+            background=bool(c.background), quiet=c.origin == "subagent" or c.topic_id in quiet))
             for c in conversations if c.id in facts}
+
+    def quiet_topics(self) -> frozenset[str]:
+        """The topics whose ``quiet`` setting is on after inheritance (protocol 2.43): the nearest topic up the
+        chain that sets it decides. Read live, so turning it on or off reaches the conversations already there
+        (a topic's write restamps them, ``Topics.set_setting``)."""
+        rows = self._db.all("SELECT id, parent_id, json_type(settings, '$.quiet') AS q FROM topics")
+        own = {r["id"]: (r["parent_id"], None if r["q"] is None else r["q"] == "true") for r in rows}
+        resolved: dict[str, bool] = {}
+
+        def quiet(topic_id: str | None) -> bool:
+            path: list[str] = []
+            value = False
+            while topic_id is not None and topic_id in own and topic_id not in resolved:
+                path.append(topic_id)
+                parent, setting = own[topic_id]
+                if setting is not None:
+                    value = setting
+                    break
+                topic_id = parent
+            else:
+                value = resolved.get(topic_id, False) if topic_id is not None else False
+            for t in path:
+                resolved[t] = value
+            return value
+        return frozenset(t for t in own if quiet(t))
 
     def _maybe_live(self, now: float) -> tuple[str, list]:
         """A condition on ``c`` that every conversation ``derive`` finds live at *now* meets (a superset), and its
