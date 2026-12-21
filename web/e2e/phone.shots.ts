@@ -121,3 +121,31 @@ for (const scheme of ["dark", "light"] as const) {
     await context.close();
   });
 }
+
+// Icons (2.44, Alan 2026-12-21): the one field where words search the icons, and a machine tab in its topic's colour and icon.
+for (const scheme of ["dark", "light"] as const) {
+  test(`iphone icons ${scheme}`, async ({ browser }) => {
+    const play = await control.machine("playground", "Playground");
+    await control.patch(`/topics/${play.id}`, { settings: { color: "pink", icon: "flask" } });
+    const { defaultBrowserType: _, ...iphone } = devices["iPhone 13"];
+    const context = await browser.newContext({ ...iphone, colorScheme: scheme, serviceWorkers: "block" });
+    const page = await context.newPage();
+    await page.goto("/");
+    await expect(page.locator(".row.tree").first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const topic = page.locator('[data-pane="home"] .row.tree.topic').first();
+    await topic.scrollIntoViewIfNeeded();
+    await longPress(page, topic);
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).tap();
+    const field = page.getByRole("dialog", { name: "Topic settings" }).locator('[data-setting="emoji"]');
+    await field.locator("input").fill("therm");
+    await expect(field.getByRole("listbox", { name: "Icons" })).toBeVisible();
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: join(dir, `iphone-icon-search-${scheme}.png`) });
+    await page.getByRole("dialog", { name: "Topic settings" }).locator(".dialogfoot").getByRole("button", { name: "Close" }).tap();
+    await page.getByRole("tab", { name: "Playground" }).tap();
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: join(dir, `iphone-machine-tab-${scheme}.png`) });
+    await context.close();
+  });
+}

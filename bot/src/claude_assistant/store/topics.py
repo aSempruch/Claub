@@ -246,6 +246,8 @@ class ResolvedSettings:
     compact_pct: int | None = None
     start_dir: str | None = None
     emoji: str | None = None
+    # Its own Material Design icon's name (protocol 2.44), never inherited.
+    icon: str | None = None
     ephemeral: bool | None = None
     quiet: bool | None = None
 
@@ -663,7 +665,7 @@ class Topics:
             ceiling=values.get("ceiling"), notify=values.get("notify"), color=values.get("color"),
             description=values.get("description"), compact_pct=values.get("compact_pct"),
             start_dir=values.get("start_dir"),
-            emoji=values.get("emoji"), ephemeral=values.get("ephemeral"), quiet=values.get("quiet"),
+            emoji=values.get("emoji"), icon=values.get("icon"), ephemeral=values.get("ephemeral"), quiet=values.get("quiet"),
         )
 
     def resolve_sourced(self, topic_id: str, defaults: dict[str, Any] | None = None) -> dict[str, Sourced]:

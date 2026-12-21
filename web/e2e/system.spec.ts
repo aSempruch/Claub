@@ -209,3 +209,19 @@ test("the pickers put the open tab's matches first and the other tabs' in their 
   await expect(page.locator(".convhead h2")).toHaveText("New conversation");
   await expect(page.locator(".convhead")).toContainText("Main deploys");
 });
+
+// Alan, 2026-12-21: each machine is its own colour (its top-level topic's) and shows its topic's icon (2.44).
+test("a machine's tab and title take its topic's colour and icon", async ({ page }) => {
+  await seedSmall();
+  const play = await control.machine("playground", "Playground");
+  await control.patch(`/topics/${play.id}`, { settings: { color: "pink", icon: "flask" } });
+  await open(page, "/");
+  const tab = page.getByRole("tablist", { name: "Mode" }).getByRole("tab", { name: "Playground" });
+  await expect(tab.locator("svg path")).toHaveAttribute("d", /^M/);
+  await tab.click();
+  const accent = await tab.evaluate((el) => getComputedStyle(el).borderBottomColor);
+  const pink = await page.evaluate(() => { const d = document.createElement("i"); d.style.color = "var(--tc-pink)"; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; });
+  expect(accent).toBe(pink);
+  await expect(page.locator(".panehead h1.systemtitle .link")).toHaveCSS("color", pink);
+  await expect(page.locator(".panehead h1.systemtitle svg.mdi, .panehead h1.systemtitle svg")).toHaveCount(1);
+});

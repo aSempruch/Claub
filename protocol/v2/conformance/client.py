@@ -83,6 +83,7 @@ ROUTES: list[tuple[str, str, str | None, dict[int, str | None]]] = [
     ("POST", "/uploads", None, {201: "Attachment"}),
     ("GET", f"/attachments/{ID}", None, {200: None}),
     ("GET", "/search", None, {200: "SearchResponse"}),
+    ("GET", "/icons", None, {200: "IconsResponse"}),
     ("GET", "/reminders", None, {200: "RemindersResponse"}),
     ("POST", f"/reminders/{ID}/actions", "ReminderActionRequest", {200: "Reminder"}),
     ("GET", "/schedules", None, {200: "SchedulesResponse"}),

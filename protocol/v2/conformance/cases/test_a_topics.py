@@ -106,9 +106,9 @@ def test_an_icon_replaces_the_emoji_and_carries_its_path(client: Client) -> None
     """`icon` (2.44) names a Material Design icon: the topic carries its SVG path as `icon_path`, a path segment
     likewise, and a child has none of its parent's. Setting an icon removes the emoji and the other way round; a name
     that is no icon is refused. `GET /icons?q=` finds it, the name itself first."""
-    found = client.get("/icons?q=thermometer", expect=200).body["icons"]
+    found = client.get("/icons", params={"q": "thermometer"}, expect=200)["icons"]
     assert found[0]["name"] == "thermometer" and found[0]["path"].startswith("M")
-    assert client.get("/icons", expect=None).status == 400
+    assert client.get("/icons").status == 400
     parent = open_topic(client.sync())
     child = client.post("/topics", {"parent_id": parent["id"], "title": "Gauges"}, expect=201).body
     client.patch(f"/topics/{child['id']}", {"settings": {"emoji": "🐙"}}, expect=200)

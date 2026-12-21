@@ -860,6 +860,8 @@ button.subagentcard:hover { border-color: var(--accent); }
    meter; with one, the meter is in the strip. */
 .pane.home .panehead > .titlecol { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .pane.home .panehead h1.systemtitle { white-space: normal; }
+/* On a phone the title keeps every pixel for its words, as the tabs drop their icons there. */
+.shell.narrow .panehead h1.systemtitle .link > svg, .shell.narrow .panehead h1.systemtitle .link > .machineemoji { display: none; }
 .pane.home .panehead h1.systemtitle .link { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   max-width: 100%; overflow: hidden; white-space: normal; overflow-wrap: break-word; text-align: left; line-height: 1.25; }
 @container home (max-width: 420px) {
