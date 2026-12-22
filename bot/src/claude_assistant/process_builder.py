@@ -417,6 +417,7 @@ class ProcessBuilder:
             model_override=(resolve_voice_model(
                                 self.config, settings, self.models.conversation_voice_model(conv),
                                 backend=backend_of(self.models.effective_model(agent, conv)),
+                                private=is_private(self.config.machines, settings.machine if settings else None),
                             ) if voice
                             else self.models.conversation_model(conv)),
             debug=quiet,

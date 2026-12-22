@@ -76,7 +76,9 @@ class AppV2:
         self.min_clients = dict(min_clients or {})
         config = self.core.config
         ceiling = connector.reach.settings().default_ceiling.label if connector.reach is not None else "nag"
-        self.defaults = {"model": config.model, "effort": config.effort, "ceiling": ceiling, "notify": "all"}
+        self.defaults = {"model": config.model, "effort": config.effort, "ceiling": ceiling, "notify": "all",
+                         # No setting of its own: what a topic's ``voice.model`` shows when nothing up its chain sets it.
+                         "voice_models": config.voice_models}
         self.wire = Wire(
             self.store, connector.reach, defaults=self.defaults, instance=self.core.health.instance,
             grantable=self._grantable, avatar_url=self._avatar_url, push=self._push, capabilities=self.capabilities,

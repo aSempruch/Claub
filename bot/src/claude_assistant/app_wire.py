@@ -20,8 +20,10 @@ from typing import Any
 from starlette.responses import JSONResponse
 
 from claude_assistant import icons
+from claude_assistant.config import default_voice_model
 from claude_assistant.machines import is_private
 from claude_assistant.model_catalog import DEFAULT_PINNED_MODELS
+from claude_assistant.providers import backend_of
 from claude_assistant.schedule_words import summary as schedule_summary
 from claude_assistant.store import Store
 from claude_assistant.store.continuations import Continuation
@@ -108,6 +110,8 @@ class Tree:
     counts: dict[str, tuple[int, int]] = field(default_factory=dict)
     # The user's own MCP servers (``Topics.reported``): granted whole where no topic narrows them.
     reported: frozenset[str] = frozenset()
+    # claub.yaml's machines: a private one's calls never default to a cloud voice model.
+    machines: dict[str, dict] = field(default_factory=dict)
     _resolved: dict[str, dict[str, Sourced]] = field(default_factory=dict)
 
     def chain(self, topic_id: str) -> list[Topic]:
@@ -120,7 +124,18 @@ class Tree:
 
     def resolved(self, topic_id: str) -> dict[str, Sourced]:
         if topic_id not in self._resolved:
-            self._resolved[topic_id] = resolve_sourced(self.chain(topic_id), self.defaults, self.reported)
+            chain = self.chain(topic_id)
+            resolved = resolve_sourced(chain, self.defaults, self.reported)
+            voice = resolved["voice"]
+            if not voice.value.get("model"):
+                # What its calls run on when nothing names their model, so a client can show it.
+                model = resolved["channel_model"].value or resolved["model"].value
+                machine = next((t.machine for t in chain if t.machine), None)
+                model = default_voice_model(self.defaults.get("voice_models") or {}, backend_of(model),
+                                            private=is_private(self.machines, machine)) or model
+                if model:
+                    resolved["voice"] = Sourced({**voice.value, "model": model}, voice.from_id)
+            self._resolved[topic_id] = resolved
         return self._resolved[topic_id]
 
     def path(self, topic_id: str) -> list[dict]:
@@ -173,7 +188,7 @@ class Wire:
             self.store.topics.ensure_colors()
             topics = self.store.topics.all()
         return Tree({t.id: t for t in topics}, self.defaults, self.store.conversations.counts(),
-                    self.store.topics.reported())
+                    self.store.topics.reported(), self.machines)
 
     def topic_json(self, topic: Topic, tree: Tree, pinned: set[str] | None = None) -> dict:
         resolved = tree.resolved(topic.id)

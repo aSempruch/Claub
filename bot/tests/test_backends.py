@@ -54,6 +54,8 @@ def test_resolve_voice_model_respects_backend() -> None:
     assert resolve_voice_model(cfg, None, backend=CLAUDE.name) == "haiku"
     assert resolve_voice_model(cfg, None, backend=AGY.name) == "gemini-4-hydrogen"
     assert resolve_voice_model(cfg, None, "gemini-4-neon", backend=CLAUDE.name) == "gemini-4-neon"
+    assert resolve_voice_model(cfg, None, backend="codex") == "haiku", "Codex has no voice model of its own"
+    assert resolve_voice_model(cfg, None, backend="local", private=True) is None, "a private machine: its chat model"
 
 
 class _BackendFakeProcess(_FakeProcess):

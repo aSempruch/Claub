@@ -240,7 +240,7 @@ export function TopicSettings(props: { topicId: string }) {
                     </div>
                   ) : key === "voice" ? (
                     <VoiceSetting own={t.settings[key] ?? null} value={value} set={(v) => set("voice", v)} localOnly={t.private === true}
-                      parent={app.store.topics.get(t.parent_id ?? "")?.root ? null : app.store.topics.get(t.parent_id ?? "")?.resolved.voice?.value ?? null} />
+                      parent={app.store.topics.get(t.parent_id ?? "")?.resolved.voice?.value ?? null} />
                   ) : key === "emoji" ? (
                     <IconField app={app} topic={t} />
                   ) : key === "start_dir" ? (

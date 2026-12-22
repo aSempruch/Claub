@@ -458,29 +458,29 @@ test("model pickers show the pinned models, the rest behind More, and Settings c
   await open(page);
   await row(page, "home", "Research").getByRole("button", { name: "New conversation in Research" }).click();
   const choices = page.locator(".draft-models .model-choices");
-  await expect(choices.getByRole("button")).toHaveText(["Opus 5.5", "Sonnet 5", "Gemini 4 Neon", "More (4)"]);
+  await expect(choices.getByRole("button")).toHaveText(["Opus 5.5", "Sonnet 5", "Gemini 4 Neon", "More (6)"]);
   // with nothing picked, what the draft will run on (the topic's model and effort) shows chosen
   await expect(choices.getByRole("button", { pressed: true })).toHaveText(["Opus 5.5"]);
   const efforts = page.locator('[aria-label="Effort"] .effort-choices');
   await expect(efforts.getByRole("button", { pressed: true })).toHaveCount(1);
   await choices.getByRole("button", { name: "Opus 5.5" }).click();
   await expect(choices.getByRole("button", { pressed: true })).toHaveText(["Opus 5.5"]);
-  await choices.getByRole("button", { name: "More (4)" }).click();
+  await choices.getByRole("button", { name: "More (6)" }).click();
   await expect(choices.getByRole("button", { name: "Haiku 4.5" })).toBeVisible();
   // expanded, every model scrolls in a bounded box rather than running off the screen
   await expect(choices).toHaveCSS("overflow-y", "auto");
   await choices.getByRole("button", { name: "Haiku 4.5" }).click();
   await choices.getByRole("button", { name: "Fewer" }).click();
   // the current choice stays in view though not pinned
-  await expect(choices.getByRole("button")).toHaveText(["Opus 5.5", "Sonnet 5", "Gemini 4 Neon", "Haiku 4.5", "More (3)"]);
+  await expect(choices.getByRole("button")).toHaveText(["Opus 5.5", "Sonnet 5", "Gemini 4 Neon", "Haiku 4.5", "More (5)"]);
   await expect(choices.getByRole("button", { pressed: true })).toHaveText(["Haiku 4.5"]);
 
   await page.locator("#message-box").press("Escape");
   await keys(page, "Space", "u", "s");
   const pinned = page.getByRole("dialog", { name: "Settings" }).locator(".pinned-models");
   // like every picker: the pinned ones, the rest behind More, expanded in a bounded box that scrolls
-  await expect(pinned.getByRole("button")).toHaveText(["Opus 5.5", "Sonnet 5", "Gemini 4 Neon", "More models (4)", "Default"]);
-  await pinned.getByRole("button", { name: "More models (4)" }).click();
+  await expect(pinned.getByRole("button")).toHaveText(["Opus 5.5", "Sonnet 5", "Gemini 4 Neon", "More models (6)", "Default"]);
+  await pinned.getByRole("button", { name: "More models (6)" }).click();
   await expect(pinned.locator(".model-choices")).toHaveCSS("overflow-y", "auto");
   await pinned.getByRole("button", { name: "Sonnet 5" }).click();
   await expect.poll(async () => (await control.get("/settings")).pinned_models).toEqual(["opus", "gemini-4-neon"]);

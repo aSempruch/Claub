@@ -67,6 +67,34 @@ def test_resolved_names_the_topic_each_value_comes_from(h) -> None:
     assert h.get("/topics/t_nosuch").json()["error"] == "unknown_topic"
 
 
+def test_a_topic_shows_the_voice_model_its_calls_default_to(h) -> None:
+    """The instance's voice model, whatever provider the topic's chats run on; else the topic's own model."""
+    def voice(topic_id: str) -> dict:
+        topic = h.get(f"/topics/{topic_id}").json()
+        v2_valid("Topic", topic)
+        return topic["resolved"]["voice"]
+
+    main = h.topic()
+    h.store.topics.set_setting(main, "model", "gpt-6-luna", actor="test")
+    wire = h.app.v2.wire
+    wire.defaults["voice_models"] = {}
+    assert voice(main) == {"value": {"model": "gpt-6-luna"}, "from": None}, "no voice model anywhere: the chat's"
+    wire.defaults["voice_models"] = {"claude": "claude-sonnet-5", "gemini": "gemini-4-hydrogen"}
+    assert voice(main) == {"value": {"model": "claude-sonnet-5"}, "from": None}
+    h.store.topics.set_setting(main, "voice", {"effort": "low"}, actor="test")
+    assert voice(main) == {"value": {"effort": "low", "model": "claude-sonnet-5"}, "from": main}
+    h.store.topics.set_setting(main, "model", "gemini-4-neon", actor="test")
+    assert voice(main)["value"]["model"] == "gemini-4-hydrogen"
+    h.store.topics.set_setting(main, "voice", {"model": "haiku"}, actor="test")
+    assert voice(main)["value"] == {"model": "haiku"}
+    # A private machine's calls stay on its own model.
+    h.store.topics.set_setting(main, "voice", None, actor="test")
+    h.store.topics.set_setting(main, "model", "local/qwen4", actor="test")
+    wire.machines = {"home": {"host": "home", "private": True}}
+    h.store.db.execute("UPDATE topics SET machine='home' WHERE id=?", (main,))
+    assert voice(main)["value"] == {"model": "local/qwen4"}
+
+
 def test_a_discord_only_conversation_is_not_listed(h) -> None:
     discord = h.store.conversations.create(h.topic(), "chat", link=("discord", "42")).id
     h.store.messages.record(discord, "user", "chat", shown="shown somehow", said="x")

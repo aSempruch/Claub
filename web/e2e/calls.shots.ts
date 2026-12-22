@@ -29,6 +29,14 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await page.waitForTimeout(300);
       await shot("button");
 
+      // the voice model picker: with nothing picked, the model and effort a call will run on show chosen and dashed
+      await page.locator('[data-pane="conv"]').getByRole("button", { name: "Call (Space v v)" }).click({ button: "right" });
+      const picker = page.getByRole("dialog", { name: "Call on" });
+      await expect(picker.locator(".model-choices .primary.topic")).toHaveCount(1);
+      await shot("model");
+      await page.keyboard.press("Escape");
+      await expect(picker).toHaveCount(0);
+
       await keys(page, "Space", "v");
       await expect(page.locator(".whichkey")).toBeVisible();
       await shot("whichkey");

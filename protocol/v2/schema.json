@@ -475,7 +475,7 @@
           ]
         },
         "resolved": {
-          "description": "Every setting after inheritance, by key; `color` is set on every topic below the root.",
+          "description": "Every setting after inheritance, by key; `color` is set on every topic below the root. `voice.model` is what the topic's calls run on when a conversation names none: with no topic setting it, the instance's voice model, else the topic's model.",
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/Sourced"

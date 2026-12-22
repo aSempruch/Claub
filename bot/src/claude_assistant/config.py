@@ -226,17 +226,27 @@ def _voice_models(raw: dict, context: str, providers: tuple[Provider, ...]) -> d
     return dict(models)
 
 
+def default_voice_model(voice_models: dict[str, str], backend: str | None, *, private: bool = False) -> str | None:
+    """The instance's voice model for a conversation on *backend*: its ``voice_models`` under the backend's keys (a
+    provider without any, such as Codex: the fallback provider's, ``claude``). None: calls run on the chat model, as
+    they always do on a *private* machine, which runs no cloud model."""
+    if private:
+        return None
+    keys = (named(backend) or FALLBACK).voice_model_keys or FALLBACK.voice_model_keys
+    return next((model for key in keys if (model := voice_models.get(key))), None)
+
+
 def resolve_voice_model(
     config: AssistantConfig, settings: Any, conversation: str | None = None, *, backend: str | None = None,
+    private: bool = False,
 ) -> str | None:
     """The voice copy's model: the conversation's own (*conversation*), else its topic's (inherited)
-    ``voice.model``, else the instance's ``voice_models`` under *backend*'s keys (a provider without
-    any: the fallback provider's, ``claude``); None leaves it to the chat model's resolution."""
+    ``voice.model``, else the instance's (``default_voice_model``); None leaves it to the chat model's
+    resolution."""
     voice = getattr(settings, "voice", None) or {}
     if conversation or voice.get("model"):
         return conversation or voice.get("model")
-    keys = (named(backend) or FALLBACK).voice_model_keys or FALLBACK.voice_model_keys
-    return next((model for key in keys if (model := config.voice_models.get(key))), None)
+    return default_voice_model(config.voice_models, backend, private=private)
 
 
 def resolve_voice_name(config: AssistantConfig, settings: Any, default: str | None = None) -> str | None:

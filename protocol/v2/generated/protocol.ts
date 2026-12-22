@@ -148,7 +148,7 @@ export interface Topic {
   settings: TopicSettings;
   /** The SVG path (viewBox 0 0 24 24) of the topic's own `icon` setting, drawn in the monogram's letter colour instead of its letter; null when it has none (never inherited). Optional (added in 2.44): absent from an older server. */
   icon_path?: string | null;
-  /** Every setting after inheritance, by key; `color` is set on every topic below the root. */
+  /** Every setting after inheritance, by key; `color` is set on every topic below the root. `voice.model` is what the topic's calls run on when a conversation names none: with no topic setting it, the instance's voice model, else the topic's model. */
   resolved: { [key: string]: Sourced };
   /** Connections this topic could be given. */
   grantable: string[];
