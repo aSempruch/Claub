@@ -74,3 +74,6 @@ export function fuzzy(query: string, text: string): { score: number; at: number[
   }
   return { score: score - t.length * 0.01, at };
 }
+
+/** The length of a title's longest word, which has to fit on one line whole. */
+export const longestWord = (title: string) => Math.max(1, ...title.split(/\s+/).map((w) => [...w].length));

@@ -89,8 +89,10 @@ export function DictationBar(props: { app: App; box: string; attach?: ComponentC
       <button class="dictcancel" aria-label="Cancel dictation" title="Cancel dictation" onClick={() => app.dictations.cancel()}>×</button>
       <div class="dictbody">
         <div class="dictstatus">
-          <span class="dictdot" />
-          <span data-testid="dictation-status">{starting ? "Starting the microphone…" : d.state.connected ? "Listening" : "Connecting · your words are kept"}</span>
+          <span class="dictlabel">
+            <span class="dictdot" />
+            <span class="dicttext" data-testid="dictation-status">{starting ? "Starting the microphone…" : d.state.connected ? "Listening" : "Connecting · your words are kept"}</span>
+          </span>
           <Waveform app={app} />
         </div>
       </div>

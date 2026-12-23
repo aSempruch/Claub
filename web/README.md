@@ -351,7 +351,9 @@ the screen and nobody had looked): a change to what the app shows is not done un
 width. Run `npm run screenshots` (`SHOTS_DIR` says where) and look at the phone and iPhone shots of the screens it
 touches, in dark and light; add a screen to `e2e/*.shots.ts` when the change has none. Real phones are less kind
 than the seed: older messages carry long stamps, paths are deep, titles long, and Alan's Android has large text, so
-try those too. A layout bug found this way gets a test in `e2e/phone.spec.ts`.
+try those too. A layout bug found this way gets a test in `e2e/phone.spec.ts`. That file and the iPhone shots run
+twice: on an iPhone 13 and on an iPhone 14 Pro with Display Zoom at "Larger Text" (`e2e/devices.ts`; Alan, 2026-12-22,
+from his dad's phone), which iOS lays out only 320 px wide. A layout change has to fit both.
 
 - **Back.** A pane over Home is a history entry of its own (`history.state.claubPane`, Shell), so the
   iOS edge swipe, Android's back and the browser's Back return to Home as the Back button does; Home's
@@ -584,8 +586,8 @@ npm run typecheck
 SHOTS_DIR=/some/dir npm run screenshots
 ```
 
-The browser tests run in Chromium at 1440×900, and `e2e/phone.spec.ts` on an iPhone 13 in WebKit (the
-`iphone` project; install it once with `npx playwright install --with-deps webkit`). The screenshots
+The browser tests run in Chromium at 1440×900, and `e2e/phone.spec.ts` on an iPhone 13 and a large-text
+iPhone in WebKit (the `iphone` and `iphone-large-text` projects; install it once with `npx playwright install --with-deps webkit`). The screenshots
 add the iPhone in WebKit (`e2e/phone.shots.ts`: Home, the tree, a topic's menu, Search, a running
 conversation, its menu, Settings).
 

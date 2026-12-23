@@ -1,5 +1,5 @@
-// The phone layout, on an iPhone 13 (390×844, WebKit, touch): one pane at a time, driven by taps. The
-// `iphone` project of playwright.config.ts runs this file; the desktop tests run in Chromium at 1440 wide.
+// The phone layout, on an iPhone 13 (390×844, WebKit, touch) and on one with large text (320 wide, devices.ts): one
+// pane at a time, driven by taps. The `iphone` and `iphone-large-text` projects of playwright.config.ts run this file; the desktop tests run in Chromium at 1440 wide.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { IOS_INSTALL } from "../src/push.ts";
 import { control, open, row, seedSmall } from "./helpers.ts";
@@ -29,6 +29,20 @@ async function noSideways(page: Page) {
   expect(over).toEqual([]);
 }
 
+/** None of these stand on each other (a waveform over the paperclip, 2026-12-22). */
+async function noOverlap(parts: Locator) {
+  const over = await parts.evaluateAll((els) => {
+    const boxes = els.map((el) => ({ name: el.getAttribute("aria-label") ?? el.className, r: el.getBoundingClientRect() })).filter(({ r }) => r.width > 0);
+    const out: string[] = [];
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+      const x = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left), y = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+      if (x > 0.5 && y > 0.5) out.push(`${a.name} over ${b.name} by ${Math.round(x)}`);
+    }));
+    return out;
+  });
+  expect(over).toEqual([]);
+}
+
 async function longPress(page: Page, target: Locator) {
   const box = (await target.boundingBox())!;
   const at = { identifier: 1, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 };
@@ -42,7 +56,7 @@ test("Home fills the screen; a tapped conversation opens alone; Back and the bac
   await open(page);
   const home = page.locator('[data-pane="home"]');
   await expect(home).toBeVisible();
-  expect((await home.boundingBox())!.width).toBe(390);
+  expect((await home.boundingBox())!.width).toBe(page.viewportSize()!.width);
   await expect(page.locator('[data-pane="conv"]')).toHaveCount(0);
   await noSideways(page);
 
@@ -51,7 +65,7 @@ test("Home fills the screen; a tapped conversation opens alone; Back and the bac
   const conv = page.locator('[data-pane="conv"]');
   await expect(conv).toBeVisible();
   await expect(home).toHaveCount(0);
-  expect((await conv.boundingBox())!.width).toBe(390);
+  expect((await conv.boundingBox())!.width).toBe(page.viewportSize()!.width);
   await expect(conv.locator(".row.msg.agent")).toContainText("Monday: dentist");
   await expect(page).toHaveURL(new RegExp(`#/c/${s.plan.id}$`));
 
@@ -147,6 +161,29 @@ test("the pinned links are a slim strip above the messages", async ({ page }) =>
   await expect(strip.locator(".pinlink")).toHaveCount(2);
   expect((await strip.boundingBox())!.height).toBeLessThanOrEqual(40);
   await noSideways(page);
+});
+
+test("a machine's title is never broken inside a word", async ({ page }) => {
+  await seedSmall();
+  await control.machine("playground", "Playground");
+  await control.machine("smedia-faculty", "sMedia Faculty");
+  await open(page);
+  await page.evaluate(() => document.fonts.ready);
+  for (const title of ["Playground", "sMedia Faculty"]) {
+    await page.getByRole("tab", { name: title }).tap();
+    const link = page.locator(".panehead h1.systemtitle .link");
+    await expect(link).toHaveText(title);
+    const broken = await link.evaluate((el) => {
+      const text = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)!;
+      return [...text.nodeValue!.matchAll(/\S+/g)].filter((m) => {
+        const r = document.createRange();
+        r.setStart(text, m.index); r.setEnd(text, m.index + m[0].length);
+        return r.getClientRects().length > 1;
+      }).map((m) => m[0]);
+    });
+    expect(broken).toEqual([]);
+    await noSideways(page);
+  }
 });
 
 test("a tapped tool step shows all of its command, not six lines of it", async ({ page }) => {
@@ -247,7 +284,7 @@ test("the topic's and the conversation's menus open by touch, as a sheet that fi
   await expect(page.locator('[data-pane="home"]')).toBeVisible(); // the long press did not open the topic
   const sheet = (await menu.boundingBox())!;
   expect(sheet.x).toBe(0);
-  expect(sheet.width).toBe(390);
+  expect(sheet.width).toBe(page.viewportSize()!.width);
   expect(sheet.y + sheet.height).toBeLessThanOrEqual(page.viewportSize()!.height + 0.5);
   expect((await menu.getByRole("menuitem").first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await noSideways(page);
@@ -389,6 +426,13 @@ test.describe("dictation on the phone", () => {
     await expect(page.getByTestId("dictation-status")).toHaveText("Listening");
     await expect((await page.getByRole("button", { name: "Stop and send" }).boundingBox())!.width).toBeGreaterThanOrEqual(44);
     await noSideways(page);
+    // the camera's tap area overlaps the paperclip's on purpose (styles.css, .attachbtn), so the paperclip stands for both
+    const parts = bar.locator('.dictcancel, .dictlabel, .dictwave, .attachbtn[aria-label="Attach files"], .sendbtn');
+    await noOverlap(parts);
+    // the longest thing it says, while the connection is down
+    await page.getByTestId("dictation-status").evaluate((el) => { el.firstChild!.nodeValue = "Connecting · your words are kept"; });
+    await noOverlap(parts);
+    await page.getByTestId("dictation-status").evaluate((el) => { el.firstChild!.nodeValue = "Listening"; });
     await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind me to/); // WebKit's mock microphone is a tone
     await page.getByRole("button", { name: "Stop and send" }).tap();
     await expect(bar).toHaveCount(0);
@@ -447,7 +491,8 @@ test("a message's time is on its own line under it; the model is under the title
   const [title, model, menu] = await Promise.all([page.locator(".convhead h2").boundingBox(),
     page.locator(".convhead .modelinfo").boundingBox(), page.getByRole("button", { name: "Conversation menu" }).boundingBox()]);
   expect(model!.y).toBeGreaterThanOrEqual(title!.y + title!.height - 1);
-  await expect(page.locator(".convhead h2")).toHaveJSProperty("scrollWidth", await page.locator(".convhead h2").evaluate((el) => el.clientWidth));
+  // (with large text even the whole line is too short for this title, and it ends in an ellipsis)
+  if (page.viewportSize()!.width >= 390) await expect(page.locator(".convhead h2")).toHaveJSProperty("scrollWidth", await page.locator(".convhead h2").evaluate((el) => el.clientWidth));
   const column = (await page.locator(".convhead .convtitle").boundingBox())!;
   expect(menu!.x - (column.x + column.width)).toBeLessThan(80); // only the call button between them
   await noSideways(page);

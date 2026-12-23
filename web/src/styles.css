@@ -874,6 +874,9 @@ button.subagentcard:hover { border-color: var(--accent); }
   /* Every tab alike (2026-12-09), so switching tabs does not move the header. */
   .pane.home .panehead > .titlecol { flex-direction: column; align-items: flex-start; gap: 3px; }
   .pane.home .titlecol > h1 { max-width: 100%; font-size: 22px; line-height: 28px; text-align: left; }
+  /* The title shrinks until its longest word fits beside the three buttons ("Playgroun/d" on a large-text iPhone,
+     2026-12-22): 206px is the rest of the header, 0.6em a character of the monospace. */
+  .pane.home .titlecol > h1.systemtitle { font-size: clamp(15px, (100cqi - 206px) / (var(--longest) * 0.6), 22px); }
   .pane.home .panehead h1.systemtitle .link { line-height: 28px; }
 }
 
@@ -917,10 +920,14 @@ button.subagentcard:hover { border-color: var(--accent); }
 .dictcancel { width: 32px; height: 32px; border-radius: 50%; color: var(--text-2); display: grid; place-items: center; flex: none; font-size: 20px; line-height: 1; }
 .dictcancel:hover { background: var(--surface-2); color: var(--text); }
 .dictbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 2px 0; }
-.dictstatus { display: flex; align-items: center; gap: 8px; font: 400 11.5px/16px var(--mono); color: var(--text-2); white-space: nowrap; }
+/* The waveform drops under the words when a narrow phone has no room beside them, and long words end in an ellipsis:
+   nothing may reach the paperclip (Alan's dad's large-text iPhone, 2026-12-22). */
+.dictstatus { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font: 400 11.5px/16px var(--mono); color: var(--text-2); white-space: nowrap; }
 .dictdot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); flex: none; animation: dictpulse 1.4s ease-in-out infinite; }
 @keyframes dictpulse { 50% { opacity: 0.35; } }
-.dictwave { flex: 1; min-width: 40px; height: 18px; color: var(--danger); }
+.dictlabel { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.dicttext { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dictwave { flex: 1 1 56px; min-width: 0; height: 18px; color: var(--danger); }
 .dictation .sendbtn { align-self: center; }
 .prompt-dialog .dictation { margin: 4px 0; }
 .dictating .sendstate { align-items: center; gap: 6px; }

@@ -2,7 +2,7 @@
 import type { Row } from "../model/tree.ts";
 import type { Topic } from "@protocol";
 import { conversationMark, isWorking } from "../model/tree.ts";
-import { ago, due, elapsed } from "../model/fmt.ts";
+import { ago, due, elapsed, longestWord } from "../model/fmt.ts";
 import { providerUsageViews, untilText } from "../model/usage.ts";
 import { backgroundLine, backgroundTasks, ranFor, taskKind } from "../model/background.ts";
 import type { Conversation } from "@protocol";
@@ -338,7 +338,7 @@ export function Home() {
             the title above the meter (styles.css, "titlecol"). With one, the meter is in the strip. */}
         <div class="titlecol">
           {system ? (
-            <h1 class="systemtitle"><button class="link" title={`Open ${system.title}`} onClick={() => app.showTopic(system.id, { focus: true })}><MachineIcon topic={system} size={18} />{system.title}</button></h1>
+            <h1 class="systemtitle" style={{ "--longest": longestWord(system.title) }}><button class="link" title={`Open ${system.title}`} onClick={() => app.showTopic(system.id, { focus: true })}><MachineIcon topic={system} size={18} />{system.title}</button></h1>
           ) : <h1>Claub</h1>}
           {!app.tree.hasSystem() && <UsageMeter app={app} />}
         </div>
