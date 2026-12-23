@@ -638,7 +638,7 @@ button.subagentcard:hover { border-color: var(--accent); }
 .wkgrid button.group span { color: var(--accent); }
 .wkgrid kbd { min-width: 22px; text-align: center; color: var(--text); }
 
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 40px; z-index: 30; background: var(--surface-2); border: 1px solid var(--hairline-2); border-radius: 999px; padding: 7px 16px; font-size: 13px; width: max-content; max-width: calc(100% - 24px); }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 40px; z-index: 30; background: var(--surface-2); border: 1px solid var(--hairline-2); border-radius: 999px; padding: 7px 16px; font-size: 13px; width: max-content; max-width: calc(100% - 24px); pointer-events: none; }
 
 /* ---------------------------------------------------------------- one pane at a time: the phone layout */
 .shell.narrow { --row: 44px; --gutter: 12px; --pad: 16px; }
