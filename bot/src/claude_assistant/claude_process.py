@@ -1351,7 +1351,7 @@ class AgentProcess:
         """Send a message and return what the agent wrote.
 
         Two timeouts:
-        - ``TURN_TIMEOUT`` (60min): cap on the entire turn end-to-end, for a
+        - ``TURN_TIMEOUT`` (2h): cap on the entire turn end-to-end, for a
           local process only; a remote one's turn has no overall cap (its
           long turns were restarted mid-work, 2026-11-26).
         - ``inactivity_timeout`` (default 5min): max gap between stream-json
