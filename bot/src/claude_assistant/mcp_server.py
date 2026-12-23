@@ -384,6 +384,10 @@ as an error or attempt to compensate for it.
 
 Schedules cannot fire during quiet hours ({quiet}).
 
+A firing with nothing the user should know or act on posts nothing
+(the reply ``[NO_POST]``). If the user wants to hear either way, say
+so in the prompt.
+
 Args:
     cron: Standard 5-field cron expression (e.g. ``30 9 * * 1``).
     prompt: The message that will be sent to the agent when the
