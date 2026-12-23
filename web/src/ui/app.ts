@@ -3,6 +3,7 @@
 // `act`; the key engine calls `act` too, so the mouse and the keyboard do the same things.
 import type { Attachment, Conversation, Message, ModelOption, PathSegment, PinKind, Topic } from "@protocol";
 import { VOICE_EFFORT, headerModel, modelProvider } from "../model/modelinfo.ts";
+import { LinkTitles } from "../model/links.ts";
 import { startsRun } from "../model/runs.ts";
 import { inlineSteers } from "../model/steps.ts";
 import { BrowserCallAudio } from "../call/audio.ts";
@@ -124,6 +125,8 @@ export class App {
   sync: Sync;
   outbox: Outbox;
   requests: Requests;
+  /** What bare links to Claub in agent text are shown as. */
+  linkTitles: LinkTitles;
   private modelsRequest: Promise<ModelOption[]> | null = null;
   private modelsCheckedAt = 0;
   private wasOnline = false;
@@ -209,6 +212,9 @@ export class App {
     this.store = new Store(p);
     this.outbox = new Outbox(this.store, this.api);
     this.requests = new Requests(this.store, this.api);
+    this.linkTitles = new LinkTitles(
+      ({ kind, id }) => kind === "conversation" ? this.store.conversations.get(id)?.title : kind === "topic" ? this.store.topics.get(id)?.title : null,
+      (link) => this.requests.linkTitle(link));
     this.sync = new Sync(this.store, this.api, { onOnline: () => void this.outbox.flush() });
     // An upload that ends may let a dictation waiting for it go.
     this.attaching = new Attaching((file, name) => this.api.upload(file, name), () => this.store.server?.limits ?? null, () => {

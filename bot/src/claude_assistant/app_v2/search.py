@@ -20,7 +20,7 @@ SEARCH_LIMIT, SEARCH_MAX, SEARCH_NOTES, SEARCH_SCAN = 20, 100, 5, 300
 
 
 class SearchRoutes:
-    """``GET /search`` and ``GET /icons`` handlers."""
+    """``GET /search``, ``GET /icons`` and ``GET /pages/{id}`` handlers."""
 
     def __init__(self, v2: AppV2) -> None:
         self.v2 = v2
@@ -33,6 +33,13 @@ class SearchRoutes:
         if not q:
             raise Refusal(400, "bad_request", "q is required.")
         return JSONResponse({"icons": icons.search(q, int_param(request, "limit", icons.SEARCH_LIMIT, 1, icons.SEARCH_MAX))})
+
+    async def page(self, request: Request) -> Response:
+        """``GET /pages/{id}`` (2.46): a hosted page's title, which the apps show in place of a bare link to it."""
+        page = self.store.pages.get(request.path_params["id"])
+        if page is None:
+            raise Refusal(404, "not_found", "There is no such page.")
+        return JSONResponse({"id": page.id, "title": page.title})
 
     async def search(self, request: Request) -> Response:
         """``GET /search``: shown messages and notes matching ``q``.

@@ -235,6 +235,7 @@ class AppV2:
             route("/android/release/apk", self.devices.android_apk, ["GET"]),
             route("/search", self.search.search, ["GET"]),
             route("/icons", self.search.icons, ["GET"]),
+            route("/pages/{id}", self.search.page, ["GET"]),
             route("/reminders", self.reminders.list, ["GET"]),
             route("/reminders/{id}/actions", self.reminders.action, ["POST"]),
             route("/secrets/{id}", self.reminders.answer_secret, ["POST"]),

@@ -214,6 +214,11 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   back. Each opens in a new tab (tooltip: the title and where it points, `page` for a hosted page); its ×
   unpins it (`PATCH pinned_links` with the rest). Rules: `src/model/pinned.ts`; tests
   `tests/pinned.test.ts`, `e2e/pinned.spec.ts` (fake: `POST /_test/pinned_links`).
+- **Links to Claub** (2.46, Alan 2026-12-23): in agent text a bare URL of this instance (also in backticks) reads as
+  the title of what it opens: a hosted page (`/app/pages/<id>`, title from `GET /pages/{id}`), a conversation
+  (`/#/c/<id>`) or a topic (`/#/t/<id>`). A link the agent gave its own words keeps them; an unknown one stays a URL.
+  A conversation or topic opens in place, a page in a new tab. Rules: `src/model/links.ts`, drawn by `MarkdownHtml`
+  (`src/ui/parts.tsx`); tests `tests/links.test.ts`, `e2e/links.spec.ts` (fake: a page is one some conversation pinned).
 - **Model and context** (2.17, Alan's request 2026-12-04): a conversation's header shows, at the right of
   its title (on a phone on its own line under the title, so the title has the row; Alan 2026-12-19), the model its next turn runs on (its own `model_override`, else its topic's model; the last
   turn's exact `Conversation.model` when that is the same model: `headerModel`), after its provider's mark in gray (`ProviderMark`, as in the usage meter; Alan 2026-12-19), named as people say it

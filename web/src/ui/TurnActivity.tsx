@@ -9,14 +9,14 @@ import { DictatingRow } from "./Dictation.tsx";
 import { useLiveReply, useTick } from "./hooks.ts";
 import { Chevron, EditIcon, FileDoc, Globe, Layers, Plug, Search, Server, Spark, Terminal } from "./icons.tsx";
 import { LiveThrottle, renderMarkdown } from "./markdown.ts";
-import { Markdown } from "./parts.tsx";
+import { Markdown, MarkdownHtml } from "./parts.tsx";
 
 /**
  * A reply as it is written. Rendering parses and sanitises the whole text, so it is done at most every
  * `LIVE_RENDER_MS` however fast the deltas come (a timer draws the newest text after the last one), and
  * not cached, since no prefix is shown again.
  */
-function LiveMarkdown(props: { text: string }) {
+function LiveMarkdown(props: { app: App; text: string }) {
   const throttle = useRef<LiveThrottle | null>(null);
   throttle.current ??= new LiveThrottle();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -32,7 +32,7 @@ function LiveMarkdown(props: { text: string }) {
   });
   useEffect(() => () => { if (timer.current !== null) clearTimeout(timer.current); }, []);
   const html = useMemo(() => renderMarkdown(text, { live: true }), [text]);
-  return <div class="md" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <MarkdownHtml app={props.app} html={html} />;
 }
 
 /** How many of a running turn's latest steps show before the rest fold into "N earlier steps". */
@@ -75,7 +75,7 @@ export function TurnSteps(props: { app: App; items: ActivityItem[]; running?: bo
         }
         const { item, index: i } = entry;
         return item.kind === "narration"
-          ? <div class={"step-narration" + (i === latest ? " latest" : "")} key={item.id}><Markdown text={(item.text ?? "").trim()} /></div>
+          ? <div class={"step-narration" + (i === latest ? " latest" : "")} key={item.id}><Markdown app={props.app} text={(item.text ?? "").trim()} /></div>
           : <ToolStep key={item.id} item={item} now={!!running && i === items.length - 1} railTop={isTool(e - 1)} railBot={isTool(e + 1)} />;
       })}
     </div>
@@ -160,7 +160,7 @@ export function LiveTurn(props: { app: App; convId: string; waiting: ConvRow[] }
           {props.waiting.map((w) => w.kind === "dictating" && <DictatingRow key={w.key} text={w.text} typed={w.typed} step />)}
         </div>
       )}
-      {writing && <div class="agent provisional" aria-live="polite"><LiveMarkdown text={turn!.text} /><span class="caretblink" /></div>}
+      {writing && <div class="agent provisional" aria-live="polite"><LiveMarkdown app={app} text={turn!.text} /><span class="caretblink" /></div>}
       {showFrontier && (
         <div class={"frontier" + (state === "queued" ? " queued" : "")} data-frontier>
           <Spark size={14} queued={state === "queued"} />

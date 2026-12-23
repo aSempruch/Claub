@@ -1,11 +1,12 @@
 // Pieces every list shares: the five marks, coloured paths, swatches, guide lines and the row shell
 // that draws the cursor, the relative number and a jump label.
 import type { ComponentChildren, JSX } from "preact";
-import { useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { PathSegment, Topic, TopicColor } from "@protocol";
 import type { MarkInfo } from "../model/tree.ts";
 import { ago, due } from "../model/fmt.ts";
 import type { App, Pane } from "./app.ts";
+import { claubLink } from "../model/links.ts";
 import { deployQueued } from "../model/continuation.ts";
 import type { Conversation } from "@protocol";
 import { Clock, Restart, Terminal } from "./icons.tsx";
@@ -272,9 +273,41 @@ export function DeployChip(props: { app: App; c: Conversation | undefined | null
   return <span class="chip deploy" title={title} aria-label="Deploy queued"><Restart size={10} />deploy queued</span>;
 }
 
+/** Sanitized HTML of agent text. Its bare links to Claub (`model/links.ts`) read as the title of what they open, and
+ *  a link to a conversation or topic opens it here, not in a new tab. */
+export function MarkdownHtml(props: { app: App; html: string }) {
+  const { app, html } = props;
+  const box = useRef<HTMLDivElement>(null);
+  const [, redraw] = useState(0);
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  // Before the paint, so a title already known never shows as a URL first.
+  useLayoutEffect(() => {
+    for (const a of box.current?.querySelectorAll<HTMLAnchorElement>("a[data-bare]") ?? []) {
+      const link = claubLink(a.href, location.origin);
+      if (!link) continue;
+      const text = app.linkTitles.title(link, () => { if (live.current) redraw((n) => n + 1); }) ?? a.getAttribute("href")!;
+      if (a.textContent !== text) a.textContent = text;
+      a.title = a.href;
+    }
+  });
+  const onClick = (e: MouseEvent) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = (e.target as Element).closest<HTMLAnchorElement>("a[data-claub]");
+    const link = a && claubLink(a.href, location.origin);
+    if (!link || link.kind === "page" || (link.kind === "topic" && !app.tree.topic(link.id))) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (app.overlay) app.closeOverlay();
+    if (link.kind === "conversation") app.openConversation(link.id);
+    else app.goToTopic(link.id);
+  };
+  return <div class="md" ref={box} onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
 /** Agent text rendered from sanitized Markdown. */
-export function Markdown(props: { text: string }) {
-  return <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(props.text) }} />;
+export function Markdown(props: { app: App; text: string }) {
+  return <MarkdownHtml app={props.app} html={renderMarkdown(props.text)} />;
 }
 
 /** A machine's accent (`--system`, which its tab, title and rows use): its top-level topic's colour (Alan, 2026-12-21). */

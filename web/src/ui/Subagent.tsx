@@ -118,7 +118,7 @@ export function SubagentTranscriptView(props: { convId: string; subagentId: stri
             : data.messages.map((m) => (
               <div key={m.id} class={"samsg " + m.role} data-role={m.role}>
                 <div class="meta">{m.role === "user" ? "Told" : "Said"} · {stamp(m.at, now, app.store.skew)}</div>
-                {m.role === "user" ? <div class="bubble">{m.text}</div> : <Markdown text={m.text} />}
+                {m.role === "user" ? <div class="bubble">{m.text}</div> : <Markdown app={app} text={m.text} />}
               </div>
             ))}
           {!gone && data !== null && error && <div class="empty">{error}</div>}

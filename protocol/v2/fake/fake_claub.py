@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 45}
+PROTOCOL = {"major": 2, "minor": 46}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
@@ -2037,6 +2037,16 @@ async def icons(request: web.Request) -> web.Response:
     return web.json_response({"icons": [{"name": n, "path": ICONS[n]} for _, _, n in found[:limit]]})
 
 
+async def get_page(request: web.Request) -> web.Response:
+    """A hosted page's title (2.46). The fake hosts none: a page is one a conversation has pinned, as publishing does."""
+    page_id = request.match_info["id"]
+    for c in S(request).conversations.values():
+        for link in c.get("pinned_links") or []:
+            if link["url"].endswith(f"/app/pages/{page_id}"):
+                return web.json_response({"id": page_id, "title": link["title"]})
+    raise Refusal(404, "not_found", "no such page")
+
+
 async def search(request: web.Request) -> web.Response:
     s = S(request)
     q = request.query.get("q", "").strip()
@@ -3455,6 +3465,7 @@ def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Appli
         web.get(f"{a}/messages/{{id}}/speech", get_speech),
         web.get(f"{a}/search", search),
         web.get(f"{a}/icons", icons),
+        web.get(f"{a}/pages/{{id}}", get_page),
         web.get(f"{a}/reminders", list_reminders), web.post(f"{a}/reminders/{{id}}/actions", reminder_action),
         web.get(f"{a}/schedules", list_schedules), web.post(f"{a}/schedules/{{id}}/pause", pause_schedule),
         web.post(f"{a}/schedules/{{id}}/resume", resume_schedule), web.delete(f"{a}/schedules/{{id}}", delete_schedule),

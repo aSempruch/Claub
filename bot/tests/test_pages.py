@@ -53,6 +53,20 @@ def socket(h, page_id, **headers):
     return h.client.websocket_connect(f"/app/pages/{page_id}/socket", headers={**h.headers, **headers})
 
 
+# --- Its title, for links to it (protocol 2.46) ---
+
+def test_a_page_s_title_is_read_by_its_id_and_follows_a_republish(h, deck) -> None:
+    out = publish(h, deck)
+    path = f"/app/v2/pages/{out['id']}"
+    assert h.client.get(path).status_code == 401
+    r = h.client.get(path, headers=h.headers)
+    assert r.status_code == 200 and r.json() == {"id": out["id"], "title": "Q3 & deck"}
+    (deck / "index.html").write_text(DECK.replace("Q3", "Q4"))
+    publish(h, deck)
+    assert h.client.get(path, headers=h.headers).json()["title"] == "Q4 & deck"
+    assert h.client.get("/app/v2/pages/nope", headers=h.headers).status_code == 404
+
+
 # --- Publishing ---
 
 def test_a_folder_is_published_with_its_title_and_link(h, host, deck) -> None:

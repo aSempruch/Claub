@@ -79,3 +79,10 @@ def test_what_the_user_wrote_is_found_too(client: Client) -> None:
     hits = client.get("/search", params={"q": "walrus"}, expect=200)["hits"]
     assert sent["message"]["id"] in [h["message_id"] for h in hits]
     assert {h["role"] for h in hits} <= {"user", "agent"}
+
+
+@pytest.mark.needs("sync")
+def test_a_page_that_is_not_there_has_no_title(client: Client) -> None:
+    """`GET /pages/{id}` (2.46) names a hosted page; one that does not exist is 404."""
+    r = client.get("/pages/00000000-0000-4000-8000-000000000000")
+    assert r.status == 404 and r["error"] == "not_found"

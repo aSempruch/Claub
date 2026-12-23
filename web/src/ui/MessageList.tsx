@@ -19,13 +19,13 @@ function SummarisedReply(props: { app: App; message: Message }) {
   return (
     <div class={"summarised" + (open ? " open" : "")} data-summarised>
       <div class="summary" onClick={(e) => { e.stopPropagation(); app.setReportOpen(message.id); }}>
-        <Markdown text={message.summary!} />
+        <Markdown app={app} text={message.summary!} />
       </div>
       <button class="fold report-fold" onClick={(e) => { e.stopPropagation(); app.setReportOpen(message.id); }}
         aria-expanded={open} title={open ? "Hide the full report (za)" : "Show the full report (za)"}>
         {open ? "Hide the full report" : "Full report"} <Chevron open={open} size={14} />
       </button>
-      {open && <div class="report"><Markdown text={message.text} /></div>}
+      {open && <div class="report"><Markdown app={app} text={message.text} /></div>}
     </div>
   );
 }
@@ -83,7 +83,7 @@ function MessageRow(props: { app: App; row: ConvRow; n: Numbering }) {
   } else if (m.role === "notice") {
     body = <div class="notice">{m.text}</div>;
   } else {
-    const text = m.summary ? <SummarisedReply app={app} message={m} /> : <Markdown text={m.text} />;
+    const text = m.summary ? <SummarisedReply app={app} message={m} /> : <Markdown app={app} text={m.text} />;
     body = <div class="agent">{text}{row.activity && <ActivityFold app={app} message={row.activity} />}</div>;
   }
   return (

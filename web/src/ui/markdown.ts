@@ -2,8 +2,19 @@
 // page, since a reply may quote anything.
 import DOMPurify from "dompurify";
 import { marked } from "marked";
+import { claubLink } from "../model/links.ts";
 
 marked.setOptions({ gfm: true, breaks: true });
+
+const here = () => (typeof location === "undefined" ? "" : location.origin);
+const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+// A link to Claub in backticks is still a link: agents often write URLs as code.
+marked.use({ renderer: {
+  codespan({ text }) {
+    return claubLink(text, here()) ? `<a href="${attr(text)}">${attr(text)}</a>` : false;
+  },
+} });
 
 let hooked = false;
 function hook(): void {
@@ -13,6 +24,12 @@ function hook(): void {
     if (node.tagName === "A") {
       node.setAttribute("target", "_blank");
       node.setAttribute("rel", "noopener noreferrer");
+      // A link to Claub itself: what it opens, and whether its text is only its URL (`useClaubLinks` gives it a title).
+      const href = node.getAttribute("href") ?? "", link = claubLink(href, here());
+      if (link) {
+        node.setAttribute("data-claub", `${link.kind}:${link.id}`);
+        if (node.textContent?.trim() === href) node.setAttribute("data-bare", "");
+      }
     }
   });
 }

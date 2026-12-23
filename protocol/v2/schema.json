@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 45
+    "minor": 46
   },
   "$defs": {
     "Step": {
@@ -4197,6 +4197,23 @@
       },
       "required": [
         "icons"
+      ],
+      "additionalProperties": false
+    },
+    "PageInfo": {
+      "description": "`GET /pages/{id}` (2.46): a hosted page (`/app/pages/<id>`), so a client can show a link to it by its title. 404 when there is no such page.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
       ],
       "additionalProperties": false
     },

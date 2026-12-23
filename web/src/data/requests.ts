@@ -4,6 +4,7 @@ import type {
   SecretRequest, SubagentTranscript, Topic, TopicSettings,
 } from "@protocol";
 import { Api, ApiError, NetworkError, uuid, type TextAnswer } from "./api.ts";
+import type { ClaubLink } from "../model/links.ts";
 import type { Store } from "./store.ts";
 
 const PAGE = 50;
@@ -93,6 +94,18 @@ export class Requests {
   /** Material Design icons matching *q* (2.44), best first, for a topic's icon picker. */
   async icons(q: string) {
     return (await this.api.get("/icons", "IconsResponse", { q, limit: 48 })).icons;
+  }
+
+  /** The title of what a link to Claub opens, null when there is no such thing (or, a page's, the server is before 2.46). */
+  async linkTitle({ kind, id }: ClaubLink): Promise<string | null> {
+    try {
+      if (kind === "page") return (await this.api.get(`/pages/${id}`, "PageInfo")).title;
+      if (kind === "conversation") return (await this.api.get(`/conversations/${id}`, "Conversation")).title;
+      return (await this.api.get(`/topics/${id}`, "Topic")).title;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
   }
 
   async search(q: string, conversationId?: string) {
