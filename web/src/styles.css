@@ -269,18 +269,18 @@ button.modelinfo:hover { background: var(--surface-2); }
 .link { color: var(--accent); font: inherit; display: inline-flex; align-items: center; gap: 5px; }
 .link:hover { text-decoration: underline; }
 .link:disabled { visibility: hidden; }
-.notice { font: 400 12px/18px var(--mono); color: var(--text-3); margin: 0 auto; padding: 3px 10px; border-radius: 999px; max-width: 90%; }
+.notice { font: 400 12px/18px var(--mono); color: var(--text-3); margin: 0 auto; padding: 3px 10px; border-radius: 12px; max-width: 90%; overflow-wrap: anywhere; }
 .notice.danger { background: var(--danger-tint); color: var(--danger); margin-left: 0; border-radius: 10px; }
 /* A compaction: a dashed accent rule across the conversation, the agent sees only a summary above it. */
 .compaction { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px; margin: 10px 0; color: var(--accent); }
-.compaction .rule { flex: 1 1 0; border-top: 1px dashed var(--accent); opacity: 0.55; }
-/* A turn Claub started after a restart (2.19): quieter than a compaction, and its label may wrap on a phone. */
+.compaction .rule { flex: 1 1 16px; border-top: 1px dashed var(--accent); opacity: 0.55; }
+/* A turn Claub started after a restart (2.19): quieter than a compaction. Both labels wrap on a phone. */
 .wake { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px; margin: 10px 0; color: var(--text-2); }
 .wake .rule { flex: 1 1 16px; border-top: 1px solid var(--hairline); }
-.wake .label { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; font: 500 12px/18px var(--mono);
-  padding: 2px 10px; border-radius: 999px; background: var(--hairline); text-align: center; }
-.wake .label svg { flex: none; }
-.compaction .label { display: inline-flex; align-items: center; gap: 6px; font: 500 12px/18px var(--mono); white-space: nowrap; padding: 2px 10px; border-radius: 999px; background: var(--accent-tint); }
+.wake .label, .compaction .label { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; font: 500 12px/18px var(--mono);
+  padding: 2px 10px; border-radius: 12px; background: var(--hairline); text-align: center; }
+.wake .label svg, .compaction .label svg { flex: none; }
+.compaction .label { background: var(--accent-tint); }
 .row.msg.kind-compaction .when { align-self: center; padding-top: 0; }
 /* A secret request (2.18): while it waits, a card with a masked field docked above the message box (the list
    shows one line pointing to it); afterwards only that line, saying how it ended. */
@@ -346,11 +346,11 @@ button.subagentcard:hover { border-color: var(--accent); }
 .samsg.user .bubble { max-width: 90%; }
 .shell.narrow .subagentcard { max-width: 100%; }
 .activity { font: 400 12px/18px var(--sans); color: var(--text-3); margin-top: 6px; }
-.row.msg.kind-activity .activity { margin-top: 0; }
+.row.msg.kind-activity .activity { flex: 1 1 0; min-width: 0; margin-top: 0; }
 .activity .fold { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px 4px 8px; border-radius: 9px; background: var(--surface); border: 1px solid var(--hairline); color: var(--text-2); font: 500 12px/16px var(--sans); transition: border-color 140ms ease, color 140ms ease; max-width: 100%; }
 .activity .fold:hover { border-color: var(--hairline-2); color: var(--text); }
 .activity .fold > svg:first-child { color: var(--text-3); flex: none; }
-.activity .fold-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity .fold-summary { min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .activity .fold-dur { font: 400 11px/14px var(--mono); color: var(--text-3); flex: none; }
 .activity .fold .chevron { color: var(--text-3); flex: none; }
 .activity .steps { margin: 10px 0 4px; }
@@ -709,7 +709,8 @@ button.subagentcard:hover { border-color: var(--accent); }
 .shell.narrow .attachbtn ~ .attachbtn { margin-left: -6px; }
 .shell.narrow .pickedfile { min-height: 40px; }
 .shell.narrow .pickedfile .x, .shell.narrow .pinlink .x { min-width: 40px; min-height: 40px; display: grid; place-items: center; padding: 0; }
-.shell.narrow .pinlink a { min-height: 40px; }
+/* The pinned links are a slim strip (Alan, 2026-12-22): wide to tap, but no taller than they need to be. */
+.shell.narrow .pinlink a, .shell.narrow .pinlink .x { min-height: 30px; }
 .shell.narrow .pick { min-height: 48px; }
 .shell.narrow .tabs button { min-height: 44px; padding: 0 14px; }
 .shell.narrow .modetab { height: 44px; }
@@ -731,7 +732,7 @@ button.subagentcard:hover { border-color: var(--accent); }
 .pane.topicpane.empty .placeholder { margin: auto 0; }
 .panehead h2.dim { color: var(--text-3); font-weight: 500; }
 /* Links the agent pinned (2.13), under the conversation's title: one row of chips that scrolls sideways. */
-.pinnedlinks { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 6px 14px 6px var(--gutter); border-bottom: 1px solid var(--hairline); }
+.pinnedlinks { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 3px 14px 3px var(--gutter); border-bottom: 1px solid var(--hairline); }
 .pinnedlinks::-webkit-scrollbar { display: none; }
 .pinlink { display: inline-flex; align-items: center; flex: none; max-width: 260px; border: 1px solid var(--hairline-2); border-radius: 999px; background: var(--surface); font-size: 12.5px; line-height: 16px; }
 .pinlink a { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 3px 2px 3px 9px; color: var(--accent); text-decoration: none; }

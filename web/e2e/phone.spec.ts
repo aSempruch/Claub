@@ -10,6 +10,8 @@ async function noSideways(page: Page) {
     const width = document.documentElement.clientWidth;
     const out: string[] = [];
     if (document.documentElement.scrollWidth > width) out.push(`page ${document.documentElement.scrollWidth}`);
+    // a pane's list scrolls up and down only (its overflow-x computes to auto, so the walk below would excuse it)
+    for (const el of document.querySelectorAll("[data-scroller]")) if (el.scrollWidth > el.clientWidth) out.push(`list ${el.scrollWidth}`);
     for (const el of document.querySelectorAll(".shell *")) {
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.right <= width + 0.5) continue;
@@ -113,6 +115,38 @@ test("long code and tool lines scroll inside their own blocks; the page never sc
   await noSideways(page);
   const pre = page.locator(".md pre").first();
   expect(await pre.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+});
+
+// 2026-12-22, Alan: the steps capsule and the compaction divider kept their text on one line and pushed the page sideways.
+test("a finished turn's steps, a compaction and notices wrap instead of widening the page", async ({ page }) => {
+  const s = await seedSmall();
+  const steps = "Ran 24 commands, read 11 files, edited 6 files, searched the web 3 times, used 2 subagents";
+  const compacted = "Compacted while idle · context 42% → 11%";
+  const notice = (kind: string, text: string) =>
+    control.post("/_test/agent_message", { conversation_id: s.plan.id, role: "notice", kind, text });
+  await notice("activity", steps);
+  await notice("compaction", compacted);
+  await notice("wake", "Woke after Claub restarted · continuation set 1:04 AM");
+  await notice("note", `Moved to /${"deep/".repeat(3)}${"x".repeat(80)}`);
+  await notice("failure", `Agent stalled: ${"y".repeat(80)}`);
+  await open(page, `/#/c/${s.plan.id}`);
+  const conv = page.locator('[data-pane="conv"]');
+  await expect(conv.locator(".fold-summary").last()).toHaveText(steps);
+  await expect(conv.locator(".compaction .label")).toHaveText(compacted);
+  await expect(conv.locator(".row.kind-failure .notice")).toBeVisible();
+  await noSideways(page);
+  // the whole summary can be read, not cut off
+  expect(await conv.locator(".fold-summary").last().evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("the pinned links are a slim strip above the messages", async ({ page }) => {
+  const s = await seedSmall();
+  await control.pinnedLinks(s.plan.id, [{ url: "https://example.com/a", title: "Design notes" }, { url: "https://example.com/b", title: "The pull request" }]);
+  await open(page, `/#/c/${s.plan.id}`);
+  const strip = page.locator(".pinnedlinks");
+  await expect(strip.locator(".pinlink")).toHaveCount(2);
+  expect((await strip.boundingBox())!.height).toBeLessThanOrEqual(40);
+  await noSideways(page);
 });
 
 test("a tapped tool step shows all of its command, not six lines of it", async ({ page }) => {
