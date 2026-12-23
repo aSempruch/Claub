@@ -3,6 +3,7 @@
 // into 640-byte frames and plays Claub's (see worklet.ts). The microphone is asked for here only,
 // when a call is started or answered. It is the system default input, followed mid-call (mic.ts):
 // a new stream is swapped in under the same worklet, so the call and its frames go on.
+import { isIos, isStandalone } from "../push.ts";
 import { Mic } from "./mic.ts";
 import workletUrl from "./worklet.ts?worker&url";
 import type { CallAudio } from "./session.ts";
@@ -14,6 +15,17 @@ export class MicError extends Error {
   constructor(readonly problem: MicProblem, message: string) {
     super(message);
   }
+}
+
+/**
+ * What to do about a refused microphone. An iPhone's Home Screen app has no site settings: iOS asks
+ * again on every launch (WebKit bug 327237), a new tap asks again after a refusal, and Safari's own
+ * setting can refuse without asking.
+ */
+export function deniedWords(what: string, iosApp: boolean): string {
+  return iosApp
+    ? `Claub needs the microphone for ${what}. Tap again and choose Allow. If nothing asks, close Claub and reopen it, then check Settings > Apps > Safari > Microphone.`
+    : `Claub needs the microphone for ${what}. Allow it in the browser's site settings.`;
 }
 
 /** Whether this browser can carry a call at all (a secure page with getUserMedia and AudioWorklet). */
@@ -52,7 +64,7 @@ export class BrowserCallAudio implements CallAudio {
     } catch (e) {
       this.close();
       const name = e instanceof DOMException ? e.name : "";
-      if (name === "NotAllowedError" || name === "SecurityError") throw new MicError("denied", `Claub needs the microphone for ${what}. Allow it in the browser's site settings.`);
+      if (name === "NotAllowedError" || name === "SecurityError") throw new MicError("denied", deniedWords(what, isIos() && isStandalone()));
       if (name === "NotFoundError" || name === "OverconstrainedError") throw new MicError("missing", "No microphone found.");
       throw new MicError("failed", `The microphone didn't start: ${e instanceof Error ? e.message : String(e)}`);
     }

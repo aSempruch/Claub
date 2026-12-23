@@ -1,8 +1,10 @@
 // The call's microphone: always the system's default input, followed while the call runs.
 //
 // - Chromium lists a `default` audioinput that stands for the system default; the microphone is
-//   opened on it (`deviceId: {exact: "default"}`). Without that entry (other browsers) it is
-//   opened with no deviceId, and only a track that ends is reopened.
+//   opened on it (`deviceId: {ideal: "default"}`). Browsers without that entry ignore the wish and
+//   open their default, and there only a track that ends is reopened.
+// - `open` calls getUserMedia at once, with nothing awaited before it: WebKit refuses without
+//   asking when an earlier request was refused and this one is no longer part of the tap.
 // - A `devicechange` that moves the `default` entry to another device (its group or label
 //   changed), or the track ending (its device was unplugged), opens the default again and hands
 //   the new stream over (`onSwap`) before the old track stops; mute carries over. A change that
@@ -16,7 +18,7 @@ export interface MicMedia {
   removeEventListener(type: "devicechange", fn: () => void): void;
 }
 
-const AUDIO: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+const AUDIO: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, deviceId: { ideal: "default" } };
 
 type Device = Pick<MediaDeviceInfo, "kind" | "deviceId" | "groupId" | "label">;
 
@@ -121,15 +123,9 @@ export class Mic {
   }
 
   private async acquire(): Promise<{ stream: MediaStream; key: string | null }> {
-    let devices: Device[] = [];
-    try {
-      devices = await this.media.enumerateDevices();
-    } catch {
-      // unknown: the browser's default
-    }
-    const stream = await this.media.getUserMedia({ audio: defaultInput(devices) ? { ...AUDIO, deviceId: { exact: "default" } } : AUDIO });
+    const stream = await this.media.getUserMedia({ audio: AUDIO });
     // Labels and the default's entry are only complete once the browser may use the microphone.
-    return { stream, key: (await this.key()) ?? defaultKey(devices) };
+    return { stream, key: await this.key() };
   }
 
   private use(stream: MediaStream, key: string | null): void {

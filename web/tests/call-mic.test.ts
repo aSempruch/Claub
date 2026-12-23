@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { deniedWords } from "../src/call/audio.ts";
 import { defaultInput, defaultKey, Mic, micName, type MicMedia } from "../src/call/mic.ts";
 
 const input = (deviceId: string, label: string, groupId = label) => ({ kind: "audioinput", deviceId, groupId, label }) as MediaDeviceInfo;
@@ -84,15 +85,16 @@ describe("Mic", () => {
   it("opens Chromium's default entry with the call's constraints", async () => {
     const { mic, asked } = setup(chromium);
     await mic.open();
-    expect(asked[0].audio).toMatchObject({ deviceId: { exact: "default" }, echoCancellation: true, noiseSuppression: true, autoGainControl: true });
+    expect(asked[0].audio).toMatchObject({ deviceId: { ideal: "default" }, echoCancellation: true, noiseSuppression: true, autoGainControl: true });
     expect(mic.name).toBe("MacBook Pro Microphone");
   });
 
-  it("asks for no device when no default entry is listed", async () => {
-    const { mic, asked } = setup([input("m", "MacBook Pro Microphone")]);
-    await mic.open();
-    expect(asked[0].audio).not.toHaveProperty("deviceId");
-    expect(asked[0].audio).toMatchObject({ echoCancellation: true });
+  it("asks for the microphone before anything is awaited: the tap must still count (iOS)", async () => {
+    const { mic, asked } = setup([input("m", "iPhone Microphone")]);
+    const opening = mic.open();
+    expect(asked).toHaveLength(1);
+    await opening;
+    expect(mic.name).toBe("iPhone Microphone");
   });
 
   it("swaps to the new default when it moves, keeping mute and stopping the old track", async () => {
@@ -102,7 +104,7 @@ describe("Mic", () => {
     mic.setMuted(true);
     await change([input("default", "Default - AirPods", "g2"), ...chromium.slice(1), input("a", "AirPods", "g2")]);
     expect(asked).toHaveLength(2);
-    expect(asked[1].audio).toMatchObject({ deviceId: { exact: "default" }, echoCancellation: true });
+    expect(asked[1].audio).toMatchObject({ deviceId: { ideal: "default" }, echoCancellation: true });
     expect(swaps).toHaveLength(1);
     expect(tracks[0].stopped).toBe(true);
     expect(tracks[1].stopped).toBe(false);
@@ -161,5 +163,13 @@ describe("Mic", () => {
     expect(tracks[0].stopped).toBe(true);
     await change([input("default", "Default - AirPods", "g2")]);
     expect(swaps).toHaveLength(0);
+  });
+});
+
+describe("a refused microphone", () => {
+  it("points an iPhone to what it has, not to site settings", () => {
+    expect(deniedWords("dictation", true)).toMatch(/Tap again.*Settings > Apps > Safari/);
+    expect(deniedWords("dictation", true)).not.toContain("site settings");
+    expect(deniedWords("a call", false)).toContain("site settings");
   });
 });

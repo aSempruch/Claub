@@ -47,6 +47,17 @@ const fallbackStorage = {
   removeItem: (k: string) => void memory.delete(k),
 };
 
+/** An iPhone or iPad. iPadOS asks for desktop pages and says Macintosh; only its touch points tell it apart. */
+export function isIos(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+}
+
+/** Running as the installed app (from the Home Screen or the dock), not in a browser tab. */
+export function isStandalone(): boolean {
+  return typeof window !== "undefined" && (!!window.matchMedia?.("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true);
+}
+
 /** The real browser. */
 export function browserEnv(): PushEnv {
   let storage: PushEnv["storage"] = fallbackStorage;
@@ -61,9 +72,8 @@ export function browserEnv(): PushEnv {
   return {
     storage,
     supported,
-    // iPadOS asks for desktop pages and says Macintosh; only its touch points tell it apart
-    ios: /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && typeof navigator !== "undefined" && navigator.maxTouchPoints > 1),
-    standalone: typeof window !== "undefined" && (window.matchMedia?.("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true),
+    ios: isIos(),
+    standalone: isStandalone(),
     permission: () => (supported ? Notification.permission : "denied"),
     requestPermission: () => Notification.requestPermission(),
     registration: () => navigator.serviceWorker.ready as unknown as Promise<RegistrationLike>,

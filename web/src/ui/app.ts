@@ -278,7 +278,7 @@ export class App {
     this.toastTimer = setTimeout(() => {
       this.toast = null;
       this.redraw();
-    }, 4000);
+    }, Math.max(4000, text.length * 60)); // long words need longer to read
     this.redraw();
   }
 

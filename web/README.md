@@ -422,9 +422,14 @@ with binary 20 ms frames of 16 kHz mono s16le (640 bytes) both ways, `{"type":"h
   cancellation, noise suppression and gain control. An AudioWorklet resamples it to 16 kHz and
   plays Claub's frames through a 60 ms jitter buffer. "use headphones" shows when the browser says
   it is not cancelling echo.
+- **iPhone Home Screen app:** iOS keeps the microphone's permission only until the app is closed
+  (WebKit bug 327237, open), and asks again some minutes after the last use; nothing in the page can
+  change that. What the page does: `getUserMedia` is the first thing a tap calls (`Mic.open`; WebKit refuses
+  without asking when an earlier request was refused and this one is outside the tap), and a refusal
+  says what to do there (`deniedWords`), as the app has no site settings.
 - **The microphone is always the system's default input** (`src/call/mic.ts`; following it
-  is for Chromium): its `default` entry (`deviceId: {exact: "default"}`), or no deviceId when
-  there is none (other browsers, where only an ended track is reopened). When a `devicechange` moves the default to another device (the entry's group or label
+  is for Chromium): its `default` entry (`deviceId: {ideal: "default"}`; other browsers ignore the wish and open their
+  default, and there only an ended track is reopened). When a `devicechange` moves the default to another device (the entry's group or label
   changed), or the track ends because its device went away, the default is
   opened again and its stream swapped in under the same worklet: the call, its frames and mute go
   on, and the old track stops. A change that leaves the default where it was swaps nothing. The
