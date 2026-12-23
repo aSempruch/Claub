@@ -160,9 +160,12 @@ SUMMARY_INSTRUCTIONS = (
     "short replies and ordinary back-and-forth."
     "\n\nA turn that starts with [scheduled …] or [heartbeat …] runs while the user is away, and its reply is "
     "what they are notified with; only your final reply reaches them, not the text you write between steps. "
-    "Always open that reply with [SUMMARY]one short sentence: what changed that the user should know or act "
-    "on, or that nothing needs them[/SUMMARY], then the details. When nothing changed, that one sentence alone "
-    "is the whole reply."
+    "When there is nothing the user should know or act on, make the final reply exactly [NO_POST]: nothing is "
+    "posted and they are not notified. The exception is a prompt that asks to hear either way: then one short "
+    "sentence is the whole reply. A check that failed or could not run is something they should know. Any other "
+    "such reply opens with [SUMMARY]one short sentence: what they should know or act on[/SUMMARY], then the "
+    "details. Never write that no-post marker anywhere in a turn whose reply should reach them: it hides the "
+    "whole reply."
 )
 
 # Told every process that can ask the user for secrets through the app (``secret_requests``: CLAUB_SECRET_URL).
