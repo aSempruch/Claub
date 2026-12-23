@@ -833,7 +833,7 @@ button.subagentcard:hover { border-color: var(--accent); }
 .shell.narrow .modetab { padding: 0 9px; }
 .shell.narrow .modetab > svg { display: none; }
 .shell.narrow .modetabs > .usage { gap: 7px; }
-.shell.narrow .modetabs > .usage .usagewin { gap: 3px; }
+.shell.narrow .modetabs > .usage .usagewins { column-gap: 3px; }
 .shell.narrow .modetabs > .usage .usagelabel { min-width: 0; }
 .shell.narrow .modetabs > .usage .usagebar { width: 18px; }
 .modetab { display: inline-flex; flex: none; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent;
@@ -889,12 +889,13 @@ button.subagentcard:hover { border-color: var(--accent); }
 .usagebadge { display: inline-flex; font-weight: 700; color: var(--text-3); }
 .usagebadge.current { color: var(--text); } /* the open conversation's provider: its colored mark (OpenAI's in the text color) */
 .usagebadge .modelmark { margin-right: 0; vertical-align: 0; }
-.usagewins { display: inline-flex; flex-direction: column; justify-content: center; gap: 2px; }
-.usagewin { display: inline-flex; align-items: center; gap: 5px; }
+/* A provider's windows share three columns, the time, the bar and the percentage, so they line up whatever their text (Alan, 2026-12-22). */
+.usagewins { display: inline-grid; grid-template-columns: repeat(3, auto); align-content: center; gap: 2px 5px; }
+.usagewin { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
 .usagelabel { min-width: 5ch; text-align: right; }
 .usagebar { position: relative; width: 30px; height: 4px; border-radius: 999px; background: var(--hairline); overflow: hidden; }
 .usagebar i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--text-3); }
-.usagewin .usagepct { color: var(--text-2); }
+.usagewin .usagepct { color: var(--text-2); text-align: right; }
 .usagewin.warn .usagebar i { background: #d9a400; }
 .usagewin.warn .usagepct { color: #c08f00; }
 .usagewin.high .usagebar i { background: var(--danger, #e5484d); }

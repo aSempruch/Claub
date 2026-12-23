@@ -168,7 +168,7 @@ test("with tabs the meter is in the tab strip, stacked, and every tab's header i
   await seedSmall();
   await control.machine("smedia-faculty", "sMedia Faculty");
   const now = Date.now() / 1000;
-  const five = { utilization: 0.16, resets_at: now + 7200 }, week = { utilization: 0.58, resets_at: now + 3 * 86400 };
+  const five = { utilization: 0.02, resets_at: now + 4.6 * 3600 + 30 }, week = { utilization: 0.58, resets_at: now + 5.2 * 86400 };
   await control.usage(five, week, {
     claude: { label: "Claude", five_hour: five, seven_day: week, observed_at: now },
     codex: { label: "Codex", five_hour: { utilization: 0.02, resets_at: now + 1800 }, seven_day: week, observed_at: now },
@@ -185,6 +185,11 @@ test("with tabs the meter is in the tab strip, stacked, and every tab's header i
     const [w1, w2] = await a.locator(".usagewin").all();
     const [b1, b2] = [(await w1.boundingBox())!, (await w2.boundingBox())!];
     expect(b2.y, `windows stacked at ${width}px`).toBeGreaterThanOrEqual(b1.y + b1.height - 0.5);
+    // 2026-12-22: the time, the bar and the percentage each keep a column, whatever the text ("4h36m" over "5d4h")
+    for (const group of [a, b]) for (const part of [".usagelabel", ".usagebar", ".usagepct"]) {
+      const ends = await group.locator(part).evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; }));
+      expect(ends[1], `${part} in one column at ${width}px`).toEqual(ends[0]);
+    }
     const strip = (await page.locator("nav.modetabs").boundingBox())!;
     const m = (await meter.boundingBox())!;
     // 2026-12-15: the meter sits at the strip's right end, the tabs at its left; on a phone too since 2026-12-17.
