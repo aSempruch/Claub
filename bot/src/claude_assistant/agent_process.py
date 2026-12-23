@@ -73,8 +73,9 @@ def generated_config(config_dir: Path | None) -> bool:
 
 
 # The cap on a local process's whole turn (``send_message``); a remote process's turn has none, only the
-# inactivity timeout.
-TURN_TIMEOUT = 3600
+# inactivity timeout. A stuck turn is caught by that one, so this only bounds a busy turn; at one hour it ended
+# long scheduled runs that were still working (2026-12-23).
+TURN_TIMEOUT = 2 * 3600
 # The longest gap between a turn's stream events (``send_message``'s ``inactivity_timeout``).
 INACTIVITY_TIMEOUT = 300
 # The longest an MCP tool call may run before Claub takes the turn for stuck (``tool_silence``), in ms: above the
