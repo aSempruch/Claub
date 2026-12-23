@@ -319,7 +319,8 @@ class _Turn:
     def so_far(self) -> TurnResult:
         """What the turn wrote before its ``result``: a turn cut short."""
         text = _written(self.collected, "", set())
-        return TurnResult(text, text, tuple(self.narrations))
+        reply = _written([t for i, t in enumerate(self.collected) if i not in self.narrated], "", set())
+        return TurnResult(text, reply, tuple(self.narrations))
 
     def feed(self, event: dict) -> TurnResult | None:
         """Take in the turn's next *event*; the turn's result once it ended, else None."""

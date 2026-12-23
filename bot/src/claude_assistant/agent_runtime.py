@@ -566,12 +566,15 @@ class AgentRuntime:
         return self._stopping_all
 
     async def _unprompted(self, agent: str, conv: str, result: TurnResult, turn: int | None = None) -> None:
-        """A turn *conv*'s process ran on its own ended: record its reply and have the conversation show it."""
+        """A turn *conv*'s process ran on its own ended: record its reply and have the conversation show it.
+
+        Its narration was shown live with its steps, so only what it wrote after them is posted; a turn that
+        ended on a tool call has only narration, which then stands in."""
         log.info("Conversation %s (%s) ran a turn on its own", conv, agent)
         self._touch(agent, conv)
         message = self.record(agent, conv, "chat", "assistant", result.said, turn_id=turn)
         if self.on_unprompted is not None:
-            await self.on_unprompted(agent, conv, result.text, message)
+            await self.on_unprompted(agent, conv, result.reply or result.text, message)
 
     def _own_turn_begun(self, slot: _Slot, process: AgentProcess) -> None:
         """*process* began a turn on its own (``AgentProcess.on_turn_begun``): run it as a turn of its conversation."""

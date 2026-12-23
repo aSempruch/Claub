@@ -1370,6 +1370,17 @@ class TestUnpromptedTurns:
         assert not proc.busy and [r.text for r in unprompted] == ["half"]
 
     @pytest.mark.asyncio
+    async def test_a_turn_cut_short_keeps_its_narration_apart(self, workspace: Path) -> None:
+        proc, stdout, unprompted = self._make_proc(workspace)
+        proc.feed(self._said("checking"),
+                  {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t", "name": "Bash", "input": {}}]}},
+                  self._said("half"))
+        await self._settle()
+        stdout.feed_eof()
+        await self._settle()
+        assert [(r.reply, r.narration, r.said) for r in unprompted] == [("half", ("checking",), "checking\n\nhalf")]
+
+    @pytest.mark.asyncio
     async def test_an_owner_is_told_once_and_reads_the_turn_itself(self, workspace: Path) -> None:
         """With ``on_turn_begun`` the process only tells; its owner reads the turn, its events streamed."""
         proc, _, unprompted = self._make_proc(workspace)

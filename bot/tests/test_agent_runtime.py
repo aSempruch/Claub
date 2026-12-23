@@ -1890,6 +1890,25 @@ async def test_a_silent_own_turn_stops_its_process_and_posts_what_it_wrote(runti
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("result, posted", [
+    (TurnResult("checking\n\nall done", "all done", ("checking",)), "all done"),
+    (TurnResult("checking", "", ("checking",)), "checking"),  # it ended on a tool call: the narration stands in
+])
+async def test_an_own_turn_posts_its_reply_without_its_narration(runtime, result, posted) -> None:
+    """2026-12-23: the updates between its steps were posted run together with the report they led to."""
+    conv = thread(runtime, 1)
+    runtime.on_unprompted = AsyncMock()
+    process, _ = _own_turn_slot(runtime, conv)
+    process.outcome = result
+    process.on_turn_begun()
+    process.gate.set()
+    await asyncio.sleep(0)
+    await asyncio.gather(*runtime._own_turns)
+    assert runtime.on_unprompted.await_args.args[2] == posted
+    assert [m.said for m in runtime.store.messages.said_in(conv)] == [result.said]  # memory keeps all of it
+
+
+@pytest.mark.asyncio
 async def test_an_own_turn_a_sent_turn_already_read_runs_nothing(runtime) -> None:
     conv = thread(runtime, 1)
     process, slot = _own_turn_slot(runtime, conv)
