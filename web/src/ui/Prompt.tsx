@@ -60,7 +60,7 @@ export function Prompt(props: { overlay: Extract<Overlay, { kind: "prompt" }> })
           ? <textarea ref={input} rows={3} value={text} placeholder={o.placeholder} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} onKeyDown={keys} />
           : <input ref={input} value={text} placeholder={o.placeholder} spellcheck={false} onInput={(e) => setText((e.target as HTMLInputElement).value)} onKeyDown={keys} />}
         <div class="dialogfoot">
-          <span class="meta">Enter: {o.action.toLowerCase()} · Esc cancels</span><span class="grow" />
+          <span class="meta keyhint">Enter: {o.action.toLowerCase()} · Esc cancels</span><span class="grow" />
           <button class="pill" onClick={() => app.closeOverlay()}>Cancel</button>
           {o.dictate && app.can("dictate") && !dictating && (
             <button class="pill" disabled={app.dictations.starting} onClick={() => {

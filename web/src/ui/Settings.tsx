@@ -158,18 +158,18 @@ export function Settings() {
           <div class="kv"><span>Theme</span><span class="choices">
             {(["system", "dark", "light"] as const).map((t) => <button class={"pill small" + (app.saved.theme === t ? " primary" : "")} onClick={() => { app.saved.theme = t; app.save(); app.applyTheme(); }}>{t}</button>)}
           </span></div>
-          <div class="kv"><span>Relative row numbers</span><span class="choices">
+          <div class="kv keyhint"><span>Relative row numbers</span><span class="choices">
             <button class={"pill small" + (app.saved.numbers ? " primary" : "")} onClick={() => app.act("numbers")}>{app.saved.numbers ? "on" : "off"}</button>
           </span></div>
           <TabOrder />
           <div class="section">Notifications</div>
-          <div class="kv" data-push={push.on ? "on" : "off"}><span>This browser</span><span>{push.text}{" "}
+          <div class="kv words" data-push={push.on ? "on" : "off"}><span>This browser</span><span>{push.text}{" "}
             {push.canEnable && <button class="pill small" onClick={() => change(() => enablePush(app.api))}>Turn on</button>}
             {push.on && <button class="pill small" onClick={() => change(() => disablePush(app.api))}>Turn off</button>}
           </span></div>
           {pushError && <div class="kv"><span class="meta">{pushError}</span></div>}
           <div class="kv"><span>Quiet hours</span><span>{s?.quiet_hours ? `${s.quiet_hours.start} to ${s.quiet_hours.end}, at most ${s.quiet_hours.ceiling}` : "none"}</span></div>
-          <div class="kv"><span>Escalation</span><span>{s ? `bubble to nag ${Math.round(s.escalation.bubble_to_nag_s / 60)} min · nag to call ${Math.round(s.escalation.nag_to_call_s / 60)} min · snooze ${Math.round(s.escalation.snooze_s / 60)} min` : ""}</span></div>
+          <div class="kv words"><span>Escalation</span><span>{s ? `bubble to nag ${Math.round(s.escalation.bubble_to_nag_s / 60)}\u00a0min\u00a0· nag to call ${Math.round(s.escalation.nag_to_call_s / 60)}\u00a0min\u00a0· snooze ${Math.round(s.escalation.snooze_s / 60)}\u00a0min` : ""}</span></div>
           <div class="kv"><span>Loudest step</span><span>{s?.default_ceiling ?? ""}</span></div>
           <div class="section">Models</div>
           <PinnedModels />
@@ -181,7 +181,7 @@ export function Settings() {
             : devices.map((d) => <div class="kv device" key={d.id}><span>{d.name || "Unnamed"}{d.id === mine ? " (this browser)" : ""}</span><span class="meta">{d.kind === "webpush" ? "browser" : "phone"} · {d.client ?? "unknown client"} · push {d.push}{" "}
               <button class="pill small" aria-label={`Remove ${d.name}`} onClick={() => { if (window.confirm(d.kind === "webpush" ? `Stop notifications in ${d.name || "this browser"}?` : `Remove ${d.name || "this phone"}? It gets no notifications, reminders or calls until its app registers again.`)) change(() => d.id === mine ? disablePush(app.api) : app.api.request("DELETE", `/devices/${d.id}`, null)); }}>Remove</button></span></div>)}
         </div>
-        <div class="dialogfoot"><span class="meta">Space f h lists every key</span><span class="grow" /><button class="pill" onClick={() => app.closeOverlay()}>Close</button></div>
+        <div class="dialogfoot"><span class="meta keyhint">Space f h lists every key</span><span class="grow" /><button class="pill" onClick={() => app.closeOverlay()}>Close</button></div>
       </div>
     </div>
   );

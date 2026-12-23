@@ -111,9 +111,9 @@ export function Instructions(props: { topicId: string }) {
           </div>
         )}
         <div class="dialogfoot">
-          {leaving ? <span class="danger">Unsaved changes. Esc again discards them.</span>
+          {leaving ? <span class="danger">{app.wide ? "Unsaved changes. Esc again discards them." : "Unsaved changes."}</span>
             : state.step === "conflict" ? <span class="meta">Keep yours replaces theirs; use theirs drops your edit</span>
-            : <span class="meta">Ctrl-s saves · Esc closes</span>}
+            : <span class="meta keyhint">Ctrl-s saves · Esc closes</span>}
           <span class="grow" />
           {state.step === "conflict" ? (
             <>

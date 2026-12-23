@@ -39,7 +39,7 @@ export function TopicLog(props: { topicId: string }) {
               </div>
             ))}
         </div>
-        <div class="dialogfoot"><span class="meta">Newest first · Esc closes</span><span class="grow" /><button class="pill" onClick={() => app.closeOverlay()}>Close</button></div>
+        <div class="dialogfoot"><span class="meta">Newest first<span class="keyhint"> · Esc closes</span></span><span class="grow" /><button class="pill" onClick={() => app.closeOverlay()}>Close</button></div>
       </div>
     </div>
   );

@@ -504,3 +504,76 @@ test("a message's time is on its own line under it; the model is under the title
   expect(meter!.x).toBeGreaterThan(tabs!.x + tabs!.width - 1);
   expect(nav!.x + nav!.width - (meter!.x + meter!.width)).toBeLessThan(16);
 });
+
+// 2026-12-23, a pass over every screen at the large-text size.
+/** Each button's words are on one line and inside the screen, wherever the dialog or bar puts it (a dialog clips what sticks
+ *  out, so the page's own width does not tell). */
+async function buttonsFit(buttons: Locator) {
+  const width = buttons.page().viewportSize()!.width;
+  expect(await buttons.count()).toBeGreaterThan(0);
+  const bad = await buttons.evaluateAll((els, width) => els.filter((el) => {
+    const b = el.getBoundingClientRect();
+    return b.left < 0 || b.right > width || b.height > 46 || el.scrollWidth > el.clientWidth + 1;
+  }).map((el) => el.textContent), width);
+  expect(bad).toEqual([]);
+}
+const unclipped = (el: Element) => el.scrollWidth <= el.clientWidth && el.clientWidth > 0;
+
+test("a reply and a subagent's card use the screen's width, inside its margins", async ({ page }) => {
+  const s = await seedSmall();
+  await control.say(s.plan.id, "Tell me more", "Tuesday is for the taxes and Wednesday for the gym. ".repeat(6));
+  await control.subagent(s.plan.id, "Audit the tax export", "List them.", { model: "gemini-4-neon" });
+  await open(page, `/#/c/${s.plan.id}`);
+  const width = page.viewportSize()!.width;
+  const reply = (await page.locator(".row.msg.agent .agent").last().boundingBox())!;
+  expect(reply.x).toBeLessThanOrEqual(16);
+  expect(width - (reply.x + reply.width)).toBeLessThanOrEqual(16);
+  const card = page.locator(".subagentcard");
+  expect(await card.locator(".desc").evaluate(unclipped)).toBe(true);
+  const box = (await card.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(8);
+  expect(box.x + box.width).toBeLessThanOrEqual(width - 8);
+  await noSideways(page);
+});
+
+test("a topic's page shows the topic's name", async ({ page }) => {
+  await seedSmall();
+  await open(page);
+  await longPress(page, row(page, "home", "Investing").first());
+  await page.getByRole("menuitem", { name: "Details" }).tap();
+  await row(page, "topic", "Roth IRA").first().waitFor();
+  await longPress(page, row(page, "topic", "Roth IRA").first());
+  await page.getByRole("menuitem", { name: "Details" }).tap();
+  const title = page.locator('[data-pane="topic"] .panehead h2');
+  await expect(title).toHaveText("Roth IRA");
+  expect(await title.evaluate(unclipped)).toBe(true);
+});
+
+test("Ask's buttons and every effort of a new conversation fit the screen", async ({ page }) => {
+  await seedSmall();
+  await control.post("/_test/voice", { transcript: "hello" });
+  await open(page);
+  await page.getByRole("button", { name: "Ask" }).tap();
+  const dialog = page.getByRole("dialog", { name: "Ask" });
+  await expect(dialog.getByRole("button", { name: "Dictate" })).toBeVisible();
+  await buttonsFit(dialog.locator(".dialogfoot button"));
+  await dialog.getByRole("button", { name: "Cancel" }).tap();
+  await page.getByRole("button", { name: "New conversation in Shopping" }).tap();
+  const efforts = page.locator(".startsin .effort-choices");
+  await page.evaluate(() => document.fonts.ready);
+  await buttonsFit(efforts.locator("button"));
+  expect(await efforts.evaluate(unclipped)).toBe(true);
+});
+
+test("a call that rings has Decline beside Answer", async ({ page }) => {
+  const s = await seedSmall();
+  await open(page, `/#/c/${s.plan.id}`);
+  const { call } = await control.post("/_test/call", { conversation_id: s.plan.id });
+  const bar = page.locator(".callbar.ringing");
+  await expect(bar).toBeVisible();
+  await buttonsFit(bar.locator(".pill").filter({ visible: true }));
+  const [no, yes] = [(await bar.locator(".decline").boundingBox())!, (await bar.locator(".answer").boundingBox())!];
+  expect(no.y).toBe(yes.y);
+  await noSideways(page);
+  await control.post(`/_test/call/${call.id}/end`);
+});

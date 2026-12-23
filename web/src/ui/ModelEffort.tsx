@@ -44,7 +44,7 @@ export function ModelEffort(props: { convId: string }) {
           <EffortChoices current={shownEffort} topic={defaultEffort} onPick={(v) => patch({ effort_override: pickOrFollow(v, defaultEffort, shownEffort === v) })} />
         </div>
         <div class="dialogfoot">
-          <span class="meta">Dashed: the default (the topic's, or the model's effort) · Esc closes</span><span class="grow" />
+          <span class="meta">Dashed: the default (the topic's, or the model's effort)<span class="keyhint"> · Esc closes</span></span><span class="grow" />
           <button class="pill" onClick={() => { app.overlay = null; app.act("conversation-model", null, { convId: conv.id }); app.redraw(); }}>Other model…</button>
           <button class="pill primary" onClick={() => app.closeOverlay()}>Done</button>
         </div>

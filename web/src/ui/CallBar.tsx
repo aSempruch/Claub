@@ -87,8 +87,8 @@ export function CallBar() {
       {mic && <MicMeter calls={calls} />}
       {echo && <span class="meta" title="The browser says it is not cancelling echo">use headphones</span>}
       <span class="grow" />
-      <button class={"pill small mute" + (v.muted ? " on" : "")} aria-pressed={v.muted} onClick={() => app.calls.toggleMute()} title="Mute (Space v m)">
-        {v.muted ? <MicOff size={13} /> : <Mic size={13} />} {v.muted ? "Unmute" : "Mute"}
+      <button class={"pill small mute" + (v.muted ? " on" : "")} aria-label={v.muted ? "Unmute" : "Mute"} aria-pressed={v.muted} onClick={() => app.calls.toggleMute()} title="Mute (Space v m)">
+        {v.muted ? <MicOff size={13} /> : <Mic size={13} />} <span class="mutelabel">{v.muted ? "Unmute" : "Mute"}</span>
       </button>
       <button class="pill small hangup" onClick={() => app.calls.hangup()} title="Hang up (Space v h)"><HangUp size={13} /> Hang up</button>
     </div>

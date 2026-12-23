@@ -181,3 +181,125 @@ for (const [phone, size] of phones) for (const scheme of ["dark", "light"] as co
     await context.close();
   });
 }
+
+// The rest of the app on a phone (2026-12-23, a pass over every screen at the large-text size): what is docked in a
+// conversation, the topic page, and each dialog, with names as long as real ones.
+for (const [phone, size] of phones) for (const scheme of ["dark", "light"] as const) {
+  test(`${phone} the rest ${scheme}`, async ({ browser }) => {
+    const seeded = await seed(control);
+    const now = (await control.advance(0)).now;
+    await control.usage({ utilization: 0.42, resets_at: now + 9000 }, { utilization: 0.81, resets_at: now + 260000 });
+    const topics: { id: string; title: string }[] = await control.topics();
+    const id = (title: string) => topics.find((t) => t.title === title)!.id;
+    const conv = await control.chat(id("Taxes 2026"), "Which form is the HSA one?", "Form **8889**.\n\n| Form | What it is for | Due |\n|---|---|---|\n| 8889 | HSA contributions | April 15 |\n| 5498-SA | what the bank reports | May 31 |",
+      { title: "Which documents the accountant needs", activity: [{ tool: "Read", detail: "notes/taxes.md" }] });
+    const say = (kind: string, text: string) => control.post("/_test/agent_message", { conversation_id: conv.id, role: "notice", kind, text });
+    await say("note", "Moved from Investing › Research to Investing › Taxes 2026");
+    await say("compaction", "Compacted while idle · context 42% → 11%");
+    await say("wake", "Woke after Claub restarted · continuation set 1:04 AM");
+    await say("failure", "Agent stalled: no output for 22 minutes, so the turn was stopped");
+    const { subagent } = await control.subagent(conv.id, "Audit the dependencies of the tax export", "List every outdated package in web/.", { model: "gemini-4-neon" });
+    await control.subagentUpdate(subagent.id, { status: "completed", reply: "Three are outdated: **vite**, marked, preact." });
+    await control.pinnedLinks(conv.id, [{ url: "https://example.com/a", title: "Design notes" }, { url: "https://example.com/b", title: "The pull request for the export" }]);
+    await control.context(conv.id, 42, "claude-opus-5-5");
+
+    const { defaultBrowserType: _, ...iphone } = devices["iPhone 13"];
+    const context = await browser.newContext({ ...iphone, ...size, colorScheme: scheme, serviceWorkers: "block", permissions: ["microphone"] });
+    const page = await context.newPage();
+    const shot = async (name: string) => { await page.waitForTimeout(250); await page.screenshot({ path: join(dir, `${phone}-${name}-${scheme}.png`) }); };
+    const press = async (...list: string[]) => { for (const k of list) await page.keyboard.press(k); };
+    const dialog = page.getByRole("dialog");
+    await page.goto("/");
+    await expect(page.locator(".row.tree").first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await shot("home-usage");
+
+    await page.locator('[data-pane="home"] .row.two', { hasText: "Which documents the accountant" }).first().tap();
+    await expect(page.locator(".subagentcard")).toBeVisible();
+    await shot("notices");
+    await control.background(conv.id, [{ id: "b1", description: "npm run dev -- --host 0.0.0.0 --port 5188", kind: "local_bash", started_at: now - 725 },
+      { id: "b2", description: "Read the last hour of logs", kind: "local_agent", started_at: now - 30 }]);
+    await control.secret(conv.id, "The deploy token for the release", "To push the release tag to the repository. The token needs the contents scope.");
+    await expect(page.locator("[data-secret-dock]")).toBeVisible();
+    await shot("docked");
+    await page.locator(".subagentcard").tap();
+    await expect(page.locator(".samsg").last()).toBeVisible();
+    await shot("subagent");
+    await dialog.getByRole("button", { name: "Close" }).tap();
+    const { call } = await control.post("/_test/call", { conversation_id: conv.id });
+    await expect(page.locator(".callbar")).toBeVisible();
+    await shot("call-ringing");
+    await page.locator(".callbar .answer").tap();
+    await expect(page.locator(".callbar")).toHaveAttribute("data-call", "connected");
+    await shot("call-running");
+    await page.locator(".callbar .hangup").tap();
+    await expect(page.locator(".callbar")).toHaveCount(0, { timeout: 8000 });
+    void call;
+
+    await page.getByTestId("model-info").tap();
+    await expect(dialog).toBeVisible();
+    await shot("model-effort");
+    await dialog.getByRole("button", { name: "Done" }).tap();
+    const item = async (name: string) => {
+      await page.getByRole("button", { name: "Conversation menu" }).tap();
+      await page.getByRole("menuitem", { name, exact: true }).tap();
+      await expect(dialog).toBeVisible();
+    };
+    await item("Voice model and effort");
+    await shot("voice-model");
+    await press("Escape");
+    await item("Rename");
+    await shot("rename");
+    await press("Escape");
+    await item("Move to topic");
+    await shot("move");
+    await press("Escape");
+    await page.getByRole("button", { name: "Back" }).tap();
+
+    // the topic page and what opens from it
+    const row = page.locator('[data-pane="home"] .row.tree.topic', { hasText: "Research" }).first();
+    await row.scrollIntoViewIfNeeded();
+    await longPress(page, row);
+    await page.getByRole("menuitem", { name: "Details" }).tap();
+    const pane = page.locator('[data-pane="topic"]');
+    await expect(pane).toBeVisible();
+    await shot("topic-page");
+    await pane.locator("[data-scroller]").evaluate((el) => el.scrollTo(0, 9999));
+    await shot("topic-page-end");
+    for (const [name, file] of [["Instructions", "instructions"], ["Log", "topic-log"]]) {
+      await pane.getByRole("button", { name: "Topic menu" }).tap();
+      await page.getByRole("menuitem", { name, exact: true }).tap();
+      await expect(dialog).toBeVisible();
+      await shot(file);
+      await press("Escape");
+      await expect(dialog).toHaveCount(0);
+    }
+    await pane.getByRole("button", { name: "Topic menu" }).tap();
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).tap();
+    await dialog.locator(".kv").last().scrollIntoViewIfNeeded();
+    await shot("topic-settings-end");
+    await press("Escape");
+    await pane.getByRole("button", { name: "Back" }).tap();
+
+    // Search's other lists
+    await page.getByRole("button", { name: "Search (Space f)" }).tap();
+    for (const [tab, file] of [["All conversations", "search-all"], ["What was said", "search-said"]]) {
+      await page.getByRole("tab", { name: tab }).tap();
+      await page.locator(".prompt input").fill("fund");
+      await expect(page.locator(".pick").first()).toBeVisible();
+      await shot(file);
+    }
+    await page.getByRole("button", { name: "Close" }).tap();
+
+    // Ask, and where the router put it
+    await page.getByRole("button", { name: "Ask" }).tap();
+    await shot("ask");
+    await control.route({ topic_id: seeded.chores, conversation_id: null, reason: "a household task" });
+    await control.script(null, [{ outcome: "reply", text: "Added.", run_s: 0.2 }]);
+    await dialog.locator("textarea").fill("We are almost out of dishwasher tablets");
+    await dialog.getByRole("button", { name: "Send" }).tap();
+    await expect(page.locator("[data-routed]")).toBeVisible();
+    await shot("ask-routed");
+    await context.close();
+  });
+}

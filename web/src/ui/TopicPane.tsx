@@ -44,10 +44,11 @@ export function TopicPane() {
         </div>
         <span class="grow" />
         <IconButton label="New conversation (Space c n)" onClick={() => app.draftConversation(topic.id)}><Compose size={16} /></IconButton>
-        {app.canCall({ topicId: topic.id }) && (
+        {/* A phone has no room for these two beside the topic's name; its menu has both. */}
+        {app.wide && app.canCall({ topicId: topic.id }) && (
           <IconButton label="Call (Space v v) · hold to pick its model" onClick={() => app.act("call", null, { topicId: topic.id })} onHold={() => app.act("call-voice-model", null, { topicId: topic.id })}><Phone size={16} /></IconButton>
         )}
-        <IconButton label="Topic settings (Space t s)" onClick={() => app.act("topic-settings", null, { topicId: topic.id })}><Sliders size={16} /></IconButton>
+        {app.wide && <IconButton label="Topic settings (Space t s)" onClick={() => app.act("topic-settings", null, { topicId: topic.id })}><Sliders size={16} /></IconButton>}
         <IconButton label="Topic menu" onClick={(e) => topicMenu(app, e, topic.id)}><More size={16} /></IconButton>
       </header>
       <div class="scroller" data-scroller role="listbox" aria-label="Topic">

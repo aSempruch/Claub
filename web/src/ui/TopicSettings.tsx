@@ -218,7 +218,7 @@ export function TopicSettings(props: { topicId: string }) {
                       {color === "unknown" && <span class="meta">a colour this version does not know</span>}
                     </span>
                   ) : CHOICES[key] ? (
-                    <span class="choices">
+                    <span class={"choices" + (key === "effort" ? " effort-choices" : "")}>
                       {CHOICES[key].map((c) => <button class={"pill small" + (value === c ? " primary" : "")} aria-pressed={value === c} onClick={() => set(key, c)}>{key === "notify" ? NOTIFY_WORDS[c] : key === "effort" ? (EFFORT_LABELS[c] ?? c) : c}</button>)}
                     </span>
                   ) : key === "ephemeral" || key === "quiet" ? (
@@ -266,7 +266,7 @@ export function TopicSettings(props: { topicId: string }) {
           {app.can("instructions") && <div class="kv"><span>Instructions</span><span><button class="pill small" onClick={act("topic-instructions")}>Open TOPIC.md</button></span></div>}
           <div class="kv"><span>Log</span><span><button class="pill small" onClick={act("topic-log")}>What changed</button></span></div>
         </div>
-        <div class="dialogfoot"><span class="meta">Icon (an emoji, or words to search), model, voice model: type and press Enter (empty clears) · Tab moves · Esc closes</span><span class="grow" /><button class="pill" onClick={() => app.closeOverlay()}>Close</button></div>
+        <div class="dialogfoot"><span class="meta keyhint">Icon (an emoji, or words to search), model, voice model: type and press Enter (empty clears) · Tab moves · Esc closes</span><span class="grow" /><button class="pill" onClick={() => app.closeOverlay()}>Close</button></div>
       </div>
     </div>
   );

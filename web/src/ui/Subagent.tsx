@@ -124,7 +124,7 @@ export function SubagentTranscriptView(props: { convId: string; subagentId: stri
           {!gone && data !== null && error && <div class="empty">{error}</div>}
         </div>
         <div class="dialogfoot">
-          <span class="meta">{running ? "Read-only · updates while it runs · Esc closes" : "Read-only · Esc closes"}</span>
+          <span class="meta">{running ? "Read-only · updates while it runs" : "Read-only"}<span class="keyhint"> · Esc closes</span></span>
           <span class="grow" />
           <button class="pill" onClick={() => app.closeOverlay()}>Close</button>
         </div>

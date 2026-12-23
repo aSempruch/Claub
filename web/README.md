@@ -375,6 +375,11 @@ from his dad's phone), which iOS lays out only 320 px wide. A layout change has 
   sends no `contextmenu`; topic rows are not draggable here (Move up and Move down are in that menu). A
   menu is a sheet along the bottom; Search is full screen with a Close button; the `+` beside every
   topic is always shown. The conversation's header has its menu and call buttons.
+- **Room.** 320 px is little: a doubled margin or a hint costs a line. So on a phone keyboard hints are hidden (`.keyhint`),
+  a setting's value sits under its name at full width, a search result's path under its title, a topic's page shows its
+  name with only New conversation and the menu beside it (the menu has Call and Settings), and a dialog's buttons keep
+  their words on one line (2026-12-23). A dialog clips what sticks out, so `noSideways` does not see it there: use
+  `buttonsFit` in `e2e/phone.spec.ts`.
 - **No sideways page.** The page never scrolls sideways; code blocks, tables and the pinned links scroll
   inside themselves, tool lines are cut with an ellipsis.
 - **Install and notifications.** On an iPhone: Safari, the Share button, Add to Home Screen, then open
@@ -589,7 +594,7 @@ SHOTS_DIR=/some/dir npm run screenshots
 The browser tests run in Chromium at 1440×900, and `e2e/phone.spec.ts` on an iPhone 13 and a large-text
 iPhone in WebKit (the `iphone` and `iphone-large-text` projects; install it once with `npx playwright install --with-deps webkit`). The screenshots
 add the iPhone in WebKit (`e2e/phone.shots.ts`: Home, the tree, a topic's menu, Search, a running
-conversation, its menu, Settings).
+conversation, its menu, Settings; "the rest": what is docked in a conversation, calls, the topic page, each dialog).
 
 The browser tests start their own fake (port 9431) and server (port 5188; `CLAUB_E2E_PORTS=<fake>,<app>` moves both, so two checkouts can run them at once); they do not touch a
 running demo. `CLAUB_NO_BUILD=1` skips the build when `dist/` is current.

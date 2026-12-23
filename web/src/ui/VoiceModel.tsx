@@ -73,7 +73,7 @@ export function VoiceModel(props: { target: { conversationId: string } | { topic
         </div>
         {!topicChoice && <div class="meta">Without one of its own, a call runs on {topicModel ?? "the instance's voice model"}.</div>}
         <div class="dialogfoot">
-          <span class="meta">{call ? "Pick an effort, then a model to call on it · " : ""}Dashed: the topic's model and effort (topic settings) · Esc closes</span><span class="grow" />
+          <span class="meta">{call ? "Pick an effort, then a model to call on it · " : ""}Dashed: the topic's model and effort (topic settings)<span class="keyhint"> · Esc closes</span></span><span class="grow" />
           <button class="pill" onClick={() => { app.overlay = null; app.voiceModelPrompt(target, call); app.redraw(); }}>Other model…</button>
           {call
             ? <button class="pill primary" onClick={() => callOn(undefined)}>Call</button>

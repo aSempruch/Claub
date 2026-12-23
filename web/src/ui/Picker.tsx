@@ -242,6 +242,12 @@ export function Picker(props: { mode: PickerMode; subject?: string }) {
     list.current?.querySelector(".pick.on")?.scrollIntoView({ block: "nearest" });
   }, [index, items]);
 
+  // On a phone the tabs scroll sideways: the open one is brought into view.
+  const tabList = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    tabList.current?.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [mode]);
+
   const at = Math.min(index, Math.max(0, items.length - 1));
   const choose = (item: Item | undefined, alt = false) => {
     if (!item) return;
@@ -271,7 +277,7 @@ export function Picker(props: { mode: PickerMode; subject?: string }) {
     <div class="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) app.closeOverlay(); }}>
       <div class="picker" role="dialog" aria-label={sp.title}>
         {tabbed ? (
-          <div class="tabs" role="tablist">
+          <div class="tabs" role="tablist" ref={tabList}>
             {TABS.map((t) => <button role="tab" aria-selected={t.mode === mode} class={t.mode === mode ? "on" : ""} onClick={() => app.pick(t.mode)}>{t.label}</button>)}
           </div>
         ) : <div class="pickertitle">{sp.title}</div>}

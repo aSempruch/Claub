@@ -317,7 +317,14 @@ button.modelinfo:hover { background: var(--surface-2); }
 .row.msg.kind-secret .when { align-self: flex-start; }
 .shell.narrow .secretfield { height: 40px; }
 .shell.narrow .secretfield input { font-size: 16px; } /* iOS zooms into a field under 16 px */
-.shell.narrow .secretrow .pill { height: 40px; }
+.shell.narrow .secretrow .pill { height: 40px; padding: 0 10px; }
+.shell.narrow .secretfield { padding-left: 8px; }
+.shell.narrow .secretfield input::placeholder { font-size: 14px; }
+.shell.narrow .secretfield { flex-basis: 110px; }
+/* The label has the width; when it expires goes under it. */
+.shell.narrow .secrethead { flex-wrap: wrap; gap: 0 8px; }
+.shell.narrow .secrethead .label { flex: 1 1 calc(100% - 32px); }
+.shell.narrow .secrethead .grow { flex: 0 0 24px; }
 .shell.narrow .secretdock .secretcard { padding: 8px 10px; }
 .shell.narrow .secretline.waiting .below { display: none; } /* room for the label; the card is right below */
 .shell.narrow .secretdock .reason { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -344,7 +351,11 @@ button.subagentcard:hover { border-color: var(--accent); }
 .samsg { display: flex; flex-direction: column; gap: 4px; }
 .samsg.user { align-items: flex-end; }
 .samsg.user .bubble { max-width: 90%; }
-.shell.narrow .subagentcard { max-width: 100%; }
+/* The name has the first line to itself; its model and state go under it. */
+.shell.narrow .subagentcard { max-width: calc(100% - var(--gutter)); }
+.shell.narrow .sahead { flex-wrap: wrap; gap: 4px 8px; }
+.shell.narrow .sahead .desc { flex: 1 1 calc(100% - 24px); }
+.shell.narrow .dialoghead.sahead .desc { flex-basis: 100%; white-space: normal; }
 .activity { font: 400 12px/18px var(--sans); color: var(--text-3); margin-top: 6px; }
 .row.msg.kind-activity .activity { flex: 1 1 0; min-width: 0; margin-top: 0; }
 .activity .fold { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px 4px 8px; border-radius: 9px; background: var(--surface); border: 1px solid var(--hairline); color: var(--text-2); font: 500 12px/16px var(--sans); transition: border-color 140ms ease, color 140ms ease; max-width: 100%; }
@@ -627,13 +638,15 @@ button.subagentcard:hover { border-color: var(--accent); }
 .wkgrid button.group span { color: var(--accent); }
 .wkgrid kbd { min-width: 22px; text-align: center; color: var(--text); }
 
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 40px; z-index: 30; background: var(--surface-2); border: 1px solid var(--hairline-2); border-radius: 999px; padding: 7px 16px; font-size: 13px; max-width: calc(100% - 24px); }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 40px; z-index: 30; background: var(--surface-2); border: 1px solid var(--hairline-2); border-radius: 999px; padding: 7px 16px; font-size: 13px; width: max-content; max-width: calc(100% - 24px); }
 
 /* ---------------------------------------------------------------- one pane at a time: the phone layout */
 .shell.narrow { --row: 44px; --gutter: 12px; --pad: 16px; }
 .shell.narrow body, .shell.narrow { font-size: 15px; line-height: 22px; }
 .shell.narrow .row .num { width: var(--gutter); visibility: hidden; padding: 0; }
-.shell.narrow .panehead { min-height: 60px; padding: 10px 14px 10px 18px; }
+.shell.narrow .panehead { min-height: 60px; padding: 8px 12px 8px 18px; gap: 6px; }
+/* Beside a Back button the title starts right after it, not a second margin in. */
+.shell.narrow .panehead:has(> .back) { padding-left: 10px; gap: 4px; }
 .shell.narrow .pane.home .panehead { border-bottom: 0; }
 .shell.narrow .panehead h1 { font-size: 26px; line-height: 32px; }
 .shell.narrow .panehead h2 { font-size: 17px; }
@@ -641,16 +654,34 @@ button.subagentcard:hover { border-color: var(--accent); }
 .shell.narrow .convtitle { flex: 1; }
 .shell.narrow .convhead > .grow { display: none; }
 .shell.narrow .convtitle > .modelinfo { display: flex; width: fit-content; margin: 0 0 0 -6px; padding: 0 6px; }
-.shell.narrow .section { padding: 22px 18px 8px 18px; }
+.shell.narrow .section { padding: 18px 18px 6px; }
+.shell.narrow .scroller > .section:first-child { padding-top: 6px; }
 .shell.narrow .pins { padding-left: 18px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .shell.narrow .row.pinpill { min-height: 34px; flex: none; }
 .shell.narrow .row { padding-right: 18px; }
 .shell.narrow .row.tree, .shell.narrow .row.two, .shell.narrow .row.listconv, .shell.narrow .row.action { padding-left: 6px; }
-.shell.narrow .row.card { margin: 4px 18px 8px; }
+.shell.narrow .row.card { margin: 4px 14px 8px; padding-right: 0; }
+/* A reminder's words get the card's width; its step and time go under them. */
+.shell.narrow .cardbody { padding: 10px 12px; }
+.shell.narrow .cardbody .line1 { flex-wrap: wrap; gap: 2px 8px; }
+.shell.narrow .cardbody .line1 .title { flex: 1 1 100%; }
+.shell.narrow .cardbody .line1 .meta { margin-left: 0; }
+.shell.narrow .cardbody .line2 { margin-top: 6px; }
+.shell.narrow .cardbody .pill { padding: 0 14px; }
 .shell.narrow .row.cursor, .shell.narrow .row.active { background: none; }
 .shell.narrow .row.cursor::before { display: none; }
 .shell.narrow .row.active.card { outline: none; }
-.shell.narrow .thread { padding-right: 16px; }
+.shell.narrow .row.pinpill.active { background: var(--surface); border-color: var(--hairline); } /* no keyboard cursor on a phone */
+/* Under a topic's own header the schedule's words read from the left, like its title. */
+.shell.narrow .row.schedule .line2 .meta { margin-left: 0; white-space: normal; }
+.shell.narrow .thread { padding-right: 12px; }
+/* The thread has the margin already: a message with the rows' own as well lost 34px of its width at the right. */
+.shell.narrow .row.msg { padding-right: 0; }
+.shell.narrow .row.msg.run { margin-top: 10px; padding-top: 14px; }
+.shell.narrow .bubblewrap, .shell.narrow .step-steer { max-width: 88%; }
+.shell.narrow .notice, .shell.narrow .secretline { max-width: calc(100% - var(--gutter)); } /* 100% would wrap below the gutter, to the screen's edge */
+.shell.narrow .compaction, .shell.narrow .wake { margin: 4px 0 2px; gap: 8px; }
+.shell.narrow .compaction .rule, .shell.narrow .wake .rule { flex-basis: 10px; }
 /* A phone has no room beside a message for its time ("Wed Dec 16, 22:57" took a third of the width): the time goes
    on its own line under the message, at the reply's left or under the bubble at the right (Alan, 2026-12-17). */
 .shell.narrow .row.msg .when { order: 3; flex-basis: 100%; margin-left: 0; padding: 2px 0 0 var(--gutter); }
@@ -691,6 +722,7 @@ button.subagentcard:hover { border-color: var(--accent); }
 .shell.narrow .iconbtn:hover { border-color: transparent; }
 .shell.narrow .iconbtn.back { background: none; box-shadow: none; color: var(--text); margin-left: -8px; }
 .shell.narrow .pill, .shell.narrow .askbtn { position: relative; min-height: 40px; height: auto; padding: 0 16px; }
+.shell.narrow .pill { white-space: nowrap; }
 .shell.narrow .pill.small { min-height: 32px; padding: 0 12px; font-size: 13px; }
 .shell.narrow .pill::after, .shell.narrow .askbtn::after { content: ""; position: absolute; inset: -2px 0; }
 .shell.narrow .pill.small::after { inset: -6px 0; }
@@ -699,6 +731,17 @@ button.subagentcard:hover { border-color: var(--accent); }
 .shell.narrow .effort-choices { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 6px 0; margin: -6px 0; }
 .shell.narrow .effort-choices::-webkit-scrollbar { display: none; }
 .shell.narrow .effort-choices .pill { flex: none; }
+/* On the narrowest phones (large text) all five efforts still fit in view. */
+@media (max-width: 359px) {
+  .shell.narrow .effort-choices { gap: 3px; }
+  .shell.narrow .effort-choices .pill { padding: 0 7px; }
+  .shell.narrow .startsin { gap: 6px; }
+  .shell.narrow .startsin > .meta { font-size: 11px; }
+}
+.shell.narrow .startsin { margin: 0 4px 6px; }
+.shell.narrow .prompt-dialog .startsin { margin: 0 14px 6px; }
+/* Keyboard hints are for keyboards. */
+.shell.narrow .keyhint { display: none; }
 .shell.narrow .newconv { width: 44px; height: 44px; margin: -4px -8px -4px 0; opacity: 1; }
 .shell.narrow .composer { padding: 4px; border-radius: 26px; align-items: flex-end; }
 .shell.narrow .composer.beam-working, .shell.narrow .composer.beam-writing, .shell.narrow .composer.beam-queued { padding: 3.5px; }
@@ -712,18 +755,30 @@ button.subagentcard:hover { border-color: var(--accent); }
 /* The pinned links are a slim strip (Alan, 2026-12-22): wide to tap, but no taller than they need to be. */
 .shell.narrow .pinlink a, .shell.narrow .pinlink .x { min-height: 30px; }
 .shell.narrow .pick { min-height: 48px; }
-.shell.narrow .tabs button { min-height: 44px; padding: 0 14px; }
+.shell.narrow .tabs { scrollbar-width: none; }
+.shell.narrow .tabs button { min-height: 44px; padding: 0 11px; flex: none; }
+/* A result's path goes under its title, which then has the width; the who and when stay by the title. */
+.shell.narrow .pick .line1 { flex-direction: column; align-items: stretch; gap: 0; }
+.shell.narrow .pick .path { line-height: 18px; }
+.shell.narrow .pick .lines:has(.path, .snippet) + .meta { align-self: flex-start; padding-top: 3px; }
+.shell.narrow .pick .lead { margin-right: 4px; }
+.shell.narrow .pickertitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
 .shell.narrow .modetab { height: 44px; }
 .shell.narrow .prompt { padding: 6px 10px 6px 14px; }
 .shell.narrow .wkgrid button { min-height: 44px; }
-.shell.narrow .kv { min-height: 52px; flex-wrap: wrap; }
+.shell.narrow .kv { min-height: 46px; flex-wrap: wrap; gap: 4px 12px; }
+.shell.narrow .settingslist .kv .pill { margin-left: 0; }
+.shell.narrow .dialog.settings > .pickertitle { padding-bottom: 8px; } /* what scrolls under it does not touch it */
+/* A value that is a sentence reads from the left, under its name. */
+.shell.narrow .kv.words { flex-direction: column; align-items: flex-start; justify-content: center; }
+.shell.narrow .kv.words > span:last-child { text-align: left; }
 .shell.narrow .kv > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 /* A menu is a sheet along the bottom edge on a phone. */
 .scrim.sheetscrim { align-items: flex-end; }
 .shell.narrow .scrim.sheetscrim { padding: 0; }
-.menu.sheet { position: static; width: 100%; max-height: 85%; overflow-y: auto; border-radius: 16px 16px 0 0; border-width: 1px 0 0;
+.menu.sheet { position: static; width: 100%; max-height: 88%; overflow-y: auto; border-radius: 16px 16px 0 0; border-width: 1px 0 0;
   padding: 8px 8px max(8px, var(--safe-bottom, env(safe-area-inset-bottom))); }
-.menu.sheet button { height: 48px; padding: 0 14px; font-size: 16px; }
+.menu.sheet button { height: 44px; padding: 0 14px; font-size: 16px; }
 .menu.sheet kbd { display: none; }
 
 /* ---------------------------------------------------------------- Ask, routing, operations (step 5b) */
@@ -775,13 +830,39 @@ button.subagentcard:hover { border-color: var(--accent); }
 .conflict pre[data-side="mine"] { border-color: var(--accent); }
 .pick .guide { width: 14px; }
 .shell.narrow .conflict .sides { grid-template-columns: 1fr; }
-.shell.narrow .setting { grid-template-columns: 96px minmax(0, 1fr) auto; row-gap: 2px; }
-.shell.narrow .setting .from { grid-column: 2; grid-row: 2; display: block; }
-.shell.narrow .setting > :last-child { grid-column: 3; grid-row: 2; }
+/* A setting is its name, where its value comes from and Clear on one line, and the value under them at full width. */
+.shell.narrow .setting { display: flex; flex-wrap: wrap; gap: 6px 10px; padding: 8px 0 10px; }
+.shell.narrow .setting .value { order: 5; flex: 0 0 100%; min-width: 0; }
+.shell.narrow .setting .from { flex: 1 1 0; text-align: right; }
+.shell.narrow .setting > span:last-child:empty { display: none; }
+/* One that only shows fits beside its name. */
+.shell.narrow .setting:has(.readonly) .value { order: 0; flex: 1 1 0; }
+.shell.narrow .setting:has(.readonly) .from { flex: none; }
+.shell.narrow .iconinput > .now:empty { display: none; }
 .shell.narrow .settingslist .section { padding-left: 0; }
+.shell.narrow .dialogfoot { flex-wrap: wrap; }
 .shell.narrow .dialogfoot .meta { white-space: normal; }
+.shell.narrow .prompt-dialog .dialogfoot > .meta { flex-basis: 100%; }
+.shell.narrow .dialoghead { flex-wrap: wrap; gap: 2px 8px; padding-bottom: 6px; }
+.shell.narrow .dialoghead .meta { text-align: left; }
+.shell.narrow .dialoghead > .grow { display: none; }
+.shell.narrow .dialoghead.sahead > .grow { display: block; }
+/* The route is one line with Move; why it went there is under it. */
+.shell.narrow .routed { gap: 2px 8px; padding: 5px 12px 7px; }
+.shell.narrow .routed > .path { flex: 1 1 0; }
+.shell.narrow .routed > .grow { display: none; }
+.shell.narrow .routed .reason { order: 5; flex-basis: 100%; white-space: normal; }
+.shell.narrow .routed .link { min-width: 36px; min-height: 36px; justify-content: center; margin-right: -8px; }
+/* The topic page's path is over its name, as in a conversation. */
+.shell.narrow .headpath { flex: 1 1 0; flex-wrap: wrap; gap: 0 6px; }
+.shell.narrow .headpath > .path { flex: 0 0 100%; font-size: 12.5px; line-height: 16px; }
+.shell.narrow .headpath > .sep { display: none; }
+.shell.narrow .topicpane .panehead > .grow { display: none; }
+/* Chips drop under a conversation's title when they do not fit beside it. */
+.shell.narrow .titleline { flex-wrap: wrap; gap: 2px 8px; }
 .dialog.settings:has(.setting) { width: min(720px, 100%); }
-.shell.narrow .logentry { grid-template-columns: 1fr; gap: 2px; }
+.shell.narrow .logentry { grid-template-columns: 1fr auto; gap: 2px 10px; }
+.shell.narrow .logentry .what { grid-column: 1 / -1; grid-row: 2; }
 
 /* ---------------------------------------------------------------- a call in this tab */
 .callbar { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 12px 6px 14px; border-bottom: 1px solid var(--hairline); background: var(--surface); flex: none; min-width: 0; }
@@ -813,9 +894,18 @@ button.subagentcard:hover { border-color: var(--accent); }
 .callbar .pill.mute.on { background: var(--warning-tint); border-color: transparent; color: var(--warning); }
 .callbar .pill.hangup, .callbar .pill.decline { background: var(--danger); border-color: transparent; color: #fff; }
 .callbar .pill.hangup:hover, .callbar .pill.decline:hover { filter: brightness(1.08); background: var(--danger); }
-.shell.narrow .callbar { flex-wrap: wrap; padding: 6px 16px; }
+.shell.narrow .callbar { flex-wrap: wrap; gap: 4px 8px; padding: 6px 12px; }
+/* The phone's one microphone needs no name; Mute is its icon, so the call's controls stay on one line. */
+.shell.narrow .callbar .callmic, .shell.narrow .callbar .mutelabel { display: none; }
+.shell.narrow .callbar .mute { width: 44px; padding: 0; justify-content: center; }
+.shell.narrow .callbar .callstate { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .shell.narrow .callbar .callwhere { order: 5; flex-basis: 100%; }
 .shell.narrow .callbar .pill { min-height: 44px; }
+/* Ringing: who calls, then Decline and Answer side by side over the width. */
+.shell.narrow .callbar.ringing .callwhere { order: 0; flex: 1 1 0; flex-direction: column; gap: 0; }
+.shell.narrow .callbar.ringing .callwhere > * { max-width: 100%; }
+.shell.narrow .callbar.ringing > .grow { flex: 0 0 100%; }
+.shell.narrow .callbar.ringing .pill { flex: 1 1 0; justify-content: center; }
 @media (prefers-reduced-motion: reduce) { .callbar.ringing, .callicon.ring { animation: none; } }
 
 /* System mode (2.8): the top tabs, and the system half's own accent and monospace titles. */
