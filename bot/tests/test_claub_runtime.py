@@ -383,6 +383,20 @@ def test_generated_config_keeps_its_flags_and_accept_edits(tmp_path):
     process.discard_private_files()
 
 
+def test_a_granted_always_load_server_puts_the_other_servers_tools_on_demand(tmp_path):
+    runtime, conv, _, _, _ = _instance(tmp_path, **HOME)
+    process = runtime.builder.build_process('research', conv)
+
+    def tools():
+        cmd = process._build_command(None)
+        return cmd[cmd.index('--tools') + 1].split(',')
+
+    assert 'ToolSearch' not in tools()
+    process.granted_mcp['mcpServers']['demo']['alwaysLoad'] = True
+    assert 'ToolSearch' in tools()
+    process.discard_private_files()
+
+
 def test_generated_config_is_strict_even_without_an_mcp_file(tmp_path):
     config = tmp_path / 'runtime'
     config.mkdir()

@@ -216,7 +216,7 @@ def _servers(raw, field):
         transport = value.get('transport')
         if transport not in ('stdio', 'http'):
             raise ValueError(f'{context}.transport: must be stdio or http')
-        fields = {'transport'} | ({'command', 'args', 'env'} if transport == 'stdio' else {'url', 'headers'})
+        fields = {'transport', 'always_load'} | ({'command', 'args', 'env'} if transport == 'stdio' else {'url', 'headers'})
         _object(value, context, fields)
         connection = {'type': transport}
         required = 'command' if transport == 'stdio' else 'url'
@@ -227,7 +227,10 @@ def _servers(raw, field):
             where = f'{context}.{key}'
             if key in {'transport', required}:
                 continue
-            if key in {'env', 'headers'}:
+            if key == 'always_load':
+                if _boolean(item, where):
+                    connection['alwaysLoad'] = True  # Claude Code's own name for it
+            elif key in {'env', 'headers'}:
                 connection[key] = {k: _string(v, f'{where}.{k}') for k, v in _object(item, where).items()}
             elif key == 'args':
                 connection[key] = _strings(item, where)

@@ -90,6 +90,11 @@ the locale, the Claude token, proxies, the `CLAUB_*` identity): a server that
 needs a secret or another variable must name it in its `env` block. Give MCP commands and data paths explicit locations meaningful inside
 the container.
 
+`always_load: true` on a server is for an agent that must act fast with one server and only sometimes
+needs the rest. In a topic granted it, that server's tools are in the model's context from the start and
+every other server's (the harness servers' too) load when the agent searches for them. A topic granted no
+such server loads all its tools up front. It works on Claude models only; other CLIs load tools their own way.
+
 **Remote topics.** A topic's `remote` setting (`topics set <topic> remote=<alias>`,
 inherited like the others; unset runs here) is an SSH host alias: its
 conversations' `claude` runs on that machine, through `ssh -F

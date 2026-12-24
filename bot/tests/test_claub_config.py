@@ -567,3 +567,14 @@ def test_embeds(tmp_path):
 def test_embeds_are_checked(tmp_path, embeds, message):
     with pytest.raises(ValueError, match=re.escape(message)):
         compile_source(tmp_path, {'embeds': embeds})
+
+
+def test_always_load_reaches_the_mcp_file_as_claude_codes_flag():
+    from claude_assistant.claub_config import _servers
+    http = {'transport': 'http', 'url': 'https://example.com/mcp'}
+    out = _servers({'home': {**http, 'always_load': True}, 'mail': {**http, 'always_load': False}, 'web': http},
+                   'mcp_servers')['mcpServers']
+    assert out['home']['alwaysLoad'] is True
+    assert 'alwaysLoad' not in out['mail'] and 'alwaysLoad' not in out['web']
+    with pytest.raises(ValueError, match='mcp_servers.home.always_load'):
+        _servers({'home': {**http, 'always_load': 'yes'}}, 'mcp_servers')

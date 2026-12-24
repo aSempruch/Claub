@@ -887,6 +887,9 @@ class AgentProcess:
         allowed = list(self.allowed_tools_additional)
         if managed:
             tools = 'Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Skill' + (',Agent' if delegation else '')
+            # With ToolSearch the CLI loads every tool of the other servers only when the agent looks for it.
+            if any(s.get('alwaysLoad') for s in (self.granted_mcp or {}).get('mcpServers', {}).values()):
+                tools += ',ToolSearch'
             cmd.extend([
                 '--settings', self._managed_settings(skill_roots),
                 '--setting-sources', '',
