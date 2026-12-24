@@ -107,6 +107,7 @@ export function MessageBox(props: { app: App; convId: string }) {
     {chips}
     <div class={"composer" + (beam !== "idle" ? " beam-" + beam : "")} data-beam={beam}>
       {attach}
+      <div class="boxroom">
       <textarea
         id="message-box" ref={box} rows={1} value={text} placeholder="Message" aria-label="Message"
         onInput={(e) => {
@@ -142,6 +143,7 @@ export function MessageBox(props: { app: App; convId: string }) {
           }
         }}
       />
+      </div>
       {sendNow && (
         <button class="sendbtn stop" aria-label="Stop" title="Stop (Ctrl-c)" onClick={() => app.act("stop")}>
           <span class="square" />

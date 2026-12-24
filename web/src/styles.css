@@ -504,8 +504,11 @@ button.subagentcard:hover { border-color: var(--accent); }
     linear-gradient(var(--hairline-2), var(--hairline-2));
   animation: beam-drift 5.6s linear infinite;
 }
-.composer textarea { flex: 1; resize: none; background: none; border: 0; outline: none; padding: 6px 0; font-size: 14.5px; line-height: 20px; max-height: 220px; }
-.composer textarea::placeholder { color: var(--text-3); }
+.composer .boxroom { flex: 1; min-width: 0; display: flex; container-type: inline-size; }
+.composer textarea { flex: 1; min-width: 0; resize: none; background: none; border: 0; outline: none; padding: 6px 0; font-size: 14.5px; line-height: 20px; max-height: 220px; }
+/* "Message" is about 4.3em wide: beside Stop, Send now and the mic on a 320 px phone it shrinks to stay on one line
+   (wrapped, it made the empty box scroll; 2026-12-23). What is typed keeps its size. */
+.composer textarea::placeholder { color: var(--text-3); font-size: min(1em, 22cqw); white-space: nowrap; }
 .startsin { display: flex; align-items: center; gap: 8px; margin: 0 6px 6px 16px; }
 .startsin input { flex: 1; min-width: 0; background: none; border: 0; border-bottom: 1px solid var(--hairline-2); outline: none; padding: 3px 0; font: 400 12.5px/16px var(--mono); color: var(--text-2); }
 .startsin input:focus { border-color: var(--accent); color: var(--text); }
@@ -727,19 +730,20 @@ button.subagentcard:hover { border-color: var(--accent); }
 .shell.narrow .pill::after, .shell.narrow .askbtn::after { content: ""; position: absolute; inset: -2px 0; }
 .shell.narrow .pill.small::after { inset: -6px 0; }
 .shell.narrow .choices { gap: 12px 6px; }
-/* The effort pills are one row that scrolls sideways, as on Android; the padding keeps their tap areas unclipped. */
-.shell.narrow .effort-choices { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 6px 0; margin: -6px 0; }
-.shell.narrow .effort-choices::-webkit-scrollbar { display: none; }
-.shell.narrow .effort-choices .pill { flex: none; }
-/* On the narrowest phones (large text) all five efforts still fit in view. */
+/* The five efforts share the row's width, so all of them show on any phone (2026-12-23: the row scrolled sideways and cut
+   Max off at 360px with nothing to say so). What still does not fit (a clear pill beside them) wraps. */
+.shell.narrow .effort-choices { display: flex; width: 100%; min-width: 0; }
+.shell.narrow .effort-choices .pill { flex: 1 0 auto; justify-content: center; padding: 0 7px; }
+.shell.narrow .effort-choices .pill[aria-pressed] { max-width: 88px; }
+.shell.narrow .startsin > .meta { flex: none; }
+.shell.narrow .startsin .effort-choices { padding: 0; }
 @media (max-width: 359px) {
-  .shell.narrow .effort-choices { gap: 3px; }
-  .shell.narrow .effort-choices .pill { padding: 0 7px; }
+  .shell.narrow .effort-choices { column-gap: 3px; }
   .shell.narrow .startsin { gap: 6px; }
   .shell.narrow .startsin > .meta { font-size: 11px; }
 }
 .shell.narrow .startsin { margin: 0 4px 6px; }
-.shell.narrow .prompt-dialog .startsin { margin: 0 14px 6px; }
+.shell.narrow .prompt-dialog .startsin { margin: 12px 14px 6px; }
 /* Keyboard hints are for keyboards. */
 .shell.narrow .keyhint { display: none; }
 .shell.narrow .newconv { width: 44px; height: 44px; margin: -4px -8px -4px 0; opacity: 1; }
@@ -776,6 +780,9 @@ button.subagentcard:hover { border-color: var(--accent); }
 /* A menu is a sheet along the bottom edge on a phone. */
 .scrim.sheetscrim { align-items: flex-end; }
 .shell.narrow .scrim.sheetscrim { padding: 0; }
+/* So is a dialog of pills, with nothing to type (Model and effort, Call on): by the thumb, not under the notch (2026-12-23). */
+.shell.narrow .sheetscrim > .dialog { max-height: 88%; overflow-y: auto; border-radius: 16px 16px 0 0; border-width: 1px 0 0;
+  padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); }
 .menu.sheet { position: static; width: 100%; max-height: 88%; overflow-y: auto; border-radius: 16px 16px 0 0; border-width: 1px 0 0;
   padding: 8px 8px max(8px, var(--safe-bottom, env(safe-area-inset-bottom))); }
 .menu.sheet button { height: 44px; padding: 0 14px; font-size: 16px; }

@@ -61,7 +61,7 @@ export function VoiceModel(props: { target: { conversationId: string } | { topic
   };
   const title = call ? "Call on" : "Voice model and effort";
   return (
-    <div class="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) app.closeOverlay(); }}>
+    <div class={"scrim" + (app.wide ? "" : " sheetscrim")} onMouseDown={(e) => { if (e.target === e.currentTarget) app.closeOverlay(); }}>
       <div class="dialog prompt-dialog model-effort voice-model" role="dialog" aria-label={title}>
         <div class="pickertitle">{title}</div>
         <div class="draft-models">

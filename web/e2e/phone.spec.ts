@@ -115,6 +115,39 @@ test("a message is sent with the send button; Return makes a new line; the box s
   await expect(page.locator('[data-pane="conv"] .row.msg.agent').last()).toContainText("the gym on Wednesday", { timeout: 10000 });
 });
 
+test("the empty box's hint is one line that shrinks to fit beside every button, and never scrolls", async ({ page }) => {
+  const s = await seedSmall();
+  await control.script(s.plan.id, [{ outcome: "reply", text: "Done.", run_s: 20 }]);
+  await open(page, `/#/c/${s.plan.id}`);
+  const box = page.locator("#message-box");
+  /** The hint's own width at the size it is drawn, against the box's; and whether the box scrolls or grew. */
+  const fits = async () => {
+    const m = await box.evaluate((el: HTMLTextAreaElement) => {
+      const size = parseFloat(getComputedStyle(el, "::placeholder").fontSize);
+      const ink = document.createElement("canvas").getContext("2d")!;
+      ink.font = `${size}px ${getComputedStyle(el).fontFamily}`;
+      return { size, hint: ink.measureText(el.placeholder).width, width: el.clientWidth, height: el.clientHeight, scroll: el.scrollHeight };
+    });
+    if (process.env.SHOT) console.log(JSON.stringify(m));
+    expect(m.hint).toBeLessThanOrEqual(m.width);
+    expect(m.scroll).toBeLessThanOrEqual(m.height);
+    expect(m.height).toBeLessThanOrEqual(44);
+    await noSideways(page);
+    return m.size;
+  };
+  expect(await fits()).toBe(16); // idle: room for its full size
+  // a turn runs and a message waits for it: Stop, Send now and the mic stand beside the box
+  for (const text of ["start", "and this"]) {
+    await box.fill(text);
+    await page.getByRole("button", { name: "Send", exact: true }).tap();
+    await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  }
+  await expect(page.getByRole("button", { name: "Send now" })).toBeVisible();
+  await expect(box).toHaveValue("");
+  await fits();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${page.viewportSize()!.width}.png` });
+});
+
 test("long code and tool lines scroll inside their own blocks; the page never scrolls sideways", async ({ page }) => {
   const s = await seedSmall();
   const long = "x".repeat(300);
@@ -563,6 +596,26 @@ test("Ask's buttons and every effort of a new conversation fit the screen", asyn
   await page.evaluate(() => document.fonts.ready);
   await buttonsFit(efforts.locator("button"));
   expect(await efforts.evaluate(unclipped)).toBe(true);
+});
+
+test("holding the call button opens its sheet at the foot of the screen, every effort in view", async ({ page }) => {
+  const s = await seedSmall();
+  const tall = page.viewportSize()!.height;
+  for (const width of [page.viewportSize()!.width, 360]) {
+    await page.setViewportSize({ width, height: tall });
+    await open(page, `/#/c/${s.plan.id}`);
+    await page.locator('[data-pane="conv"] .panehead').getByRole("button", { name: /call/i }).dispatchEvent("contextmenu");
+    const sheet = page.getByRole("dialog", { name: "Call on" });
+    await expect(sheet).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const at = (await sheet.boundingBox())!;
+    expect(Math.round(at.y + at.height)).toBe(tall);
+    const efforts = sheet.locator(".effort-choices");
+    await buttonsFit(efforts.locator("button"));
+    expect(await efforts.evaluate(unclipped)).toBe(true);
+    expect((await efforts.boundingBox())!.height).toBeLessThan(44); // one row
+    await page.reload();
+  }
 });
 
 test("a call that rings has Decline beside Answer", async ({ page }) => {

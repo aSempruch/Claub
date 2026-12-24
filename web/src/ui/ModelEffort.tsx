@@ -28,7 +28,7 @@ export function ModelEffort(props: { convId: string }) {
   const shownEffort = conv.effort_override || defaultEffort;
   const patch = (p: { model_override?: string | null; effort_override?: string | null }) => app.run(() => app.requests.patchConversation(conv.id, p));
   return (
-    <div class="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) app.closeOverlay(); }}>
+    <div class={"scrim" + (app.wide ? "" : " sheetscrim")} onMouseDown={(e) => { if (e.target === e.currentTarget) app.closeOverlay(); }}>
       <div class="dialog prompt-dialog model-effort" role="dialog" aria-label="Model and effort">
         <div class="pickertitle">Model and effort</div>
         <div class="draft-models">

@@ -373,14 +373,14 @@ from his dad's phone), which iOS lays out only 320 px wide. A layout change has 
   iOS does not zoom into them. Tap targets are at least 44 px (icon buttons, send and attach, pills, the
   `+` beside a topic, menu items, search results), but what shows is the Android app's size (Alan, 2026-12-20: the 44 px
   circles and pills looked chunky): icon buttons draw a 40 px circle, Back none, pills are 40 px and the model and effort
-  pills 32 px, each with an invisible tap area around it; the effort pills are one row that scrolls sideways. The `apple-mobile-web-app-*` tags in `index.html` name
+  pills 32 px, each with an invisible tap area around it; the five effort pills share one row's width, all in view. The `apple-mobile-web-app-*` tags in `index.html` name
   it Claub on the Home Screen, with the `default` status bar (dark text on light; `black-translucent`
   would put white text over the light theme).
 - **Touch.** A long press on a row (500 ms, `RowShell`) opens its menu, as a right click does, since iOS
   sends no `contextmenu`; topic rows are not draggable here (Move up and Move down are in that menu). A
-  menu is a sheet along the bottom; Search is full screen with a Close button; the `+` beside every
+  menu is a sheet along the bottom, and so are the pills-only dialogs (Model and effort, Call on); Search is full screen with a Close button; the `+` beside every
   topic is always shown. The conversation's header has its menu and call buttons.
-- **Room.** 320 px is little: a doubled margin or a hint costs a line. So on a phone keyboard hints are hidden (`.keyhint`),
+- **Room.** The empty message box's hint shrinks with the box (`.boxroom`), so it stays on one line beside every button. 320 px is little: a doubled margin or a hint costs a line. So on a phone keyboard hints are hidden (`.keyhint`),
   a setting's value sits under its name at full width, a search result's path under its title, a topic's page shows its
   name with only New conversation and the menu beside it (the menu has Call and Settings), and a dialog's buttons keep
   their words on one line (2026-12-23). A dialog clips what sticks out, so `noSideways` does not see it there: use
