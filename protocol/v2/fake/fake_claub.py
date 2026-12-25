@@ -79,7 +79,7 @@ DEFAULTS = {"model": "opus", "effort": "high", "voice": {"model": "opus"}, "hear
 # The connections a topic below the root could be given, with their tools (brokerage's not yet listed).
 GRANTABLE = {"notion": ["fetch", "search", "update_page"], "google": ["calendar_list", "gmail_search"], "brokerage": []}
 ESCALATION = {"bubble_to_nag_s": 3600, "nag_to_call_s": 3600, "nag_repeat_s": 1800, "snooze_s": 1800, "ring_s": 45}
-LIMITS = {"upload_bytes": 20 * 1024 * 1024, "message_files": 8, "message_bytes": 32 * 1024 * 1024}
+LIMITS = {"upload_bytes": 20 * 1024 * 1024, "message_files": 100, "message_bytes": 100 * 20 * 1024 * 1024}
 LIVE_S = 86400
 PRESENCE_S = 120
 ACTIVE_S = 30  # how long a presence frame's `active` counts
@@ -1643,7 +1643,7 @@ def resolve_attachments(s: State, ids: Any) -> list[dict]:
             raise Refusal(400, "unknown_attachment", f"no unsent upload {i}")
         metas.append(up["meta"])
     if sum(m["size"] for m in metas) > LIMITS["message_bytes"]:
-        raise Refusal(413, "too_large", "at most 32 MiB per message")
+        raise Refusal(413, "too_large", f"at most {LIMITS['message_bytes'] // (1024 * 1024)} MiB per message")
     return metas
 
 

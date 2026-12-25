@@ -59,7 +59,7 @@ from claude_assistant.app_activity import LiveTurn
 from claude_assistant.app_files import AppFiles
 from claude_assistant.app_v2 import AppV2
 from claude_assistant.app_voice import AppCallEndpoint
-from claude_assistant.app_wire import BadRequest, error, message_wire_id
+from claude_assistant.app_wire import LIMITS, BadRequest, error, message_wire_id
 from claude_assistant.attachments import SavedFile, footer_for, prune_attachments, sanitize_filename
 from claude_assistant.claub_core import ClaubCore
 from claude_assistant.connector import Notice, Request, TurnOutcome, VoiceCall
@@ -82,12 +82,14 @@ from claude_assistant.voice_calls import VoiceUnavailable
 
 log = logging.getLogger(__name__)
 
-# Upload limits from the protocol; beyond them, 413.
-MAX_UPLOAD_BYTES = 20 * 1024 * 1024
-MAX_MESSAGE_BYTES = 32 * 1024 * 1024
-MAX_MESSAGE_FILES = 8
-# Uploads no message claimed within a day are swept at startup.
-ORPHAN_UPLOAD_AGE_S = 86400
+# The limits clients are told (``app_wire.LIMITS``); beyond them, 413. The agent gets a message's files as
+# paths, not inlined, so the per-message ones only stop a runaway client.
+MAX_UPLOAD_BYTES = LIMITS["upload_bytes"]
+MAX_MESSAGE_BYTES = LIMITS["message_bytes"]
+MAX_MESSAGE_FILES = LIMITS["message_files"]
+# Uploads no message claimed within a week are swept at startup. A message the server refused waits on the
+# phone for a retry that names its uploads, so they have to outlive a restart.
+ORPHAN_UPLOAD_AGE_S = 7 * 86400
 # Added to a quick question: the app reads the reply aloud.
 SPOKEN_SUFFIX = "\n\nThe user is listening: answer in one to three plain spoken sentences first."
 # The repo's assets/avatars, copied into the image beside bot/ (/app/assets/avatars). A topic whose avatar

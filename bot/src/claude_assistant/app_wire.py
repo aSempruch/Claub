@@ -38,7 +38,7 @@ from claude_assistant.subagents import card_json
 API = "/app/v2"
 PROTOCOL = {"major": 2, "minor": 46}
 # Upload limits (the app connector enforces them).
-LIMITS = {"upload_bytes": 20 * 1024 * 1024, "message_files": 8, "message_bytes": 32 * 1024 * 1024}
+LIMITS = {"upload_bytes": 20 * 1024 * 1024, "message_files": 100, "message_bytes": 100 * 20 * 1024 * 1024}
 # Origins on the wire; the store's ``agent`` and ``api`` (old archives) show as chat.
 ORIGINS = ("chat", "quick", "voice", "schedule", "heartbeat", "reminder", "system")
 RUN_STATES = ("idle", "queued", "running")

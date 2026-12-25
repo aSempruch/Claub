@@ -53,7 +53,7 @@ class AppFiles:
         """Delete uploads no message claimed within *max_age_s*, and their files; returns how many.
 
         An upload is claimed when the message it was sent with is stored, so
-        one still unclaimed after a day was abandoned (the client gave up, or
+        one still unclaimed by then was abandoned (the client gave up, or
         crashed between upload and send). File directories with no row at all
         (a crash between copying the file and registering it) go too, once as
         old.

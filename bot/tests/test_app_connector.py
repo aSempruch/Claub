@@ -282,6 +282,13 @@ def test_upload_then_attach_adds_footer(h) -> None:
     assert h.turns.calls[1]["content"].startswith("[Attachments")
 
 
+def test_a_message_takes_many_attachments(h) -> None:
+    ids = [_upload(h, f"{i}.txt", b"x", "text/plain").json()["id"] for i in range(30)]
+    h.send("All of these", attachments=ids)
+    eventually(lambda: len(h.turns.calls) == 1)
+    assert h.turns.calls[0]["content"].count("(text/plain, 1 B)") == 30
+
+
 def test_upload_limits(h, monkeypatch) -> None:
     # Above Starlette's 1 MiB form-field limit, which does not apply to files.
     big = _upload(h, "scan.png", b"x" * (3 * 1024 * 1024), "image/png")
@@ -304,6 +311,7 @@ def test_upload_limits(h, monkeypatch) -> None:
     assert _upload(h, "a" * 300 + ".txt", b"x", "text/plain").status_code == 400
 
     monkeypatch.setattr(app_module, "MAX_MESSAGE_BYTES", 10 ** 6)
+    monkeypatch.setattr(app_module, "MAX_MESSAGE_FILES", 8)
     ids = [_upload(h, f"{i}.txt", b"x", "text/plain").json()["id"] for i in range(9)]
     r = h.post("/conversations", {"topic_id": h.topic(), "client_id": "c2", "text": "hi", "attachments": ids})
     assert r.status_code == 413
@@ -698,7 +706,7 @@ def test_run_sweeps_orphaned_uploads_then_serves(h, monkeypatch) -> None:
 
     monkeypatch.setattr(app_module.uvicorn.Server, "serve", serve)
     h.run(h.app.run)
-    assert swept == [86400] and served == [True]
+    assert swept == [7 * 86400] and served == [True]
 
 
 def test_shutdown_with_a_hung_push_logs_it_and_closes_promptly(h, monkeypatch, caplog) -> None:
