@@ -266,7 +266,7 @@ export function FilterLine(props: { app: App; pane: Pane }) {
   );
 }
 
-/** "wakes at 21:54" or "waiting for restart" (2.29): the conversation's agent carries on here by itself then; nothing otherwise. */
+/** "wakes at 21:54" or "after restart" (2.29): the conversation's agent carries on here by itself then; nothing otherwise. */
 export function WakeChip(props: { app: App; c: Conversation | undefined | null }) {
   const wake = wakeDue(props.c, props.app.store.serverNow(), props.app.store.skew);
   if (!wake) return null;

@@ -96,7 +96,7 @@ test("a conversation whose agent set itself to continue says what it waits for, 
   await expect(head.locator(".chip.wakedue")).toHaveText(/^wakes at (\w{3} )?\d{1,2}:\d\d$/);
   await expect(page.locator('[data-pane="home"]').locator(".chip.wakedue")).toHaveCount(2); // Recent and its topic
   await control.continuation(convId, { set_at: now, due_at: now + 4 * 3600, after_restart: true });
-  await expect(head.locator(".chip.wakedue")).toHaveText("waiting for restart");
+  await expect(head.locator(".chip.wakedue")).toHaveText("after restart");
   await control.continuation(convId, null);
   await expect(page.locator(".chip.wakedue")).toHaveCount(0);
 });

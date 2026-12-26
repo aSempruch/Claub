@@ -10,6 +10,6 @@ export function wakeDue(c: Conversation | undefined | null, now: number, skew = 
   const at = due(k.due_at, now, skew);
   const set = `Set at ${due(k.set_at, now, skew)}: the agent carries on here`;
   return k.after_restart
-    ? { label: "waiting for restart", title: `${set} once Claub has restarted, or at ${at} if it has not by then.`, restart: true }
+    ? { label: "after restart", title: `${set} once Claub has restarted, or at ${at} if it has not by then.`, restart: true }
     : { label: `wakes at ${at}`, title: `${set} at ${at}.`, restart: false };
 }

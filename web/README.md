@@ -518,7 +518,7 @@ Where it differs from section 8:
 - **What the agent waits for shows by the title** (protocol 2.29, Alan 2026-12-13): while a conversation's agent has
   paused its work to carry on there by itself (`Conversation.continuation`), an accent chip sits after its title in
   Recent, the topic tree, the topic pane and the conversation's top bar: "wakes at 21:54" with a clock, or, for one
-  that waits for Claub to restart (`after_restart`, 2.47), "waiting for restart" with the restart icon. Its tooltip
+  that waits for Claub to restart (`after_restart`, 2.47), "after restart" with the restart icon. Its tooltip
   says when it was set and, for a restart, when it wakes without one (`WakeChip` in `src/ui/parts.tsx`,
   `src/model/continuation.ts`; tests `tests/continuation.test.ts`, `e2e/pinned.spec.ts`). The wake divider follows.
 - **Ephemeral conversations stay out of Recent** (protocol 2.32, Alan 2026-12-15): a conversation made in a topic

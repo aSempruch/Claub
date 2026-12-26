@@ -20,7 +20,7 @@ describe("wake due", () => {
 
   it("says that one after a restart waits for it, not its fallback time", () => {
     expect(wakeDue(conversation("c", "t", { continuation: { ...pending, after_restart: true } }), now)).toEqual({
-      label: "waiting for restart", restart: true,
+      label: "after restart", restart: true,
       title: "Set at 16:20: the agent carries on here once Claub has restarted, or at 20:20 if it has not by then.",
     });
   });

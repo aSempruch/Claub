@@ -327,7 +327,7 @@ def _pending(core: ClaubCore, conv: str) -> Continuation:
 async def test_the_turn_runs_in_its_own_conversation_and_posts_there(core) -> None:
     core, fake = core
     conv = linked(core.runtime.store, "main", "fake", "300")
-    await core.scheduled_turns.handle_continuation(_pending(core, conv), "[Continuation …]\nverify")
+    await core.scheduled_turns.handle_continuation(dataclasses.replace(_pending(core, conv), fired_by="restart"), "[Continuation …]\nverify")
     args, kwargs = core.runtime.run_turn.await_args
     assert args == ("main", "[Continuation …]\nverify")
     assert (kwargs["conv"], kwargs["priority"], kwargs["kind"]) == (conv, "scheduled", "schedule")
