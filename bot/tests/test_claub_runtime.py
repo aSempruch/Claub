@@ -1,5 +1,6 @@
 """claub.yaml must reach the Claude process without workspace mutation."""
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -95,6 +96,22 @@ def test_managed_process_consumes_generated_settings_and_instructions(tmp_path):
     assert list(workspace.iterdir()) == before
 
 
+@pytest.mark.parametrize(('to', 'code'), [
+    ('a0123456789abcdef', 0), ('shopping-assistant', 2), ('a0123456789abcdef\n', 2), ('main', 2), ('*', 2),
+    ('uds:/tmp/x.sock', 2), (None, 2)])
+def test_an_agent_messages_only_its_own_subagents(tmp_path, to, code):
+    """The CLI's SendMessage reaches the container's other agents too: the hook in the settings refuses them."""
+    runtime, conv, _, _, _ = _instance(tmp_path, **HOME)
+    process = runtime.builder.build_process('research', conv)
+    cmd = process._build_command(None)
+    settings = json.loads(cmd[cmd.index('--settings') + 1])
+    [hook] = [h for h in settings['hooks']['PreToolUse'] if h['matcher'] == '^SendMessage$']
+    done = subprocess.run(hook['hooks'][0]['command'], shell=True, text=True, capture_output=True,
+                          input=json.dumps({'tool_name': 'SendMessage', 'tool_input': {'to': to, 'message': 'hi'}}))
+    assert done.returncode == code
+    process.discard_private_files()
+
+
 @pytest.mark.parametrize('enabled', [False, True])
 def test_claude_delegation_follows_tools_delegation(tmp_path, enabled):
     from claude_assistant.claub_config import compile_config
@@ -116,6 +133,9 @@ def test_claude_delegation_follows_tools_delegation(tmp_path, enabled):
     permissions = json.loads(cmd[cmd.index('--settings') + 1])['permissions']
     assert ('Agent' in permissions['allow']) is enabled
     assert ('Agent' in permissions['deny']) is not enabled
+    for tool in ('SendMessage', 'TaskStop'):
+        assert (tool in tools) is enabled
+        assert (tool in permissions['allow']) is enabled
     instructions = Path(cmd[cmd.index('--append-system-prompt-file') + 1]).read_text()
     assert ('native delegation are unavailable' in instructions) is not enabled
 
@@ -374,7 +394,7 @@ def test_generated_config_keeps_its_flags_and_accept_edits(tmp_path):
         '--add-dir', str(research), '--add-dir', str(prep),
         '--append-system-prompt-file', '<instructions>',
         '--settings', '<settings>', '--setting-sources', '',
-        '--tools', 'Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Skill,Agent',
+        '--tools', 'Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Skill,Agent,SendMessage,TaskStop',
         '--strict-mcp-config',
         '--mcp-config', '<granted>', '<mcp>',
         '--allowedTools', 'mcp__demo__*',

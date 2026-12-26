@@ -10,6 +10,7 @@ import os
 import random
 import re
 import shlex
+import sys
 import tempfile
 import time
 from collections import deque
@@ -78,6 +79,8 @@ def _check_auth_error(text: str) -> None:
         raise AuthenticationError(f"Claude authentication failed: {text[:200]}")
 
 
+# With ``tools.delegation``: start a subagent, message it (only its own: ``own_subagents_hook``) and stop it.
+_DELEGATION_TOOLS = ('Agent', 'SendMessage', 'TaskStop')
 _FILE_TOOLS = {'Read', 'Glob', 'Grep', 'Write', 'Edit'}
 _GLOB_CHARS = '*?[]{}()\\\n\r'
 # Workspace-relative (gitignore-style) patterns the file tools never write:
@@ -717,6 +720,12 @@ class AgentProcess:
                 in_machines[rule] for rule in denied if rule in in_machines]
         allow = permissions.get('allow', [])
         permissions['allow'] = [rule for rule in allow if rule not in _FILE_TOOLS and self._granted_rule(rule)]
+        if 'Agent' in allow:
+            permissions['allow'] += [tool for tool in _DELEGATION_TOOLS if tool not in permissions['allow']]
+            hook = Path(__file__).with_name('own_subagents_hook.py')
+            settings.setdefault('hooks', {}).setdefault('PreToolUse', []).append({
+                'matcher': '^SendMessage$',
+                'hooks': [{'type': 'command', 'command': shlex.join([sys.executable, '-I', str(hook)])}]})
         if 'Read' in allow:
             for root in [*read_roots, *self.read_roots, Path(machines)]:
                 path = root.as_posix()
@@ -898,7 +907,7 @@ class AgentProcess:
         cmd.extend(['--append-system-prompt-file', str(self._write_private('instructions', '.md', instructions))])
         allowed = list(self.allowed_tools_additional)
         if managed:
-            tools = 'Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Skill' + (',Agent' if delegation else '')
+            tools = ','.join(['Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Skill', *(_DELEGATION_TOOLS if delegation else ())])
             # With ToolSearch the CLI loads every tool of the other servers only when the agent looks for it.
             if any(s.get('alwaysLoad') for s in (self.granted_mcp or {}).get('mcpServers', {}).values()):
                 tools += ',ToolSearch'
