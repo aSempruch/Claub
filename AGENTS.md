@@ -572,6 +572,17 @@ cd bot
 uv run pytest -q
 ```
 
+**Which tests to run** (Alan, 2026-12-26):
+
+- A small or cosmetic change: only the tests of the parts it touches (the test files of the changed modules; for the
+  web app its type check, unit tests and the e2e specs of that screen; for the Android app the changed modules'
+  tests), and a phone screenshot when it is visual. No server suite for a web-only or app-only change.
+- A protocol change that alters a type: the protocol's tests and both clients' too. New wording in a description
+  only needs the generated files to be current (`protocol/v2/gen/generate.py --check`).
+- A core server change (running agents, message delivery, the store and its migrations, grants and sandboxes, deploys),
+  or one whose reach is unclear: the full server suite.
+- A test that fails now and then: fix it or remove it, rather than rerun it and explain it away every time.
+
 The suite runs in parallel on every CPU (pytest-xdist, `addopts = "-n auto --dist loadfile"` in `bot/pyproject.toml`:
 each file's tests stay on one worker), about 3.5 minutes on 12 CPUs (it took 8 to 20 in one process). `-n 0` runs it in
 one process, for a debugger or `-x` on one file. Tests must not share state across files: no fixed listening ports,
