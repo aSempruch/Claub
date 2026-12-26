@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import time
 from datetime import datetime
 from pathlib import Path
@@ -21,7 +22,7 @@ from claude_assistant.continuations import (
     ContinuationLane, continuation_prompt, continuation_wake, restart_wake, restart_wake_prompt,
 )
 from claude_assistant.health import Health
-from claude_assistant.mcp_server import create_mcp_server
+from claude_assistant.mcp_server import create_mcp_server, create_restart_server
 from claude_assistant.scheduler import Scheduler
 from claude_assistant.store import Continuation, Store
 from claude_assistant.turn_events import TurnResult
@@ -56,7 +57,7 @@ def _conv(store: Store, agent: str = "main") -> str:
 
 def test_the_prompt_after_a_restart_names_both_times() -> None:
     c = Continuation(id=1, conversation_id="c_1", message="Check that the deploy worked.", created_at=T0,
-                     due_at=T0 + 1800, state="done", fired_at=T0 + 300, fired_by="restart")
+                     due_at=T0 + 1800, state="done", fired_at=T0 + 300, fired_by="restart", after_restart=True)
     assert continuation_prompt(c, "restart", started_at=T0 + 240) == (
         "[Continuation you set at Thursday 02:00 PM; Claub restarted at Thursday 02:04 PM]\n"
         "Check that the deploy worked.")
@@ -64,20 +65,28 @@ def test_the_prompt_after_a_restart_names_both_times() -> None:
 
 def test_the_prompt_at_the_deadline_says_no_restart_happened() -> None:
     c = Continuation(id=1, conversation_id="c_1", message="Check that the deploy worked.", created_at=T0,
-                     due_at=T0 + 1800, state="done", fired_at=T0 + 1800, fired_by="deadline")
+                     due_at=T0 + 14400, state="done", fired_at=T0 + 14400, fired_by="deadline", after_restart=True)
     assert continuation_prompt(c, "deadline", started_at=T0 - 3600) == (
-        "[Continuation you set at Thursday 02:00 PM; no restart happened within 30 minutes]\n"
+        "[Continuation you set at Thursday 02:00 PM; Claub did not restart within 4 h]\n"
         "Check that the deploy worked.")
+
+
+def test_the_prompt_of_a_timed_one_says_how_long_it_was() -> None:
+    c = Continuation(id=1, conversation_id="c_1", message="Has the seller replied?", created_at=T0,
+                     due_at=T0 + 5400, state="done", fired_at=T0 + 5400, fired_by="deadline", after_restart=False)
+    assert continuation_prompt(c, "deadline", started_at=T0 + 60) == (
+        "[Continuation you set at Thursday 02:00 PM; 1 h 30 min have passed]\nHas the seller replied?")
 
 
 # 2026-12-09, Alan: the app showed nothing when a deploy woke a conversation. The divider says why.
 def test_the_wake_divider_says_what_woke_the_conversation_and_when_it_was_set() -> None:
     c = Continuation(id=1, conversation_id="c_1", message="verify", created_at=T0, due_at=T0 + 14400,
-                     state="done", fired_at=T0 + 300, fired_by="restart")
+                     state="done", fired_at=T0 + 300, fired_by="restart", after_restart=True)
     assert continuation_wake(c) == "Woke after Claub restarted · continuation set 2:00 PM"
-    late = Continuation(id=1, conversation_id="c_1", message="verify", created_at=T0, due_at=T0 + 1800,
-                        state="done", fired_at=T0 + 1800, fired_by="deadline")
-    assert continuation_wake(late) == "Woke after 30 min without a restart · continuation set 2:00 PM"
+    late = dataclasses.replace(c, fired_by="deadline")
+    assert continuation_wake(late) == "Woke after 4 h without a restart · continuation set 2:00 PM"
+    timed = dataclasses.replace(late, due_at=T0 + 600, after_restart=False)
+    assert continuation_wake(timed) == "Woke after 10 min · continuation set 2:00 PM"
     assert restart_wake([{"id": "b1"}]) == "Woke after Claub restarted · 1 background task stopped"
     assert restart_wake([{"id": "b1"}, {"id": "b2"}]) == "Woke after Claub restarted · 2 background tasks stopped"
 
@@ -98,10 +107,11 @@ def _lane(store: Store, clock: Clock, started_at: float, health: Health | None =
 
 
 @pytest.mark.asyncio
-async def test_at_start_it_fires_what_was_set_before_this_process_started(store: Store) -> None:
-    before, after = _conv(store), _conv(store)
-    store.continuations.set(before, "verify", due_at=T0 + 1800, now=T0)
-    store.continuations.set(after, "set by this process", due_at=T0 + 1800, now=T0 + 120)
+async def test_at_start_it_fires_what_waited_for_this_restart(store: Store) -> None:
+    before, after, timed = _conv(store), _conv(store), _conv(store)
+    store.continuations.set(before, "verify", due_at=T0 + 1800, after_restart=True, now=T0)
+    store.continuations.set(after, "set by this process", due_at=T0 + 1800, after_restart=True, now=T0 + 120)
+    store.continuations.set(timed, "a timer does not care that Claub restarted", due_at=T0 + 1800, now=T0)
     clock = Clock(T0 + 130)
     lane, seen = _lane(store, clock, started_at=T0 + 100)
     await asyncio.gather(*lane.fire_at_start())
@@ -109,12 +119,13 @@ async def test_at_start_it_fires_what_was_set_before_this_process_started(store:
     assert "Claub restarted at" in seen[0][2]
     fired = store.continuations.pending(before), store.continuations.pending(after)
     assert fired[0] is None and fired[1] is not None
-    row = store.continuations.created_before(T0 + 200)
+    assert store.continuations.pending(timed) is not None
+    row = store.continuations.awaiting_restart(T0 + 200)
     assert [r.conversation_id for r in row] == [after]
 
 
 @pytest.mark.asyncio
-async def test_a_continuation_fires_at_its_deadline_without_a_restart(store: Store) -> None:
+async def test_a_continuation_fires_at_its_time(store: Store) -> None:
     conv = _conv(store)
     clock = Clock(T0)
     lane, seen = _lane(store, clock, started_at=T0 - 3600)
@@ -123,14 +134,14 @@ async def test_a_continuation_fires_at_its_deadline_without_a_restart(store: Sto
     clock.now = T0 + 600
     await asyncio.gather(*await lane.tick())
     assert [(c, state) for c, state, _ in seen] == [(conv, "done")]
-    assert "no restart happened within 10 minutes" in seen[0][2]
+    assert "10 min have passed" in seen[0][2]
     assert store.continuations.get(1).fired_by == "deadline"
 
 
 @pytest.mark.asyncio
 async def test_it_never_fires_twice(store: Store) -> None:
     conv = _conv(store)
-    store.continuations.set(conv, "verify", due_at=T0 + 60, now=T0)
+    store.continuations.set(conv, "verify", due_at=T0 + 60, after_restart=True, now=T0)
     clock = Clock(T0 + 120)  # created before start, and already past its deadline
     lane, seen = _lane(store, clock, started_at=T0 + 100)
     await asyncio.gather(*lane.fire_at_start())
@@ -143,7 +154,7 @@ async def test_it_never_fires_twice(store: Store) -> None:
 @pytest.mark.asyncio
 async def test_a_crash_mid_turn_does_not_fire_it_again(store: Store, tmp_path: Path) -> None:
     conv = _conv(store)
-    store.continuations.set(conv, "verify", due_at=T0 + 1800, now=T0)
+    store.continuations.set(conv, "verify", due_at=T0 + 1800, after_restart=True, now=T0)
     clock = Clock(T0 + 200)
     started = asyncio.Event()
 
@@ -165,7 +176,7 @@ async def test_a_crash_mid_turn_does_not_fire_it_again(store: Store, tmp_path: P
 @pytest.mark.asyncio
 async def test_a_failed_turn_is_reported_to_health(store: Store) -> None:
     conv = _conv(store)
-    store.continuations.set(conv, "verify", due_at=T0 + 1800, now=T0)
+    store.continuations.set(conv, "verify", due_at=T0 + 1800, after_restart=True, now=T0)
     health = Health()
 
     async def boom(c: Continuation, prompt: str) -> None:
@@ -179,7 +190,7 @@ async def test_a_failed_turn_is_reported_to_health(store: Store) -> None:
 @pytest.mark.asyncio
 async def test_the_loop_waits_until_the_connectors_are_ready(store: Store) -> None:
     conv = _conv(store)
-    store.continuations.set(conv, "verify", due_at=T0 + 1800, now=T0)
+    store.continuations.set(conv, "verify", due_at=T0 + 1800, after_restart=True, now=T0)
     ready = asyncio.Event()
     lane, seen = _lane(store, Clock(T0 + 200), started_at=T0 + 100)
     lane._ready = ready.wait
@@ -210,11 +221,30 @@ async def test_continue_here_sets_one_for_the_calling_conversation(tools) -> Non
     store, server = tools
     conv = _conv(store)
     tool = await server.get_tool("continue_here")
-    result = await tool.fn(message="Verify the deploy.", within_minutes=20, request=harness_request("main", conv))
+    result = await tool.fn(message="Verify the deploy.", in_minutes=20, request=harness_request("main", conv))
     pending = store.continuations.pending(conv)
     assert pending is not None and pending.message == "Verify the deploy."
     assert abs(pending.due_at - pending.created_at - 1200) < 1
-    assert "when Claub next starts" in result and "End your turn" in result
+    assert not pending.after_restart
+    assert "in 20 min" in result and "End your turn" in result and "restart" not in result
+    assert "restart" not in tool.description  # an agent that cannot deploy Claub is told nothing of it
+
+
+@pytest.mark.asyncio
+async def test_continue_after_restart_waits_for_the_next_start(tools) -> None:
+    store, server = tools
+    conv = _conv(store)
+    tool = await create_restart_server(store, auth=harness_auth()).get_tool("continue_after_restart")
+    result = await tool.fn(message="Verify the deploy.", request=harness_request("main", conv))
+    pending = store.continuations.pending(conv)
+    assert pending.after_restart and pending.due_at - pending.created_at == pytest.approx(4 * 3600)
+    assert "once it has restarted" in result and "End your turn" in result
+    # One pending per conversation, whichever tool set it.
+    timer = await server.get_tool("continue_here")
+    assert "Replaced" in await timer.fn(message="later", in_minutes=5, request=harness_request("main", conv))
+    assert not store.continuations.pending(conv).after_restart
+    theirs = _conv(store, "journalist")
+    assert (await tool.fn(message="x", request=harness_request("main", theirs))).startswith("Error")
 
 
 @pytest.mark.asyncio
@@ -222,8 +252,8 @@ async def test_continue_here_replaces_the_pending_one_and_says_so(tools) -> None
     store, server = tools
     conv = _conv(store)
     tool = await server.get_tool("continue_here")
-    await tool.fn(message="first", request=harness_request("main", conv))
-    result = await tool.fn(message="second", request=harness_request("main", conv))
+    await tool.fn(message="first", in_minutes=30, request=harness_request("main", conv))
+    result = await tool.fn(message="second", in_minutes=30, request=harness_request("main", conv))
     assert "Replaced" in result and "first" in result
     assert store.continuations.pending(conv).message == "second"
     assert store.continuations.count_pending() == 1
@@ -234,14 +264,14 @@ async def test_continue_here_replaces_the_pending_one_and_says_so(tools) -> None
     ("", 30, "empty"),
     ("   ", 30, "empty"),
     ("x" * 4001, 30, "4000"),
-    ("ok", 0, "1 and 240"),
-    ("ok", 241, "1 and 240"),
+    ("ok", 0, "1 and 1440"),
+    ("ok", 1441, "1 and 1440"),
 ])
 async def test_continue_here_bounds(tools, message, minutes, error) -> None:
     store, server = tools
     conv = _conv(store)
     tool = await server.get_tool("continue_here")
-    result = await tool.fn(message=message, within_minutes=minutes, request=harness_request("main", conv))
+    result = await tool.fn(message=message, in_minutes=minutes, request=harness_request("main", conv))
     assert result.startswith("Error") and error in result
     assert store.continuations.pending(conv) is None
 
@@ -251,11 +281,11 @@ async def test_continue_here_needs_the_callers_own_conversation(tools) -> None:
     store, server = tools
     tool = await server.get_tool("continue_here")
     theirs = _conv(store, "journalist")
-    assert (await tool.fn(message="x", request=harness_request("main", theirs))).startswith("Error")
-    assert (await tool.fn(message="x", request=harness_request("main", "debug"))).startswith("Error")
+    assert (await tool.fn(message="x", in_minutes=30, request=harness_request("main", theirs))).startswith("Error")
+    assert (await tool.fn(message="x", in_minutes=30, request=harness_request("main", "debug"))).startswith("Error")
     request = harness_request("main", _conv(store))
     request.headers = {"x-agent-name": "main"}
-    assert "X-Claub-Conversation" in await tool.fn(message="x", request=request)
+    assert "X-Claub-Conversation" in await tool.fn(message="x", in_minutes=30, request=request)
     assert store.continuations.count_pending() == 0
 
 
@@ -265,7 +295,7 @@ async def test_cancel_continuation(tools) -> None:
     conv = _conv(store)
     set_tool, cancel = await server.get_tool("continue_here"), await server.get_tool("cancel_continuation")
     assert "No pending" in await cancel.fn(request=harness_request("main", conv))
-    await set_tool.fn(message="x", request=harness_request("main", conv))
+    await set_tool.fn(message="x", in_minutes=30, request=harness_request("main", conv))
     assert "Cancelled" in await cancel.fn(request=harness_request("main", conv))
     assert store.continuations.pending(conv) is None
 
@@ -289,7 +319,7 @@ def core(tmp_path: Path):
 
 
 def _pending(core: ClaubCore, conv: str) -> Continuation:
-    c, _ = core.runtime.store.continuations.set(conv, "verify", due_at=T0 + 1800, now=T0)
+    c, _ = core.runtime.store.continuations.set(conv, "verify", due_at=T0 + 1800, after_restart=True, now=T0)
     return c
 
 
@@ -330,7 +360,7 @@ async def test_no_post_posts_nothing(core) -> None:
 async def test_a_missing_conversation_runs_nothing_and_creates_nothing(core) -> None:
     core, fake = core
     before = core.runtime.store.conversations.count()
-    gone = Continuation(id=9, conversation_id="c_gone", message="x", created_at=T0, due_at=T0, state="done",
+    gone = Continuation(id=9, conversation_id="c_gone", message="x", created_at=T0, due_at=T0, after_restart=False, state="done",
                         fired_at=T0, fired_by="restart")
     await core.scheduled_turns.handle_continuation(gone, "go")
     core.runtime.run_turn.assert_not_awaited()
@@ -388,7 +418,7 @@ async def test_start_fires_pending_continuations_once_the_connectors_are_ready(c
     core, fake = core
     conv = linked(core.runtime.store, "main", "fake", "300")
     set_at = time.time() - 60  # by the process before this one
-    core.runtime.store.continuations.set(conv, "verify the deploy", due_at=set_at + 1800, now=set_at)
+    core.runtime.store.continuations.set(conv, "verify the deploy", due_at=set_at + 1800, after_restart=True, now=set_at)
     monkeypatch.setattr(core, "_start_mcp_server", AsyncMock())
     monkeypatch.setattr(core.runtime, "supervise", AsyncMock())
     monkeypatch.setattr(core.runtime, "reap_idle", AsyncMock())
@@ -432,7 +462,7 @@ async def test_start_wakes_the_conversations_whose_background_tasks_the_restart_
     for conv in (cut, continued):
         store.conversations.set_background(conv, [task])
     set_at = time.time() - 60
-    store.continuations.set(continued, "verify the deploy", due_at=set_at + 1800, now=set_at)
+    store.continuations.set(continued, "verify the deploy", due_at=set_at + 1800, after_restart=True, now=set_at)
     monkeypatch.setattr(core, "_start_mcp_server", AsyncMock())
     monkeypatch.setattr(core.runtime, "supervise", AsyncMock())
     monkeypatch.setattr(core.runtime, "reap_idle", AsyncMock())

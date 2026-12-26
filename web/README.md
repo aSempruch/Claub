@@ -515,11 +515,11 @@ Where it differs from section 8:
 - **A wake is a divider** (protocol 2.19, Alan 2026-12-09): a `wake` notice, which Claub posts before a turn it
   started itself after a restart (a continuation, or background tasks the restart ended), is a quiet solid rule
   with its label ("Woke after Claub restarted · continuation set 1:04 AM") in a grey pill that wraps on a phone.
-- **When the agent wakes shows by the title** (protocol 2.29, Alan 2026-12-13): while a conversation's agent has
-  set itself to continue there (`Conversation.continuation`, its pending `continue_here`), an accent "wakes by
-  21:54" chip with a clock sits after its title in Recent, the topic tree, the topic pane and the conversation's
-  top bar. It said "deploy queued" until 2026-12-25, but agents also use `continue_here` as a plain timer. Its
-  tooltip says when it was set and that a restart wakes it sooner (`WakeChip` in `src/ui/parts.tsx`,
+- **What the agent waits for shows by the title** (protocol 2.29, Alan 2026-12-13): while a conversation's agent has
+  paused its work to carry on there by itself (`Conversation.continuation`), an accent chip sits after its title in
+  Recent, the topic tree, the topic pane and the conversation's top bar: "wakes at 21:54" with a clock, or, for one
+  that waits for Claub to restart (`after_restart`, 2.47), "waiting for restart" with the restart icon. Its tooltip
+  says when it was set and, for a restart, when it wakes without one (`WakeChip` in `src/ui/parts.tsx`,
   `src/model/continuation.ts`; tests `tests/continuation.test.ts`, `e2e/pinned.spec.ts`). The wake divider follows.
 - **Ephemeral conversations stay out of Recent** (protocol 2.32, Alan 2026-12-15): a conversation made in a topic
   whose `ephemeral` setting is on (Topic settings, "Ephemeral conversations") is never in Recent (`recent` in

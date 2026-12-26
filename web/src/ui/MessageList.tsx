@@ -72,7 +72,7 @@ function MessageRow(props: { app: App; row: ConvRow; n: Numbering }) {
     );
   } else if (m.kind === "wake") {
     body = (
-      <div class="wake" title="Claub started this turn itself after a restart: a continuation the agent set before a deploy, or background tasks the restart ended.">
+      <div class="wake" title="Claub started this turn itself: the time or the restart the agent waited for came, or a restart ended its background tasks.">
         <span class="rule" /><span class="label"><Restart size={13} />{m.text}</span><span class="rule" />
       </div>
     );

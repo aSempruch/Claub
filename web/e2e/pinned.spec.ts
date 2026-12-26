@@ -83,9 +83,9 @@ test("the header's model opens the model and effort dialog and shows a new pick 
   await expect(dialog).toHaveCount(0);
 });
 
-// A pending continue_here (2.29): its conversation says when the agent wakes, in the lists and by its title;
+// A pending continue_here (2.29): its conversation says what the agent waits for, in the lists and by its title;
 // the chip goes when the turn fires.
-test("a conversation whose agent set itself to continue says when it wakes, in the list and by its title", async ({ page }) => {
+test("a conversation whose agent set itself to continue says what it waits for, in the list and by its title", async ({ page }) => {
   const { plan } = await seedSmall();
   const convId: string = plan.id;
   await open(page, `/#/c/${convId}`);
@@ -93,8 +93,10 @@ test("a conversation whose agent set itself to continue says when it wakes, in t
   await expect(head.locator(".chip.wakedue")).toHaveCount(0);
   const now = Date.now() / 1000;
   await control.continuation(convId, { set_at: now, due_at: now + 4 * 3600 });
-  await expect(head.locator(".chip.wakedue")).toHaveText(/^wakes by (\w{3} )?\d{1,2}:\d\d$/);
+  await expect(head.locator(".chip.wakedue")).toHaveText(/^wakes at (\w{3} )?\d{1,2}:\d\d$/);
   await expect(page.locator('[data-pane="home"]').locator(".chip.wakedue")).toHaveCount(2); // Recent and its topic
+  await control.continuation(convId, { set_at: now, due_at: now + 4 * 3600, after_restart: true });
+  await expect(head.locator(".chip.wakedue")).toHaveText("waiting for restart");
   await control.continuation(convId, null);
   await expect(page.locator(".chip.wakedue")).toHaveCount(0);
 });

@@ -140,7 +140,7 @@ def test_a_too_old_client_gets_426_with_the_minimum(h) -> None:
 
 def test_sync_names_the_protocol_and_the_capabilities(h) -> None:
     server = h.get("/sync").json()["server"]
-    assert server["protocol"] == {"major": 2, "minor": 46}
+    assert server["protocol"] == {"major": 2, "minor": 47}
     assert server["capabilities"] == ["instructions", "prepare", "route", "subagents", "top_level"]
     assert server["push"] == {"fcm": "ok", "webpush": "none"}
 
@@ -333,9 +333,9 @@ def test_a_pending_continuation_shows_on_its_conversation_and_stamps_it(h) -> No
     c, _ = h.store.continuations.set(cid, "verify the deploy", due_at=2000.0, now=1000.0)
     queued = h.get(f"/conversations/{cid}").json()
     v2_valid("Conversation", queued)
-    assert queued["continuation"] == {"set_at": 1000.0, "due_at": 2000.0} and queued["seq"] > before["seq"]
+    assert queued["continuation"] == {"set_at": 1000.0, "due_at": 2000.0, "after_restart": False} and queued["seq"] > before["seq"]
     listed = {x["id"]: x for x in h.get("/sync").json()["conversations"]}
-    assert listed[cid]["continuation"] == {"set_at": 1000.0, "due_at": 2000.0}
+    assert listed[cid]["continuation"] == {"set_at": 1000.0, "due_at": 2000.0, "after_restart": False}
     assert h.store.continuations.claim(c.id, "restart", at=1500.0)
     fired = h.get(f"/conversations/{cid}").json()
     assert fired["continuation"] is None and fired["seq"] > queued["seq"]

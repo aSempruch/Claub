@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 46
+    "minor": 47
   },
   "$defs": {
     "Step": {
@@ -688,7 +688,7 @@
       "additionalProperties": false
     },
     "PendingContinuation": {
-      "description": "A conversation's pending continuation (2.29): one more turn its agent asked for at a time, or as soon as Claub restarts if that comes first (a deploy it is starting).",
+      "description": "A conversation's pending continuation (2.29): one more turn its agent asked for in it, at a time or once Claub has restarted (`after_restart`).",
       "type": "object",
       "properties": {
         "set_at": {
@@ -696,8 +696,12 @@
           "type": "number"
         },
         "due_at": {
-          "description": "When it fires anyway if Claub has not restarted by then (Unix seconds).",
+          "description": "When it fires (Unix seconds); with `after_restart`, only if Claub has not restarted by then.",
           "type": "number"
+        },
+        "after_restart": {
+          "description": "Whether it waits for Claub to restart (a deploy the agent started), `due_at` being only the fallback: show that, not the time. False: it fires at `due_at`, whatever restarts. Added in 2.47 (an older server leaves it out).",
+          "type": "boolean"
         }
       },
       "required": [
@@ -768,7 +772,7 @@
           }
         },
         "continuation": {
-          "description": "Its agent's pending continuation (`continue_here`): it asked for one more turn here at `due_at`, or sooner if Claub restarts. An agent sets one before it starts a deploy, and also as a plain timer, so show when it wakes at the latest, not a deploy; it goes back to null when the turn fires (the restart, or `due_at` without one) or is cancelled, and a `wake` notice then opens that turn. Added in 2.29 (an older server leaves it out: none).",
+          "description": "Its agent's pending continuation (`continue_here`): it asked for one more turn here. Show what it waits for: the restart (`after_restart`) or its time (`due_at`); it goes back to null when the turn fires (the restart, or `due_at`) or is cancelled, and a `wake` notice then opens that turn. Added in 2.29 (an older server leaves it out: none).",
           "anyOf": [
             {
               "$ref": "#/$defs/PendingContinuation"

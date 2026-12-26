@@ -268,12 +268,12 @@ class ClaubCore:
         if interrupted:
             log.warning("Ended %d turn(s) left open by the last stop as interrupted", interrupted)
         # Background tasks ended with the last stop: their conversations are woken below, once the connectors can post.
-        # One with a continuation from before this start gets that instead: it expected the restart.
+        # One whose continuation waited for this start gets that instead: it expected the restart.
         # A subagent's own tasks are left for its parent's wake, which lists the subagent itself.
         cut_off = [(conv, tasks) for conv, tasks in self.runtime.store.conversations.with_background()
                    if not self._is_subagent(conv, clear=True)
                    and ((c := self.runtime.store.continuations.pending(conv)) is None
-                        or c.created_at >= self._started_at)]
+                        or not c.after_restart or c.created_at >= self._started_at)]
         if interrupted_subagents := self.subagents.interrupted_by_restart():
             log.warning("The last stop interrupted %d subagent(s): %s", len(interrupted_subagents),
                         ", ".join(interrupted_subagents))

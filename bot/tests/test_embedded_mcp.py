@@ -111,6 +111,7 @@ def test_the_harness_entries_name_the_agent_and_its_conversation(auth) -> None:
     assert auth.headers("main", "c_1") == headers
     assert harness_mcp_config(9400, auth, "main", "c_1", servers(app_enabled=True)) == {"mcpServers": {
         "schedules": {"type": "http", "url": "http://127.0.0.1:9400/mcp", "headers": headers},
+        "restart": {"type": "http", "url": "http://127.0.0.1:9400/restart/mcp", "headers": headers},
         "memory": {"type": "http", "url": "http://127.0.0.1:9400/memory/mcp", "headers": headers},
         "voice": {"type": "http", "url": "http://127.0.0.1:9400/voice/mcp", "headers": headers},
         "topics": {"type": "http", "url": "http://127.0.0.1:9400/topics/mcp", "headers": headers},

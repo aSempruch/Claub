@@ -40,6 +40,7 @@ class HarnessServer:
     subagents: bool           # whether a subagent's process gets it too
     # Builds the server once the core runs (the embedded server's start); its ``http_app`` serves ``/mcp``.
     create: Callable[[ClaubCore], fastmcp.FastMCP] = field(compare=False, repr=False)
+    machines_only: bool = False  # whether only the processes of a machine's topics get it
 
     @property
     def url_path(self) -> str:
@@ -181,8 +182,8 @@ def _subagents_server(core: ClaubCore) -> fastmcp.FastMCP:
 
 
 class Schedules(Feature):
-    """Schedules and continuations: the ``Scheduler``, the ``ContinuationLane``, the ``schedules`` server (not for a
-    subagent's process) and the resume after the usage limit (``runtime.on_limited``). Without it the app lists no
+    """Schedules and continuations: the ``Scheduler``, the ``ContinuationLane``, the ``schedules`` server and,
+    for machines' topics, the ``restart`` one (neither for a subagent's process), and the resume after the usage limit (``runtime.on_limited``). Without it the app lists no
     schedules and ``/schedules`` answers 503."""
 
     name = "schedules"
@@ -193,7 +194,13 @@ class Schedules(Feature):
         self.continuations: ContinuationLane | None = None
 
     def harness_servers(self) -> list[HarnessServer]:
-        return [HarnessServer("schedules", "/", subagents=False, create=self._server)]
+        return [HarnessServer("schedules", "/", subagents=False, create=self._server),
+                HarnessServer("restart", "/restart", subagents=False, create=self._restart_server, machines_only=True)]
+
+    def _restart_server(self, core: ClaubCore) -> fastmcp.FastMCP:
+        from claude_assistant.mcp_server import create_restart_server  # noqa: PLC0415
+
+        return create_restart_server(core.runtime.store, self.continuations, auth=core.runtime.builder.harness_auth)
 
     def _server(self, core: ClaubCore) -> fastmcp.FastMCP:
         from claude_assistant.mcp_server import create_mcp_server  # noqa: PLC0415
@@ -218,7 +225,7 @@ class Schedules(Feature):
             quiet=core.config.quiet_hours,
         )
         self.scheduler.start()
-        # Rows set before this start fire once the connectors can post; later ones at their deadline.
+        # Rows that waited for this start fire once the connectors can post; the others at their time.
         self.continuations = ContinuationLane(
             core.runtime.store, core.scheduled_turns.handle_continuation, started_at=core._started_at,
             health=core.health, ready=core.connectors_ready,

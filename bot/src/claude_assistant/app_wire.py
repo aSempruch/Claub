@@ -36,7 +36,7 @@ from claude_assistant.store.topics import PALETTE, Sourced, Topic, resolve_sourc
 from claude_assistant.subagents import card_json
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 46}
+PROTOCOL = {"major": 2, "minor": 47}
 # Upload limits (the app connector enforces them).
 LIMITS = {"upload_bytes": 20 * 1024 * 1024, "message_files": 100, "message_bytes": 100 * 20 * 1024 * 1024}
 # Origins on the wire; the store's ``agent`` and ``api`` (old archives) show as chat.
@@ -274,8 +274,9 @@ class Wire:
                                  for t in c.background],
             "pinned_links": [{"url": str(link.get("url", "")), "title": str(link.get("title", "")),
                               "at": float(link.get("at") or 0)} for link in c.pinned_links],
-            # Its agent's pending ``continue_here`` (2.29): it queued a restart, a deploy, and waits for it.
-            "continuation": ({"set_at": continuation.created_at, "due_at": continuation.due_at}
+            # Its agent's pending continuation (2.29): it carries on here at a time, or once Claub restarts (2.47).
+            "continuation": ({"set_at": continuation.created_at, "due_at": continuation.due_at,
+                              "after_restart": continuation.after_restart}
                              if continuation is not None else None),
             "attention": d.attention, "attention_reasons": list(d.reasons),
             "pending": {"kind": d.pending[0], "at": d.pending[1]} if d.pending else None,

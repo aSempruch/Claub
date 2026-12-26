@@ -185,8 +185,12 @@ def test_a_remote_process_runs_claude_over_ssh_as_a_host_config_process_would(tm
     mode = local_shape.index('--permission-mode') + 1
     assert local_shape[mode] == ('auto' if name == 'host' else 'acceptEdits')
     local_shape[mode] = 'auto'
+    # Only a machine's topics may deploy Claub, so only they get what waits for its restart.
+    assert 'mcp__restart__*' not in local_shape
+    remote_shape.remove('mcp__restart__*')
     assert local_shape == remote_shape
     local_harness = json.loads(local._private_files['mcp'].read_text())['mcpServers']
+    assert set(harness) - set(local_harness) == {'restart'}
     assert {entry['url'].split('/')[2] for entry in local_harness.values()} == {'127.0.0.1:9400'}
     local.discard_private_files()
 

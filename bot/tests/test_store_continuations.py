@@ -58,13 +58,14 @@ def test_cancel(store: Store) -> None:
     assert store.continuations.cancel(conv) is None
 
 
-def test_created_before_lists_only_pending_rows_from_before(store: Store) -> None:
-    a, b, c = _conv(store), _conv(store), _conv(store)
-    old, _ = store.continuations.set(a, "old", due_at=5000.0, now=1000.0)
-    store.continuations.set(b, "new", due_at=5000.0, now=2000.0)
-    store.continuations.set(c, "cancelled", due_at=5000.0, now=1000.0)
+def test_awaiting_restart_lists_only_pending_rows_from_before_that_wait_for_one(store: Store) -> None:
+    a, b, c, d = _conv(store), _conv(store), _conv(store), _conv(store)
+    store.continuations.set(d, "a timer", due_at=5000.0, now=1000.0)
+    old, _ = store.continuations.set(a, "old", due_at=5000.0, after_restart=True, now=1000.0)
+    store.continuations.set(b, "new", due_at=5000.0, after_restart=True, now=2000.0)
+    store.continuations.set(c, "cancelled", due_at=5000.0, after_restart=True, now=1000.0)
     store.continuations.cancel(c)
-    assert store.continuations.created_before(1500.0) == [old]
+    assert store.continuations.awaiting_restart(1500.0) == [old]
 
 
 def test_due_and_next_due(store: Store) -> None:
@@ -112,9 +113,25 @@ def test_v9_adds_the_continuations_table(tmp_path: Path) -> None:
     db.close()
     store = Store(Database(path))
     try:
-        assert store.db.schema_version == 25
+        assert store.db.schema_version == 26
         assert store.continuations.count_pending() == 0
         c, _ = store.continuations.set("c_1", "after the migration", due_at=60.0, now=0.0)
         assert store.continuations.pending("c_1") == c
+    finally:
+        store.close()
+
+
+def test_v26_rows_from_before_wait_for_a_restart(tmp_path: Path) -> None:
+    """The deploy that brings the column is itself waited for with a row from before it."""
+    path = tmp_path / "claub.sqlite3"
+    db = Database(path, migrations=MIGRATIONS[:22])
+    assert db.schema_version == 25
+    db.execute("INSERT INTO topics(id, title, settings, created_at, updated_at) VALUES ('t_root', 'Inbox', '{}', 0, 0)")
+    db.execute("INSERT INTO conversations(id, topic_id, origin, created_at, updated_at) VALUES ('c_1', 't_root', 'chat', 0, 0)")
+    db.execute("INSERT INTO continuations(conversation_id, message, created_at, due_at) VALUES ('c_1', 'verify', 0, 60)")
+    db.close()
+    store = Store(Database(path))
+    try:
+        assert [c.message for c in store.continuations.awaiting_restart(1.0)] == ["verify"]
     finally:
         store.close()

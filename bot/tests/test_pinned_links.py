@@ -90,7 +90,7 @@ def test_version_12_adds_pinned_links(tmp_path: Path) -> None:
     db.close()
     store = Store(Database(path))
     try:
-        assert store.db.schema_version == 25
+        assert store.db.schema_version == 26
         assert store.conversations.get("c_1").pinned_links == ()
         seq = store.conversations.get("c_1").seq
         store.conversations.pin_link("c_1", "https://a.example/", "A")

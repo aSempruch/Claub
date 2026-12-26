@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 46}
+PROTOCOL = {"major": 2, "minor": 47}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
@@ -3163,8 +3163,9 @@ async def t_continuation(request: web.Request) -> web.Response:
     c = s.conversation(body.get("conversation_id"))
     given = body.get("continuation", "absent")
     if given is not None and not (
-            isinstance(given, dict) and set(given) == {"set_at", "due_at"}
-            and all(isinstance(given[k], int | float) and not isinstance(given[k], bool) for k in given)):
+            isinstance(given, dict) and set(given) | {"after_restart"} == {"set_at", "due_at", "after_restart"}
+            and isinstance(given.get("after_restart", False), bool)
+            and all(isinstance(given[k], int | float) and not isinstance(given[k], bool) for k in ("set_at", "due_at"))):
         raise Refusal(400, "bad_request", "continuation is a PendingContinuation or null")
     c["continuation"] = dict(given) if given is not None else None
     s.stamp_conv(c)

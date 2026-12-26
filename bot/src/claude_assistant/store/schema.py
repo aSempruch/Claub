@@ -668,7 +668,11 @@ _V24 = ("ALTER TABLE conversations ADD COLUMN voice_effort_override TEXT;\n"
 _V25 = ("UPDATE topics SET settings = json_set(settings, '$.quiet', json('true'))"
         " WHERE json_type(settings, '$.ephemeral') = 'true' AND json_type(settings, '$.quiet') IS NULL;\n")
 
+# 26 (2026-12-26): what a continuation waits for (protocol 2.47 ``PendingContinuation.after_restart``): Claub's next
+# start, or only its ``due_at``. The rows from before wait for the start, as they all did.
+_V26 = "ALTER TABLE continuations ADD COLUMN after_restart INTEGER NOT NULL DEFAULT 1;"
+
 MIGRATIONS: tuple[str, ...] = (
     _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19, _V20, _V21, _V22, _V23,
-    _V24, _V25,
+    _V24, _V25, _V26,
 )

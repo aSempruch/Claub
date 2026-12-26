@@ -493,7 +493,7 @@ class ProcessBuilder:
         layout_env = self.layout.env(settings.topic.id if settings is not None else None)
         conversation = self.store.conversations.get(conv)
         # A subagent gets only the servers that allow it (``HarnessServer.subagents``): it neither schedules,
-        # reaches the user nor starts subagents of its own.
+        # reaches the user nor starts subagents of its own. Only a machine's topics get ``machines_only`` ones.
         subagent = conversation is not None and conversation.parent_id is not None
         if self.config.app_enabled:
             # Its tools ask the user for secrets through the app (``secret_requests``).
@@ -503,7 +503,8 @@ class ProcessBuilder:
             "topic_id": settings.topic.id if settings is not None else None,
             "layout_env": layout_env,
             "harness_mcp": harness_mcp_config(port or self.mcp_port, self.harness_auth, agent, conv,
-                                              [s for s in self.harness if s.subagents or not subagent]),
+                                              [s for s in self.harness if (s.subagents or not subagent)
+                                               and (not s.machines_only or (settings and settings.machine))]),
         }
 
     def build_voice_process(self, agent: str, conv: str) -> AgentProcess:

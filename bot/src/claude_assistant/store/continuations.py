@@ -1,15 +1,15 @@
 """Continuations (schema 9): one more turn an agent asked for in its own conversation.
 
-A row is ``pending`` until it fires, at Claub's next start (``restart``)
-or once ``due_at`` passes without one (``deadline``), and is then
+A row is ``pending`` until it fires: at its ``due_at`` (``deadline``), or, one that waits for a restart
+(``after_restart``, schema 26), at Claub's next start (``restart``) if that comes first. It is then
 ``done`` with ``fired_at`` and ``fired_by``; ``claim`` makes that change
 before the turn runs, so a crash mid-turn never fires it twice. A
 conversation has at most one pending row: a new one replaces it (the old
 row is ``cancelled``), as ``cancel`` does. Deleting the conversation deletes
 its rows. Not in the change feed themselves, but setting, cancelling or firing one
 stamps its conversation (schema 20), whose wire form carries the pending one
-(``Conversation.continuation``, protocol 2.29): the apps mark a conversation
-waiting for a restart, which is a deploy it queued.
+(``Conversation.continuation``, protocol 2.29): the apps say what the
+conversation waits for.
 """
 from __future__ import annotations
 
@@ -33,10 +33,11 @@ class Continuation:
     state: str
     fired_at: float | None
     fired_by: str | None
+    after_restart: bool
 
 
 def _continuation(row: sqlite3.Row) -> Continuation:
-    return Continuation(**{key: row[key] for key in row.keys()})
+    return Continuation(**{key: row[key] for key in row.keys()} | {"after_restart": bool(row["after_restart"])})
 
 
 class Continuations:
@@ -64,15 +65,15 @@ class Continuations:
                 out[row["conversation_id"]] = _continuation(row)
         return out
 
-    def set(self, conversation_id: str, message: str, *, due_at: float,
+    def set(self, conversation_id: str, message: str, *, due_at: float, after_restart: bool = False,
             now: float | None = None) -> tuple[Continuation, Continuation | None]:
         """Record the conversation's pending continuation; returns it and the one it replaced (cancelled), if any."""
         now = time.time() if now is None else now
         with self._db.transaction():
             replaced = self.cancel(conversation_id)
             cursor = self._db.execute(
-                "INSERT INTO continuations(conversation_id, message, created_at, due_at) VALUES (?, ?, ?, ?)",
-                (conversation_id, message, now, due_at))
+                "INSERT INTO continuations(conversation_id, message, created_at, due_at, after_restart)"
+                " VALUES (?, ?, ?, ?, ?)", (conversation_id, message, now, due_at, int(after_restart)))
             created = self.get(int(cursor.lastrowid))
         assert created is not None
         return created, replaced
@@ -93,10 +94,11 @@ class Continuations:
             "UPDATE continuations SET state='done', fired_at=?, fired_by=? WHERE id=? AND state='pending'",
             (at, by, continuation_id)).rowcount == 1
 
-    def created_before(self, started_at: float) -> list[Continuation]:
-        """Pending continuations set before *started_at* (this process's start), oldest first."""
+    def awaiting_restart(self, started_at: float) -> list[Continuation]:
+        """Pending continuations that wait for a restart and were set before *started_at* (this process's start), oldest first."""
         return [_continuation(r) for r in self._db.all(
-            "SELECT * FROM continuations WHERE state='pending' AND created_at < ? ORDER BY created_at, id",
+            "SELECT * FROM continuations WHERE state='pending' AND after_restart AND created_at < ?"
+            " ORDER BY created_at, id",
             (started_at,))]
 
     def due(self, now: float) -> list[Continuation]:

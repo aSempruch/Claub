@@ -80,7 +80,7 @@ TEXT_SELF_DESCRIPTION = (
 
 # The built-in harness MCP servers' names (the built-in features', ``features.default_features``). Claub builds
 # their entries for each process (``harness_mcp_config``); claub.yaml may not define a server of these names.
-HARNESS_SERVERS = ("schedules", "memory", "voice", "reach", "topics", "pages", "subagents")
+HARNESS_SERVERS = ("schedules", "restart", "memory", "voice", "reach", "topics", "pages", "subagents")
 
 
 class HarnessAuth:

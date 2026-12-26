@@ -1,13 +1,16 @@
 """The continuation lane: one more turn an agent asked for in its own conversation.
 
-An agent about to restart Claub (a deploy) calls ``continue_here`` (the
-schedules MCP) and ends its turn. Its row (``store.continuations``) fires
-once, whichever comes first:
+An agent pauses its work and carries on later in the same conversation (a
+schedule starts a new one). Its row (``store.continuations``) fires once:
 
-- at the next start, once the connectors are ready: every row set before
-  this process started (``restart``);
-- at its ``due_at`` with no restart (``deadline``), found by a loop that
-  sleeps until the earliest one (at most ``MAX_SLEEP_S``).
+- ``continue_here(message, in_minutes)`` (the schedules server): at its
+  ``due_at`` (``deadline``), whatever restarts in between;
+- ``continue_after_restart(message)`` (the restart server, only for a
+  machine's topics, whose agents may deploy Claub): at the next start, once
+  the connectors are ready (``restart``), or after ``RESTART_WAIT_MINUTES``
+  without one, so a deploy that failed is still looked at (``deadline``).
+
+A loop finds the due ones; it sleeps until the earliest (at most ``MAX_SLEEP_S``).
 
 A row is claimed (``done``) before its turn starts, so a crash mid-turn
 never fires it twice. The turn itself is the core's
@@ -31,7 +34,9 @@ log = logging.getLogger(__name__)
 
 MAX_SLEEP_S = 60.0
 MAX_MESSAGE_CHARS = 4000
-MIN_MINUTES, MAX_MINUTES = 1, 240
+MIN_MINUTES, MAX_MINUTES = 1, 24 * 60
+# How long one waits for a restart that does not come. A deploy waits up to 3 hours for busy conversations.
+RESTART_WAIT_MINUTES = 240
 
 # run(continuation, prompt): the turn in its conversation.
 Runner = Callable[[Continuation, str], Awaitable[object]]
@@ -41,12 +46,20 @@ def _stamp(ts: float) -> str:
     return datetime.fromtimestamp(ts).strftime("%A %I:%M %p")
 
 
+def _span(c: Continuation) -> str:
+    """How long it was set for: "10 min", "4 h", "1 h 30 min"."""
+    hours, minutes = divmod(round((c.due_at - c.created_at) / 60), 60)
+    return " ".join(part for part in (f"{hours} h" if hours else "", f"{minutes} min" if minutes else "") if part)
+
+
 def continuation_prompt(c: Continuation, fired_by: str, *, started_at: float) -> str:
     """What the agent gets: one line of context, then its own message."""
     if fired_by == "restart":
         why = f"Claub restarted at {_stamp(started_at)}"
+    elif c.after_restart:
+        why = f"Claub did not restart within {_span(c)}"
     else:
-        why = f"no restart happened within {round((c.due_at - c.created_at) / 60)} minutes"
+        why = f"{_span(c)} have passed"
     return f"[Continuation you set at {_stamp(c.created_at)}; {why}]\n{c.message}"
 
 
@@ -57,10 +70,12 @@ def _clock_time(ts: float) -> str:
 def continuation_wake(c: Continuation) -> str:
     """The divider the user sees above a continuation's turn (a ``wake`` notice, protocol 2.19): why the agent
     is back without being asked, and when it asked for it."""
-    if c.fired_by == "deadline":
-        why = f"Woke after {round((c.due_at - c.created_at) / 60)} min without a restart"
-    else:
+    if c.fired_by == "restart":
         why = "Woke after Claub restarted"
+    elif c.after_restart:
+        why = f"Woke after {_span(c)} without a restart"
+    else:
+        why = f"Woke after {_span(c)}"
     return f"{why} · continuation set {_clock_time(c.created_at)}"
 
 
@@ -99,13 +114,13 @@ class ContinuationLane:
         self._firings: set[asyncio.Task] = set()
 
     def fire_at_start(self) -> list[asyncio.Task]:
-        """Fire every pending row set before this process started."""
+        """Fire every pending row that waited for this start."""
         now = self._clock()
-        return [t for c in self._store.continuations.created_before(self._started_at)
+        return [t for c in self._store.continuations.awaiting_restart(self._started_at)
                 if (t := self._fire(c, "restart", now)) is not None]
 
     async def tick(self, now: float | None = None) -> list[asyncio.Task]:
-        """Fire every pending row past its deadline."""
+        """Fire every pending row past its ``due_at``."""
         now = self._clock() if now is None else now
         return [t for c in self._store.continuations.due(now) if (t := self._fire(c, "deadline", now)) is not None]
 

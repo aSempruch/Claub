@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 import fastmcp
 from starlette.requests import Request
 
-from claude_assistant.continuations import MAX_MESSAGE_CHARS, MAX_MINUTES, MIN_MINUTES, ContinuationLane
+from claude_assistant.continuations import MAX_MESSAGE_CHARS, MAX_MINUTES, MIN_MINUTES, RESTART_WAIT_MINUTES, ContinuationLane
 from claude_assistant.cron_compat import fires as cron_fires, next_fire, validate_cron
 from claude_assistant.embedded_mcp import HarnessAuth
 from claude_assistant.firing_history import FiringHistory
@@ -305,9 +305,9 @@ def _clock_time(ts: float) -> str:
     return datetime.fromtimestamp(ts).strftime("%I:%M %p")
 
 
-async def _continue_here(
-    agent: str, conversation: str, message: str, within_minutes: int, store: Store,
-    lane: ContinuationLane | None = None,
+async def _set_continuation(
+    agent: str, conversation: str, message: str, store: Store, lane: ContinuationLane | None,
+    *, minutes: int, after_restart: bool,
 ) -> str:
     """Set the calling conversation's continuation, replacing a pending one."""
     message = message.strip()
@@ -315,21 +315,26 @@ async def _continue_here(
         return "Error: the message is empty"
     if len(message) > MAX_MESSAGE_CHARS:
         return f"Error: the message is {len(message)} characters; at most {MAX_MESSAGE_CHARS}"
-    if not isinstance(within_minutes, int) or not MIN_MINUTES <= within_minutes <= MAX_MINUTES:
-        return f"Error: within_minutes must be between {MIN_MINUTES} and {MAX_MINUTES}"
+    if not isinstance(minutes, int) or not MIN_MINUTES <= minutes <= MAX_MINUTES:
+        return f"Error: in_minutes must be between {MIN_MINUTES} and {MAX_MINUTES}; for later than that, use a schedule"
     if not _own_conversation(store, agent, conversation):
         return "Error: this works only in one of your Claub conversations"
     now = _now().timestamp()
-    c, replaced = store.continuations.set(conversation, message, due_at=now + within_minutes * 60, now=now)
+    c, replaced = store.continuations.set(
+        conversation, message, due_at=now + minutes * 60, after_restart=after_restart, now=now)
     if lane is not None:
         lane.wake()
-    log.info("Continuation %d set in %s for %s, due %s", c.id, conversation, agent, _clock_time(c.due_at))
-    out = (
-        f"Continuation set: Claub runs one more turn in this conversation with your message when Claub next"
-        f" starts, or at {_clock_time(c.due_at)} (in {within_minutes} min) if it has not restarted by then."
-        " Start the restarting action detached now. End your turn promptly: a deploy waits until this"
-        " conversation is idle."
-    )
+    log.info("Continuation %d set in %s for %s, %sdue %s", c.id, conversation, agent,
+             "after a restart, else " if after_restart else "", _clock_time(c.due_at))
+    if after_restart:
+        out = (
+            "Continuation set: Claub runs one more turn in this conversation with your message once it has"
+            f" restarted (at {_clock_time(c.due_at)} if it never does). Start the restarting action detached now."
+            " End your turn promptly: a deploy waits until this conversation is idle."
+        )
+    else:
+        out = (f"Continuation set: you carry on in this conversation with your message at {_clock_time(c.due_at)}"
+               f" (in {minutes} min). End your turn; do not wait for it.")
     if replaced is not None:
         out += f" Replaced the one you set at {_clock_time(replaced.created_at)}: {replaced.message[:80]!r}."
     return out
@@ -349,26 +354,45 @@ async def _cancel_continuation(agent: str, conversation: str, store: Store) -> s
 # ---------------------------------------------------------------------------
 
 _CONTINUE_HERE_DESCRIPTION = """\
-Run one more turn in this conversation with *message* when Claub next
-starts, or after *within_minutes* if it has not restarted by then,
-whichever comes first. Exactly once. One per conversation: a new call
-replaces the pending one.
+Pause this work and carry on with it in this conversation in
+*in_minutes*: you get one more turn here, with everything you know now
+and *message*. Exact, not subject to quiet hours or the schedule limits.
 
-Use it before an action that restarts Claub (a deploy): call this, start
-the action detached (it must outlive your turn), then end your turn
-promptly. The deploy waits until this conversation is idle, and the
-restart ends any running turn. Your next turn arrives here with your
-message after one line saying when you set it and whether Claub
-restarted, so write the message as instructions to yourself (what to
-verify, what to report). The time limit covers an action that fails
-before it restarts anything.
+For checking back on what you are doing now ("has the seller replied
+yet?"). For a separate piece of work at a later time, use
+``create_schedule``, which starts a new conversation. Which one: would
+the user look for the result in this conversation?
+
+Once. One per conversation: a new call replaces the pending one. Your
+turn must end for it to run; do not wait for it.
 
 Args:
-    message: Instructions for that turn (at most 4000 characters).
-    within_minutes: The time limit, 1-240 (default 30)."""
+    message: Instructions to yourself for that turn (at most 4000
+        characters).
+    in_minutes: How long from now, 1-1440."""
+
+_CONTINUE_AFTER_RESTART_DESCRIPTION = """\
+Run one more turn in this conversation with *message* once Claub has
+restarted. Use it before an action that restarts Claub (a deploy): call
+this, start the action detached (it must outlive your turn), then end
+your turn promptly. The deploy waits until this conversation is idle, and
+the restart ends any running turn.
+
+Your next turn arrives here with your message after one line saying
+whether Claub restarted, so write the message as instructions to yourself
+(what to verify, what to report). If no restart comes, it arrives after 4
+hours, so a deploy that failed is not forgotten.
+
+Once. One per conversation, shared with ``continue_here``: a new call of
+either replaces the pending one, and ``cancel_continuation`` drops it.
+
+Args:
+    message: Instructions for that turn (at most 4000 characters)."""
 
 _CREATE_SCHEDULE_DESCRIPTION = """\
-Create a new schedule for the requesting agent.
+Create a new schedule for the requesting agent. Each firing starts a new
+conversation; to carry on with what you are doing now, in this one, use
+``continue_here``.
 
 **Prefer one-shot schedules.** Instead of setting a fixed recurring
 schedule, create a one-shot for the next time you want to act, then
@@ -419,7 +443,7 @@ def create_mcp_server(
     * ``create_schedule`` — create a new recurring or one-shot schedule
     * ``delete_schedule`` — remove a schedule by ID
     * ``continue_here`` / ``cancel_continuation`` — one more turn in this
-      conversation after Claub restarts (``continuations``; woken when set)
+      conversation in some minutes (``continuations``; woken when set)
 
     The agent and the calling conversation come from the ``X-Agent-Name``
     and ``X-Claub-Conversation`` headers (``HarnessAuth.caller``); a call
@@ -475,14 +499,15 @@ def create_mcp_server(
     @mcp.tool(description=_CONTINUE_HERE_DESCRIPTION)
     async def continue_here(
         message: str,
-        within_minutes: int = 30,
+        in_minutes: int,
         request: Request = fastmcp.server.dependencies.CurrentRequest(),  # type: ignore[assignment]
     ) -> str:
         try:
             agent, conversation = auth.caller(request)
         except ValueError as exc:
             return f"Error: {exc}"
-        return await _continue_here(agent, conversation, message, within_minutes, store.store, continuations)
+        return await _set_continuation(agent, conversation, message, store.store, continuations,
+                                       minutes=in_minutes, after_restart=False)
 
     @mcp.tool()
     async def cancel_continuation(
@@ -494,5 +519,24 @@ def create_mcp_server(
         except ValueError as exc:
             return f"Error: {exc}"
         return await _cancel_continuation(agent, conversation, store.store)
+
+    return mcp
+
+
+def create_restart_server(store: Store, continuations: ContinuationLane | None = None, *, auth: HarnessAuth) -> fastmcp.FastMCP:
+    """The ``restart`` server: ``continue_after_restart``, for the topics whose agents may deploy Claub (a machine's)."""
+    mcp = fastmcp.FastMCP(name="claub-restart")
+
+    @mcp.tool(description=_CONTINUE_AFTER_RESTART_DESCRIPTION)
+    async def continue_after_restart(
+        message: str,
+        request: Request = fastmcp.server.dependencies.CurrentRequest(),  # type: ignore[assignment]
+    ) -> str:
+        try:
+            agent, conversation = auth.caller(request)
+        except ValueError as exc:
+            return f"Error: {exc}"
+        return await _set_continuation(agent, conversation, message, store, continuations,
+                                       minutes=RESTART_WAIT_MINUTES, after_restart=True)
 
     return mcp
