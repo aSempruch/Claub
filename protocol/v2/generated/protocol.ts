@@ -216,7 +216,7 @@ export interface PinnedLinkInput {
   title: string;
 }
 
-/** A conversation's pending continuation (2.29): one more turn its agent asked for after Claub's next restart, usually because it is starting a deploy. */
+/** A conversation's pending continuation (2.29): one more turn its agent asked for at a time, or as soon as Claub restarts if that comes first (a deploy it is starting). */
 export interface PendingContinuation {
   /** When the agent set it (Unix seconds). */
   set_at: number;
@@ -244,7 +244,7 @@ export interface Conversation {
   background_tasks?: BackgroundTask[];
   /** The links pinned at its top, in the order pinned (at most 8). Show them where the conversation opens, each opening its url; the user unpins one with `PATCH` `pinned_links`. Added in 2.13 (an older server leaves it out: none). */
   pinned_links?: PinnedLink[];
-  /** Its agent's pending continuation (`continue_here`): it asked for one more turn after Claub restarts, which is what an agent does right before it starts a deploy. Show it as a deploy queued; it goes back to null when the turn fires (the restart, or `due_at` without one) or is cancelled, and a `wake` notice then opens that turn. Added in 2.29 (an older server leaves it out: none). */
+  /** Its agent's pending continuation (`continue_here`): it asked for one more turn here at `due_at`, or sooner if Claub restarts. An agent sets one before it starts a deploy, and also as a plain timer, so show when it wakes at the latest, not a deploy; it goes back to null when the turn fires (the restart, or `due_at` without one) or is cancelled, and a `wake` notice then opens that turn. Added in 2.29 (an older server leaves it out: none). */
   continuation?: PendingContinuation | null;
   attention: Attention;
   attention_reasons: AttentionReason[];

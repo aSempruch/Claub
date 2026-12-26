@@ -11,7 +11,7 @@ import { useApp, useTick } from "./hooks.ts";
 import { dismissPushOffer, enablePush, pushOffered } from "../push.ts";
 import { useState } from "preact/hooks";
 import { Chevron, Lock, Pin, Plus, Search, Sliders, Compose, ModelMark, ProviderMark, hasProviderMark } from "./icons.tsx";
-import { DeployChip, FilterLine, Guides, IconButton, MarkCell, MarkGlyph, PathText, RowShell, SectionLabel, Glyph, glyphOf, MachineIcon, Trail, numbering, tint, type Numbering, type RowDrag } from "./parts.tsx";
+import { WakeChip, FilterLine, Guides, IconButton, MarkCell, MarkGlyph, PathText, RowShell, SectionLabel, Glyph, glyphOf, MachineIcon, Trail, numbering, tint, type Numbering, type RowDrag } from "./parts.tsx";
 
 export function topicMenu(app: App, e: MouseEvent, topicId: string): void {
   const t = app.store.topics.get(topicId);
@@ -195,7 +195,7 @@ export function TreeConvRow(props: { app: App; pane: "home" | "topic"; row: Extr
     <RowShell app={app} pane={pane} rowKey={row.key} n={n} class="tree conv" onMenu={(e) => conversationMenu(app, e, c.id)}>
       <Guides guides={row.guides} />
       <span class="title">{c.title}</span>
-      <DeployChip app={app} c={c} />
+      <WakeChip app={app} c={c} />
       {c.pinned && <span class="glyph"><Pin /></span>}
       <MarkCell info={conversationMark(c)} app={app} at={c.last_activity_at} />
     </RowShell>
@@ -239,7 +239,7 @@ export function HomeRow(props: { app: App; row: Row; n: Numbering }) {
             <RowShell app={app} pane="home" rowKey={row.key} n={n} class="two" onMenu={menu}>
               <MarkGlyph mark={c.bucket === "needs_you" ? "needs_you" : "running"} />
               <div class="lines">
-                <div class="line1"><span class="title">{c.title}</span><DeployChip app={app} c={c} /></div>
+                <div class="line1"><span class="title">{c.title}</span><WakeChip app={app} c={c} /></div>
                 <div class="line2"><PathText path={c.topic_path} /><RunningNote app={app} c={c} /></div>
               </div>
             </RowShell>
@@ -249,7 +249,7 @@ export function HomeRow(props: { app: App; row: Row; n: Numbering }) {
           <RowShell app={app} pane="home" rowKey={row.key} n={n} class="two" onMenu={menu}>
             {mark === "none" ? <span class="mark blank" /> : <MarkGlyph mark={mark} />}
             <div class="lines">
-              <div class="line1"><span class="title">{c.title}</span><DeployChip app={app} c={c} /><span class="meta">{ago(c.last_activity_at, now)}</span></div>
+              <div class="line1"><span class="title">{c.title}</span><WakeChip app={app} c={c} /><span class="meta">{ago(c.last_activity_at, now)}</span></div>
               <div class="line2"><PathText path={c.topic_path} />{c.attention_reasons.includes("failed") && <span class="chip danger">failed</span>}</div>
             </div>
           </RowShell>

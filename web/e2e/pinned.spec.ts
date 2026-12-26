@@ -83,18 +83,18 @@ test("the header's model opens the model and effort dialog and shows a new pick 
   await expect(dialog).toHaveCount(0);
 });
 
-// A deploy queued (2.29): while the agent waits for the restart it started (a pending continue_here), its
-// conversation carries a "deploy queued" chip in the lists and by its title; the chip goes when the turn fires.
-test("a conversation that queued a deploy says so in the list and by its title", async ({ page }) => {
+// A pending continue_here (2.29): its conversation says when the agent wakes, in the lists and by its title;
+// the chip goes when the turn fires.
+test("a conversation whose agent set itself to continue says when it wakes, in the list and by its title", async ({ page }) => {
   const { plan } = await seedSmall();
   const convId: string = plan.id;
   await open(page, `/#/c/${convId}`);
   const head = page.locator('[data-pane="conv"] .convhead');
-  await expect(head.getByLabel("Deploy queued")).toHaveCount(0);
+  await expect(head.locator(".chip.wakedue")).toHaveCount(0);
   const now = Date.now() / 1000;
   await control.continuation(convId, { set_at: now, due_at: now + 4 * 3600 });
-  await expect(head.getByLabel("Deploy queued")).toHaveText("deploy queued");
-  await expect(page.locator('[data-pane="home"]').getByLabel("Deploy queued")).toHaveCount(2); // Recent and its topic
+  await expect(head.locator(".chip.wakedue")).toHaveText(/^wakes by (\w{3} )?\d{1,2}:\d\d$/);
+  await expect(page.locator('[data-pane="home"]').locator(".chip.wakedue")).toHaveCount(2); // Recent and its topic
   await control.continuation(convId, null);
-  await expect(page.getByLabel("Deploy queued")).toHaveCount(0);
+  await expect(page.locator(".chip.wakedue")).toHaveCount(0);
 });

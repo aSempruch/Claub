@@ -6,7 +6,7 @@ import type { App } from "./app.ts";
 import { conversationMenu } from "./Home.tsx";
 import { Back, More, Phone, ProviderMark } from "./icons.tsx";
 import { EFFORT_LABELS } from "./ModelChoices.tsx";
-import { DeployChip, IconButton, PathText } from "./parts.tsx";
+import { WakeChip, IconButton, PathText } from "./parts.tsx";
 
 /**
  * The model its next turn runs on and how full its context is (2.17), plus its effort override (2.23) or the
@@ -53,7 +53,7 @@ export function ConversationHeader(props: { app: App; id: string; conv: Conversa
           : <PathText path={path} onOpen={(t) => app.draftConversation(t)} />}</div>
         <div class="titleline">
           <h2>{title}</h2>
-          <DeployChip app={app} c={conv} />
+          <WakeChip app={app} c={conv} />
           {conv?.closed && <span class="chip">closed</span>}
           {conv && conv.trashed_at !== null && <span class="chip">trash</span>}
           {conv?.ephemeral && <span class="chip" title="Not in Recent; deleted a day after it goes quiet unless kept">ephemeral</span>}

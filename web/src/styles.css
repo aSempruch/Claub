@@ -167,7 +167,7 @@ button.seg:hover { text-decoration: underline; }
 .chip.step-nag { background: var(--warning-tint); color: var(--warning); }
 .chip.step-call, .chip.danger { background: var(--danger-tint); color: var(--danger); }
 .chip.step-bubble { background: var(--accent-tint); color: var(--accent); }
-.chip.deploy { display: inline-flex; align-items: center; gap: 4px; background: var(--accent-tint); color: var(--accent); }
+.chip.wakedue { display: inline-flex; align-items: center; gap: 4px; background: var(--accent-tint); color: var(--accent); }
 
 .row.card { margin: 4px 12px 6px calc(var(--gutter) - 4px); padding: 0; border: 1px solid var(--hairline); border-radius: 12px; background: var(--surface); overflow: hidden; }
 .row.card .num { display: none; }

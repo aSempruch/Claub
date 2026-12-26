@@ -1,13 +1,17 @@
-// A deploy queued (2.29): the conversation's agent set a continuation (`continue_here`) before starting a
-// restart of Claub, and waits for it. Alan wants to see at a glance that a conversation finished its change
-// and queued the deploy, without reading the reply (2026-12-13); its wake divider then shows it came back.
+// A pending continuation (2.29): the agent asked for one more turn here (`continue_here`), at a time or as soon as
+// Claub restarts, whichever comes first. An agent sets one before a deploy, and also as a plain timer to try
+// something again, so the chip says only what is sure: when it wakes at the latest (Alan, 2026-12-25: "deploy
+// queued" on a conversation that was retrying the browser misled him).
 import type { Conversation } from "@protocol";
 import { due } from "./fmt.ts";
 
-/** The tooltip of its "deploy queued" chip, or null when it waits for no restart (or the server is before 2.29). */
-export function deployQueued(c: Conversation | undefined | null, now: number, skew = 0): string | null {
+/** The words of its chip and the tooltip, or null when none is pending (or the server is before 2.29). */
+export function wakeDue(c: Conversation | undefined | null, now: number, skew = 0): { label: string; title: string } | null {
   const k = c?.continuation;
   if (!k) return null;
-  return `Deploy queued: the agent set a continuation at ${due(k.set_at, now, skew)} and waits for Claub to restart. `
-    + `It wakes when Claub is back, or at ${due(k.due_at, now, skew)} if no restart came by then.`;
+  const at = due(k.due_at, now, skew);
+  return {
+    label: `wakes by ${at}`,
+    title: `At ${due(k.set_at, now, skew)} the agent set itself to continue here at ${at}, or sooner if Claub restarts.`,
+  };
 }

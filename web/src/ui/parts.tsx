@@ -7,9 +7,9 @@ import type { MarkInfo } from "../model/tree.ts";
 import { ago, due } from "../model/fmt.ts";
 import type { App, Pane } from "./app.ts";
 import { claubLink } from "../model/links.ts";
-import { deployQueued } from "../model/continuation.ts";
+import { wakeDue } from "../model/continuation.ts";
 import type { Conversation } from "@protocol";
-import { Clock, Restart, Terminal } from "./icons.tsx";
+import { Clock, Terminal } from "./icons.tsx";
 import { renderMarkdown } from "./markdown.ts";
 
 /** The palette a topic's colour is chosen from (`unknown` is never sent, so it is not offered). */
@@ -266,11 +266,11 @@ export function FilterLine(props: { app: App; pane: Pane }) {
   );
 }
 
-/** "Deploy queued" (2.29): the conversation's agent waits for the restart it started; nothing otherwise. */
-export function DeployChip(props: { app: App; c: Conversation | undefined | null }) {
-  const title = deployQueued(props.c, props.app.store.serverNow(), props.app.store.skew);
-  if (!title) return null;
-  return <span class="chip deploy" title={title} aria-label="Deploy queued"><Restart size={10} />deploy queued</span>;
+/** "wakes by 21:54" (2.29): the conversation's agent set itself to continue here; nothing otherwise. */
+export function WakeChip(props: { app: App; c: Conversation | undefined | null }) {
+  const wake = wakeDue(props.c, props.app.store.serverNow(), props.app.store.skew);
+  if (!wake) return null;
+  return <span class="chip wakedue" title={wake.title}><Clock size={10} />{wake.label}</span>;
 }
 
 /** Sanitized HTML of agent text. Its bare links to Claub (`model/links.ts`) read as the title of what they open, and

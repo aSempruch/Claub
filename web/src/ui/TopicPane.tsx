@@ -5,7 +5,7 @@ import { ago, due } from "../model/fmt.ts";
 import { useApp, useTick } from "./hooks.ts";
 import { TopicRow, TreeConvRow, conversationMenu, topicMenu } from "./Home.tsx";
 import { Back, Clock, Compose, Lock, More, Phone, Pin, Plus, Sliders } from "./icons.tsx";
-import { DeployChip, FilterLine, IconButton, MarkCell, MarkGlyph, PathText, RowShell, SectionLabel, Glyph, glyphOf, numbering } from "./parts.tsx";
+import { WakeChip, FilterLine, IconButton, MarkCell, MarkGlyph, PathText, RowShell, SectionLabel, Glyph, glyphOf, numbering } from "./parts.tsx";
 
 export function TopicPane() {
   const app = useApp();
@@ -65,7 +65,7 @@ export function TopicPane() {
                   class={"listconv" + (c.live ? "" : " older") + (app.convId === c.id ? " open" : "")} onMenu={(e) => conversationMenu(app, e, c.id)}>
                   <span class="lead"><MarkGlyph mark={m.mark === "waiting" ? "none" : m.mark} /></span>
                   <span class="title">{c.title}</span>
-                  <DeployChip app={app} c={c} />
+                  <WakeChip app={app} c={c} />
                   {c.pinned && <span class="glyph"><Pin /></span>}
                   {c.closed && <span class="chip">closed</span>}
                   {c.trashed_at !== null && <span class="chip">trash</span>}

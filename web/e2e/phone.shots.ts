@@ -198,6 +198,7 @@ for (const [phone, size] of phones) for (const scheme of ["dark", "light"] as co
     await say("compaction", "Compacted while idle · context 42% → 11%");
     await say("wake", "Woke after Claub restarted · continuation set 1:04 AM");
     await say("failure", "Agent stalled: no output for 22 minutes, so the turn was stopped");
+    await control.continuation(conv.id, { set_at: now, due_at: now + 3600 });
     const { subagent } = await control.subagent(conv.id, "Audit the dependencies of the tax export", "List every outdated package in web/.", { model: "gemini-4-neon" });
     await control.subagentUpdate(subagent.id, { status: "completed", reply: "Three are outdated: **vite**, marked, preact." });
     await control.pinnedLinks(conv.id, [{ url: "https://example.com/a", title: "Design notes" }, { url: "https://example.com/b", title: "The pull request for the export" }]);
