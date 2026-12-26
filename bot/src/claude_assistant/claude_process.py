@@ -107,7 +107,8 @@ def _written(collected: list[str], result_text: str, narrated: set[str]) -> str:
 
 # Events that only a turn writes: the CLI writes one of these outside a turn Claub started only when it runs a turn
 # of its own (a message from another Claude Code session, ``SendMessage``). Between turns it writes only lifecycle
-# and status lines (``command_lifecycle``, ``system/status``, hooks).
+# and status lines (``command_lifecycle``, ``system/status``, hooks), and the messages of a background subagent, which
+# carry its ``parent_tool_use_id`` (``_from_subagent``) and are no turn: no ``result`` ends them.
 _TURN_EVENTS = ("assistant", "stream_event", "user")
 
 
@@ -117,9 +118,20 @@ def _starts_turn(line: bytes) -> bool:
         event = json.loads(line)
     except (ValueError, UnicodeDecodeError):
         return False
-    if not isinstance(event, dict):
+    if not isinstance(event, dict) or event.get("parent_tool_use_id"):
         return False
     return event.get("type") in _TURN_EVENTS or (event.get("type") == "system" and event.get("subtype") == "init")
+
+
+def _from_subagent(line: bytes) -> bool:
+    """Whether stdout *line* is a subagent's message, not the main chain's."""
+    if b'"parent_tool_use_id"' not in line:
+        return False
+    try:
+        event = json.loads(line)
+    except (ValueError, UnicodeDecodeError):
+        return False
+    return isinstance(event, dict) and bool(event.get("parent_tool_use_id"))
 
 
 # A task the CLI runs on after the turn that started it (a backgrounded Bash, a background subagent, a Monitor), from
@@ -1183,9 +1195,13 @@ class AgentProcess:
         return self._lines
 
     async def _pump(self, stdout: asyncio.StreamReader, lines: _Lines) -> None:
-        """Read *stdout* into *lines* until it ends; a turn starting while none is read is the CLI's own."""
+        """Read *stdout* into *lines* until it ends; a turn starting while none is read is the CLI's own.
+
+        What a background subagent writes between turns is dropped: the next turn would take it for its own."""
         try:
             while line := await stdout.readline():
+                if not self._lock.locked() and not lines.holds_turn() and _from_subagent(line):
+                    continue
                 lines.put(line)
                 if lines is self._lines:
                     if described := _tool_descriptions(line):

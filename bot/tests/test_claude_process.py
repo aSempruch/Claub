@@ -1346,6 +1346,30 @@ class TestUnpromptedTurns:
         assert not proc.busy and unprompted == []
 
     @pytest.mark.asyncio
+    async def test_a_background_subagents_messages_between_turns_are_no_turn(self, workspace: Path) -> None:
+        """Claude Code writes a background subagent's messages after the turn that started it ended, with no turn or
+        ``result`` of its own (2026-12-25: taken for a turn, they held a conversation for 49 minutes, deaf to Send now
+        and Stop, with the user's messages waiting behind). Nor are they in the next turn's text."""
+        def on_write(message, feed):
+            feed(self._replay(message), self._said("yours"), {"type": "result", "result": "yours"})
+
+        proc, _, unprompted = self._make_proc(workspace, on_write)
+        sub = {"parent_tool_use_id": "toolu_1"}
+        call = {"type": "assistant", "message": {"content": [
+            {"type": "text", "text": "looking"}, {"type": "tool_use", "id": "t", "name": "Bash", "input": {}}]}}
+        done = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "content": "a"}]}}
+        proc.feed(call | sub, {"type": "system", "subtype": "task_progress"}, done | sub)
+        await self._settle()
+        assert not proc.busy and unprompted == []
+        result = await asyncio.wait_for(proc.send_message("hello"), 1)
+        assert (result.text, result.narration) == ("yours", ())
+        # The turn the CLI runs once the subagent ends is still read.
+        proc.feed(call | sub, {"type": "system", "subtype": "init", "session_id": "s"},
+                  self._said("it finished") | {"parent_tool_use_id": None}, {"type": "result", "result": "it finished"})
+        await self._settle()
+        assert not proc.busy and [r.text for r in unprompted] == ["it finished"]
+
+    @pytest.mark.asyncio
     async def test_a_slash_command_is_read_as_before(self, workspace: Path) -> None:
         """/compact is sent raw, without a uuid to wait for."""
         written: list[dict] = []
