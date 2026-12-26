@@ -454,7 +454,7 @@ def test_host_config_passes_no_settings_tools_or_strict_mcp(tmp_path):
         *[arg for root in process.read_roots if root.is_dir() for arg in ('--add-dir', str(root))],
         '--mcp-config', '<granted>', '<mcp>',
         '--allowedTools', 'mcp__demo__*',
-        'mcp__schedules__*', 'mcp__memory__*', 'mcp__voice__*', 'mcp__topics__*', 'mcp__subagents__*',
+        'mcp__schedules__*', 'mcp__memory__*', 'mcp__voice__*', 'mcp__topics__*', 'mcp__passwords__*', 'mcp__subagents__*',
         '--model', 'haiku', '--effort', 'low', '--resume', 'session-1',
     ]
     process.discard_private_files()
@@ -479,7 +479,7 @@ def test_host_config_without_a_model_or_effort_passes_neither(tmp_path):
         *[arg for root in process.read_roots if root.is_dir() for arg in ('--add-dir', str(root))],
         '--mcp-config', '<granted>', '<mcp>',
         '--allowedTools', 'mcp__demo__*',
-        'mcp__schedules__*', 'mcp__memory__*', 'mcp__voice__*', 'mcp__topics__*', 'mcp__subagents__*',
+        'mcp__schedules__*', 'mcp__memory__*', 'mcp__voice__*', 'mcp__topics__*', 'mcp__passwords__*', 'mcp__subagents__*',
         '--resume', 'session-1',
     ]
     process.discard_private_files()
@@ -495,8 +495,8 @@ def test_host_config_without_a_model_or_effort_passes_neither(tmp_path):
 
 def test_without_schedules_a_process_gets_no_schedules_or_reach_server(tmp_path):
     app = {'enabled': True, 'url': 'http://localhost:9420'}
-    for schedules, servers in ((True, ['schedules', 'memory', 'voice', 'topics', 'reach', 'pages', 'subagents']),
-                               (False, ['memory', 'voice', 'topics', 'pages', 'subagents'])):
+    for schedules, servers in ((True, ['schedules', 'memory', 'voice', 'topics', 'reach', 'pages', 'passwords', 'subagents']),
+                               (False, ['memory', 'voice', 'topics', 'pages', 'passwords', 'subagents'])):
         runtime, conv, _, _, _ = _instance(tmp_path / str(schedules), WORK, drop=('model', 'effort'), app=app,
                                            schedules={'enabled': schedules})
         process = runtime.builder.build_process('research', conv)
@@ -568,7 +568,7 @@ def test_a_voice_copy_on_generated_config_keeps_medium_effort(tmp_path):
 USER_ENV = {'ANTHROPIC_BASE_URL': 'https://gateway.example', 'ANTHROPIC_MODEL': 'their-default',
             'CLAUDE_CODE_USE_BEDROCK': '1', 'DISABLE_TELEMETRY': '1', 'HTTPS_PROXY': 'http://proxy:3128',
             'GIT_EDITOR': 'vim', 'TMPDIR': '/var/tmp/someone', 'HOME': '/home/someone', 'PATH': '/opt/x/bin:/usr/bin'}
-CLAUB_ADDS = {'CLAUB_AGENT_NAME', 'CLAUB_BROWSER_PROFILE', 'CLAUB_CONVERSATION_ID', 'CLAUB_TOPIC_ID',
+CLAUB_ADDS = {'CLAUB_SECRET_URL', 'CLAUB_SECRET_TOKEN', 'CLAUB_AGENT_NAME', 'CLAUB_BROWSER_PROFILE', 'CLAUB_CONVERSATION_ID', 'CLAUB_TOPIC_ID',
               'CLAUB_WORKSPACE', 'CLAUB_TOPIC_DIR', 'CLAUB_TOP_DIR'}
 
 

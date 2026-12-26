@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from claude_assistant.message_router import ClaudeRouter
     from claude_assistant.continuations import ContinuationLane
     from claude_assistant.pages import PageHost
+    from claude_assistant.passwords import Passwords
     from claude_assistant.scheduler import Scheduler
 
 log = logging.getLogger(__name__)
@@ -161,6 +162,28 @@ def _topics_server(core: ClaubCore) -> fastmcp.FastMCP:
     from claude_assistant.topics_server import create_topics_server  # noqa: PLC0415
 
     return create_topics_server(core.runtime, core.runtime.known, auth=core.runtime.builder.harness_auth)
+
+
+class PasswordManager(Feature):
+    """The ``passwords`` server and the logins behind it (``passwords``), which the secret endpoint types from."""
+
+    name = "passwords"
+
+    def harness_servers(self) -> list[HarnessServer]:
+        return [HarnessServer("passwords", "/passwords", subagents=True, create=_passwords_server)]
+
+    @staticmethod
+    def book(core: ClaubCore) -> Passwords:
+        from claude_assistant.passwords import DB_NAME, Passwords  # noqa: PLC0415
+
+        return Passwords(core.runtime.layout.data_dir / DB_NAME)
+
+
+def _passwords_server(core: ClaubCore) -> fastmcp.FastMCP:
+    from claude_assistant.passwords_server import create_passwords_server  # noqa: PLC0415
+
+    return create_passwords_server(PasswordManager.book(core), core.runtime.known,
+                                   auth=core.runtime.builder.harness_auth)
 
 
 class Subagents(Feature):
@@ -413,6 +436,7 @@ def default_features(config: AssistantConfig) -> list[Feature]:
         *([Reach()] if config.app_enabled and schedules else []),
         # Only where the app hosts pages (app.url, which their links, CSP and the Origin check need).
         *([Pages()] if config.app_enabled and config.app_url else []),
+        PasswordManager(),
         Subagents(),
         Heartbeat(),
         *([Titles()] if config.titles_enabled else []),

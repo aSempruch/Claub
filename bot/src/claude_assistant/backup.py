@@ -166,6 +166,7 @@ def _write(data_dir: Path, backup_dir: Path, now: datetime, before: int) -> Back
                 target = target.with_name(target.name + ".unchecked")
                 shutil.copyfile(db, target)
                 result.unchecked.append(str(rel))
+            target.chmod(db.stat().st_mode & 0o777)  # a private database (``passwords``) stays private
             _fsync_file(target)
         # Deepest first, so each directory's entries are durable before its parent's.
         for directory in sorted(directories, key=lambda p: len(p.parts), reverse=True):

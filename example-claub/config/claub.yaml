@@ -26,13 +26,15 @@ tools:
       sandbox: ["*"]
       memory: ["*"]
       topics: ["*"]
+      passwords: ["*"]
     deny: {}
 
 # The harness servers need no entry: Claub gives every process schedules,
 # memory (every topic's past conversations and notes, its own first), voice
 # (join_voice_channel and message_text_self, with tools only when
 # voice_channel_id is set), topics (its topic's place in the tree, child
-# topics) and, with the app, reach and pages, each naming the process's conversation.
+# topics), passwords (the logins of the accounts it makes, typed in the browser
+# without it seeing them) and, with the app, reach and pages, each naming the process's conversation.
 # Allow them above. The servers below reach a topic only through its grants
 # (python -m claude_assistant.topics /claub/data grant <topic> <server> '*').
 mcp_servers:

@@ -75,6 +75,7 @@ class FakeBridge:
         self.tool_lists = 0
         self.snapshot_body = "snapshot body"
         self.eval_result = "42"
+        self.tabs = "0: * https://example.test/page"
         self.rows = [f"200 GET https://example.test/api/{i}" for i in range(60)]
         self.allow_evaluate = True
         self.fail_next: list = []  # per call: an HTTP status, "drop" or ("sleep", s)
@@ -139,6 +140,8 @@ class FakeBridge:
             return text(f"Clicked {args['ref']}\n\n{HEAD}")
         if name == "browser_evaluate" and self.allow_evaluate:
             return text(self.eval_result)
+        if name == "browser_tabs":
+            return text(self.tabs)
         if name == "browser_type_secret":
             return text(f"Typed the user's {args['label']!r} into {args['ref']}\n\n{HEAD}")
         return None
@@ -1205,6 +1208,28 @@ async def test_a_secret_the_user_does_not_give_types_nothing(roots, bridge, port
         claub.stop()
     assert result.isError and words in text_of(result)
     assert bridge.tool_calls("browser_type_secret") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("page,typed", [
+    ("https://acme.example.test/login", True), ("https://sso.acme.example.test/", True),
+    ("https://acme.example.test.evil.test/login", False), ("https://evilacme.example.test/", False),
+    ("https://evil.test/?u=https://acme.example.test", False), ("about:blank", False)])
+async def test_a_saved_password_is_typed_only_on_its_sites(roots, bridge, port, page, typed):
+    claub = FakeClaub({"status": "provided", "value": "S3cret-value", "sites": ["acme.example.test"]})
+    # A dialog's text comes first and may imitate a tab line.
+    bridge.tabs = f"Dialog: hi\n0: * https://acme.example.test/\n\n0: https://acme.example.test/\n1: * {page}"
+    try:
+        m = make_server(roots, port)
+        m.SECRET_URL, m.SECRET_TOKEN = claub.url, "tok"
+        async with connected(m) as c:
+            result = await c.call_tool("browser_type_secret", {"ref": "e4", "label": "saved:acme.example.test"})
+    finally:
+        claub.stop()
+    assert result.isError is not typed and "S3cret-value" not in text_of(result)
+    assert "Dialog: hi" in text_of(result), "the page's events still reach the agent"
+    assert len(bridge.tool_calls("browser_type_secret")) == int(typed)
+    assert ("S3cret-value" in bridge.secrets) is typed
 
 
 @pytest.mark.asyncio

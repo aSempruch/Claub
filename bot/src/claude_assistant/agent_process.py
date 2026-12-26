@@ -169,11 +169,15 @@ SUMMARY_INSTRUCTIONS = (
     "whole reply."
 )
 
-# Told every process that can ask the user for secrets through the app (``secret_requests``: CLAUB_SECRET_URL).
+# Told every process with the secret endpoint (CLAUB_SECRET_URL): saved passwords (``passwords``) and asking the user
+# in the app (``secret_requests``).
 SECRET_INSTRUCTIONS = (
-    "\n\nNever ask the user to put a password, token or other secret in the chat, and never read one back "
-    "into it. To log in in the browser, use browser_type_secret on the field: the user enters it in the Claub "
-    "app and it is typed without you seeing it. For sudo, use request_sudo_access (remote-workspace) where you "
+    "\n\nNever ask the user to put a password, token or other secret in the chat, and never write one into the "
+    "chat, notes, files or logs. Accounts you make for the user keep their passwords in your password manager (the "
+    "passwords tools): list_logins before you sign in, sign up or reset a password anywhere, create_login before "
+    "you sign up; then browser_type_secret with the label saved:<login> types the password without you seeing it. "
+    "For a password only the user knows, browser_type_secret with any other label asks for it in the Claub app "
+    "and types it the same way. For sudo, use request_sudo_access (remote-workspace) where you "
     "have it: the password is asked for the same way. A tool of yours may also ask with POST $CLAUB_SECRET_URL "
     "(Authorization: Bearer $CLAUB_SECRET_TOKEN, JSON {\"label\", \"reason\"}): never print what it returns."
 )

@@ -8,8 +8,10 @@ processes like the harness servers), ``Authorization: Bearer <CLAUB_SECRET_TOKEN
 (``HarnessAuth.token``) of the conversation's agent, so only that conversation's process can ask in it. The body is
 ``{"label", "reason", "timeout_s"}``; the call waits (default 4 hours, up to 24; the turn's watchdogs pause meanwhile) until the user answers and returns ``{"status": "provided",
 "value": …}``, or ``{"status": "skipped" | "expired" | "cancelled" | "unavailable", "message": …}``. Every process
-gets the address and token as ``CLAUB_SECRET_URL`` and ``CLAUB_SECRET_TOKEN`` (``secret_env``) on an instance with
-the app.
+gets the address and token as ``CLAUB_SECRET_URL`` and ``CLAUB_SECRET_TOKEN`` (``secret_env``); without
+the app a request is answered "unavailable".
+
+A label ``saved:<login>`` never reaches this module: the endpoint answers it from the agent's saved logins (``passwords``).
 
 The request is a ``secret`` notice in the conversation (protocol 2.18, ``SecretRequest``), pushed as needing the
 user; the apps show a masked input with Save and Skip and answer with ``POST /app/v2/secrets/{id}``. The notice

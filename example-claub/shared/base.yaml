@@ -23,6 +23,7 @@ tools:
       sandbox: ["*"]
       memory: ["*"]
       topics: ["*"]
+      passwords: ["*"]
       # Harmless where pages are not mounted (no app.url): the rule names no tool there.
       pages: ["*"]
 
@@ -49,8 +50,8 @@ mcp_servers:
       CLAUB_CONVERSATION_ID: ${CLAUB_CONVERSATION_ID}
       CLAUB_BROWSER_BRIDGE_URL: ${CLAUB_BROWSER_BRIDGE_URL}
       BROWSER_BRIDGE_SECRET: ${BROWSER_BRIDGE_SECRET}
-      # browser_type_secret asks the user for a password in the app (empty on
-      # an instance without it: the tool then refuses).
+      # browser_type_secret types the agent's saved passwords, or asks the user
+      # for one in the app.
       CLAUB_SECRET_URL: ${CLAUB_SECRET_URL:-}
       CLAUB_SECRET_TOKEN: ${CLAUB_SECRET_TOKEN:-}
   # Throwaway containers through the exec bridge (scripts/exec-bridge/README.md).

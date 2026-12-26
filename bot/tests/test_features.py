@@ -122,15 +122,15 @@ async def test_features_start_in_order_and_stop_in_reverse_before_the_runtime(tm
 
 
 @pytest.mark.parametrize(("config", "names"), [
-    (AssistantConfig(), ["schedules", "restart", "memory", "voice", "topics", "subagents"]),
-    (AssistantConfig(app_enabled=True), ["schedules", "restart", "memory", "voice", "topics", "reach", "subagents"]),
+    (AssistantConfig(), ["schedules", "restart", "memory", "voice", "topics", "passwords", "subagents"]),
+    (AssistantConfig(app_enabled=True), ["schedules", "restart", "memory", "voice", "topics", "reach", "passwords", "subagents"]),
     (AssistantConfig(app_enabled=True, app_url="https://claub.example"),
-     ["schedules", "restart", "memory", "voice", "topics", "reach", "pages", "subagents"]),
+     ["schedules", "restart", "memory", "voice", "topics", "reach", "pages", "passwords", "subagents"]),
     (AssistantConfig(app_enabled=True, app_url="https://claub.example", schedules_enabled=False),
-     ["memory", "voice", "topics", "pages", "subagents"]),
-    (AssistantConfig(schedules_enabled=False), ["memory", "voice", "topics", "subagents"]),
+     ["memory", "voice", "topics", "pages", "passwords", "subagents"]),
+    (AssistantConfig(schedules_enabled=False), ["memory", "voice", "topics", "passwords", "subagents"]),
     # Pages need the app as well as its URL.
-    (AssistantConfig(app_url="https://claub.example"), ["schedules", "restart", "memory", "voice", "topics", "subagents"]),
+    (AssistantConfig(app_url="https://claub.example"), ["schedules", "restart", "memory", "voice", "topics", "passwords", "subagents"]),
 ])
 def test_default_features_choose_the_servers_by_config(config, names) -> None:
     assert [s.name for s in harness_of(default_features(config))] == names

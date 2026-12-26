@@ -495,9 +495,9 @@ class ProcessBuilder:
         # A subagent gets only the servers that allow it (``HarnessServer.subagents``): it neither schedules,
         # reaches the user nor starts subagents of its own. Only a machine's topics get ``machines_only`` ones.
         subagent = conversation is not None and conversation.parent_id is not None
-        if self.config.app_enabled:
-            # Its tools ask the user for secrets through the app (``secret_requests``).
-            layout_env.update(secret_env(port or self.mcp_port, conv, self.harness_auth.token(agent, conv)))
+        # Its tools have saved passwords typed (``passwords``) and ask the user for secrets through the app
+        # (``secret_requests``; without the app that request is answered "unavailable").
+        layout_env.update(secret_env(port or self.mcp_port, conv, self.harness_auth.token(agent, conv)))
         return {
             "conversation_id": conv,
             "topic_id": settings.topic.id if settings is not None else None,

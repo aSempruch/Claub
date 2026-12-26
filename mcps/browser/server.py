@@ -19,7 +19,9 @@ the bridge answers.
 
 Passwords: `browser_type_secret` asks the user through Claub
 (CLAUB_SECRET_URL) and sends the answer to the bridge beside the call
-(`"secret"`), so it is typed without the agent seeing it.
+(`"secret"`), so it is typed without the agent seeing it. For the label
+`saved:<login>` Claub answers from the agent's password manager at once,
+naming the login's sites; on any other page nothing is typed.
 
 Files stay in the container. A `filename` is checked here (real path inside
 the agent's workspace or /tmp/playwright, not in .git or .claude*), passed
@@ -35,6 +37,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import anyio
 import httpx
@@ -176,10 +179,11 @@ def _store(tools: list[dict]) -> bool:
         return False
 
 
-async def _ask_secret(arguments: dict) -> str | types.CallToolResult:
-    """browser_type_secret: ask the user through Claub (CLAUB_SECRET_URL, the
-    conversation's own endpoint) for the value sleight types. The agent never
-    sees it; a skip or no answer is the call's error and nothing is typed."""
+async def _ask_secret(arguments: dict) -> tuple[str, list[str] | None] | types.CallToolResult:
+    """browser_type_secret: ask Claub (CLAUB_SECRET_URL, the conversation's own
+    endpoint) for the value sleight types: the user's answer, or a saved
+    password and the sites it is for (None: any page). The agent never sees
+    it; a skip or no answer is the call's error and nothing is typed."""
     if not SECRET_URL or not SECRET_TOKEN:
         return _error("This browser cannot ask the user for a secret here (no Claub app). "
                       "Ask the user to type it themselves; do not ask for it in the chat.")
@@ -192,13 +196,35 @@ async def _ask_secret(arguments: dict) -> str | types.CallToolResult:
     except (httpx.HTTPError, ValueError) as e:
         return _error(f"Could not ask the user for the secret ({type(e).__name__}).")
     if answer.get("status") == "provided" and isinstance(answer.get("value"), str) and answer["value"]:
-        return answer["value"]
+        sites = answer.get("sites")
+        return answer["value"], sites if isinstance(sites, list) else None
     status = answer.get("status")
     hint = {"skipped": "The user skipped the request. Do not ask again unless they say so.",
             "expired": "The user did not answer in time.",
             "cancelled": "The request was cancelled."}.get(status, "The secret could not be requested.")
     message = answer.get("message")
     return _error(f"{hint} ({message})" if message else hint)
+
+
+async def _off_site(sites: list[str]) -> tuple[str | None, str]:
+    """Why a saved password for *sites* must not be typed on the current page
+    (None: it may), and the page events the tab list carried, which belong to
+    the agent's next result. A page can talk an agent into signing in on a
+    look-alike; it cannot change the address read here."""
+    data = await _post_call("browser_tabs", {"action": "list"})
+    text = "".join(c.get("text", "") for c in data["content"] if c.get("type") == "text")
+    # "<n>: * <url>" is the current tab; the tab lines come after any page events.
+    notes, _, tabs = text.rpartition("\n\n")
+    url = next((m[1] for m in re.finditer(r"^\d+: \* (\S+)$", tabs, re.M)), "")
+    try:
+        host = (urlsplit(url).hostname or "").rstrip(".")
+    except ValueError:
+        host = ""
+    if not data.get("isError") and any(host == s or host.endswith(f".{s}") for s in sites):
+        return None, notes
+    return (f"Nothing was typed: this password is saved for {', '.join(sites)}, and the page is on "
+            f"{host or 'an unknown address'}. Go to the right site. Only if you know the same account signs in here "
+            "too, add this one with update_login (add_site)."), notes
 
 
 async def _post_call(name: str, arguments: dict, secret: str | None = None) -> dict:
@@ -306,19 +332,25 @@ async def _call(name: str, arguments: dict) -> types.CallToolResult:
         files = upload_files(paths, UPLOAD_ROOTS, UPLOAD_CAP) if paths else None
         arguments = {"files": files}
 
-    secret = None
-    if name == SECRET_TOOL:
-        asked = await _ask_secret(arguments)
-        if isinstance(asked, types.CallToolResult):
-            return asked
-        secret = asked
+    secret, notes = None, ""
     try:
+        if name == SECRET_TOOL:
+            asked = await _ask_secret(arguments)
+            if isinstance(asked, types.CallToolResult):
+                return asked
+            secret, sites = asked
+            if sites is not None:
+                refused, notes = await _off_site(sites)
+                if refused:
+                    return _error(f"{notes}\n\n{refused}" if notes else refused)
         data = await _post_call(name, arguments, secret)
     except Unavailable as e:
         return _error(f"Browser unavailable: {e}")
     except BridgeRefused as e:
         return _error(f"Browser error: {e}")
     await _refresh_once()
+    if notes:
+        data["content"].insert(0, {"type": "text", "text": notes + "\n\n"})
 
     if data.get("isError"):
         return types.CallToolResult(content=_to_mcp(data["content"]), isError=True)

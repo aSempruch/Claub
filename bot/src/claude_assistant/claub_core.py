@@ -49,7 +49,7 @@ from claude_assistant.daily_backup import DailyBackup
 from claude_assistant.providers import FALLBACK, authentication_message, backend_of, refusal, triage_model_for
 from claude_assistant.usage_limit import LIMIT_RETRY_S, RESUME_PROMPT
 from claude_assistant.embedded_mcp import combine_mcp_apps, secret_endpoint
-from claude_assistant.features import F, Feature, Schedules, check_names, find, harness_of
+from claude_assistant.features import F, Feature, PasswordManager, Schedules, check_names, find, harness_of
 from claude_assistant.file_sender import extract_files
 from claude_assistant.firing_history import FiringHistory
 from claude_assistant.health import Health
@@ -78,7 +78,7 @@ ALERT_CONNECT_WAIT_S = 120
 ALERT_MODES = ("all", "app", "off")
 
 # The embedded server's start names the built-in harness servers in this order.
-_LOGGED_ORDER = ("schedules", "voice", "memory", "topics", "subagents", "reach", "pages")
+_LOGGED_ORDER = ("schedules", "voice", "memory", "topics", "subagents", "reach", "pages", "passwords")
 
 
 def alert_mode() -> str:
@@ -698,12 +698,14 @@ class ClaubCore:
     def _build_mcp_app(self):
         """The local MCP app: every feature's harness servers, ``/status``, ``/secret`` and the local model proxy."""
         auth = self.runtime.builder.harness_auth
+        manager = self.feature(PasswordManager)
         return combine_mcp_apps(
             [(server.path, server.create(self).http_app(path="/mcp")) for server in self.runtime.builder.harness],
             status=self.status,
             auth=auth,
             secret=secret_endpoint(auth, self._agent_of_conversation,
-                                   lambda: self.secrets.ask if self.secrets is not None else None),
+                                   lambda: self.secrets.ask if self.secrets is not None else None,
+                                   manager.book(self) if manager is not None else None),
             llm=self.local_llm.endpoint,
         )
 

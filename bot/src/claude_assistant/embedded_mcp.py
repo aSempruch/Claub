@@ -3,8 +3,8 @@
 ``combine_mcp_apps`` assembles one Starlette app from the features' harness
 servers (``features.HarnessServer``), each at its mount path's ``/mcp``:
 schedules at ``/mcp``, memory at ``/memory/mcp``, voice at ``/voice/mcp``,
-topics at ``/topics/mcp``, reach at ``/reach/mcp``, pages at ``/pages/mcp`` and
-subagents at ``/subagents/mcp``.
+topics at ``/topics/mcp``, reach at ``/reach/mcp``, pages at ``/pages/mcp``,
+passwords at ``/passwords/mcp`` and subagents at ``/subagents/mcp``.
 
 It also answers ``GET /healthz`` (the container healthcheck, open: it returns
 a constant) and ``GET /status`` (``ClaubCore.status``, with the instance key).
@@ -37,6 +37,7 @@ from starlette.routing import Mount, Route
 from starlette.types import ASGIApp
 
 from claude_assistant.features import HarnessServer
+from claude_assistant.passwords import LABEL_PREFIX, PasswordError, Passwords
 
 log = logging.getLogger(__name__)
 
@@ -80,7 +81,7 @@ TEXT_SELF_DESCRIPTION = (
 
 # The built-in harness MCP servers' names (the built-in features', ``features.default_features``). Claub builds
 # their entries for each process (``harness_mcp_config``); claub.yaml may not define a server of these names.
-HARNESS_SERVERS = ("schedules", "restart", "memory", "voice", "reach", "topics", "pages", "subagents")
+HARNESS_SERVERS = ("schedules", "restart", "memory", "voice", "reach", "topics", "pages", "passwords", "subagents")
 
 
 class HarnessAuth:
@@ -252,10 +253,13 @@ SecretAsk = Callable[[str, str, str, "float | None"], Awaitable[dict]]
 
 
 def secret_endpoint(auth: HarnessAuth, agent_of: Callable[[str], str | None],
-                    ask: Callable[[], SecretAsk | None]) -> Callable[[Request], Awaitable[Response]]:
+                    ask: Callable[[], SecretAsk | None],
+                    passwords: Passwords | None = None,
+                    ) -> Callable[[Request], Awaitable[Response]]:
     """``POST /secret/{conversation}`` (``secret_requests``): a tool of that conversation's process asks the user for a
     secret and waits for the answer. The bearer token must be the conversation's agent's harness token. A caller that
-    hangs up cancels its request, so the app stops offering it. *ask* is read at each call (None: no app here)."""
+    hangs up cancels its request, so the app stops offering it. *ask* is read at each call (None: no app here).
+    A label ``saved:<login>`` asks nobody: it is answered from the agent's saved logins (*passwords*), app or not."""
 
     def answer(status: int, body: dict) -> Response:
         return Response(json.dumps(body), status_code=status, media_type="application/json")
@@ -265,9 +269,6 @@ def secret_endpoint(auth: HarnessAuth, agent_of: Callable[[str], str | None],
         agent = agent_of(conversation)
         if agent is None or not _same(_bearer(request), auth.token(agent, conversation)):
             return answer(401, {"status": "unavailable", "message": "unknown conversation or wrong token"})
-        asking = ask()
-        if asking is None:
-            return answer(503, {"status": "unavailable", "message": "this Claub instance has no app to ask in"})
         try:
             body = json.loads(await request.body() or b"{}")
         except ValueError:
@@ -275,6 +276,14 @@ def secret_endpoint(auth: HarnessAuth, agent_of: Callable[[str], str | None],
         if not isinstance(body, dict) or not isinstance(body.get("label"), str):
             return answer(400, {"status": "unavailable", "message": 'expected {"label": str, "reason"?: str, '
                                                                     '"timeout_s"?: number}'})
+        if passwords is not None and body["label"].strip().startswith(LABEL_PREFIX):
+            try:
+                return answer(200, passwords.take(agent, body["label"]))
+            except PasswordError as exc:
+                return answer(404, {"status": "unavailable", "message": str(exc)})
+        asking = ask()
+        if asking is None:
+            return answer(503, {"status": "unavailable", "message": "this Claub instance has no app to ask in"})
         timeout = body.get("timeout_s")
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float, type(None))):
             return answer(400, {"status": "unavailable", "message": "timeout_s must be a number"})
