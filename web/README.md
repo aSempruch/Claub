@@ -38,7 +38,7 @@ tab is kept in `localStorage` (`claub.ui`, `mode`). Model: `Tree.systemTopic`, `
 **Tab order** (2.45, Alan 2026-12-21): the tabs' order is Claub's (`Settings.tab_order`), so the Android app shows the
 same one. Drag a tab onto another (its left half puts it before, its right half after; wide windows), or use Settings >
 Tabs (← and →, also on a phone). A tab the setting leaves out (a new machine) goes after the rest. `Tree.modes`,
-`orderModes`, `movedMode`; tests `tests/tree.test.ts`, `e2e/system.spec.ts` "the tabs reorder…".
+`orderModes`, `movedBy`; tests `tests/tree.test.ts`, `e2e/system.spec.ts` "the tabs reorder…".
 
 ## Stack, and why
 
@@ -535,7 +535,8 @@ Where it differs from section 8:
   in IndexedDB `meta` (`models`, `models_at`) for 6 hours (`MODELS_TTL_MS` in `src/ui/app.ts`), warmed when
   the app comes online, and re-pinned locally whenever `Settings.pinned_models` changes (`applyPinnedModels`),
   so pickers draw immediately without waiting or shifting. Settings' Pinned row is a picker like the others: the pinned
-  models, the rest behind "More models (N)" in a box that scrolls (Alan, 2026-12-19). Settings also configures per-model default effort
+  models, the rest behind "More models (N)" in a box that scrolls (Alan, 2026-12-19); its
+  "Reorder" lists them with up and down, and every picker follows that order (`PinnedModelOrder`; Alan, 2026-12-27). Settings also configures per-model default effort
   levels (`Settings.model_efforts`, protocol 2.27, `PATCH /settings` merged per model id), and drafts + Topic
   Settings reflect the resolved default effort live (`resolveDefaultEffort`). Until the draft picks its own,
   the model and effort pills it will run on show chosen (the topic's model matched to a pill by `modelChoiceFor`;

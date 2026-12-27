@@ -479,7 +479,7 @@ test("model pickers show the pinned models, the rest behind More, and Settings c
   await keys(page, "Space", "u", "s");
   const pinned = page.getByRole("dialog", { name: "Settings" }).locator(".pinned-models");
   // like every picker: the pinned ones, the rest behind More, expanded in a bounded box that scrolls
-  await expect(pinned.getByRole("button")).toHaveText(["Opus 5.5", "Sonnet 5", "Gemini 4 Neon", "More models (6)", "Default"]);
+  await expect(pinned.getByRole("button")).toHaveText(["Opus 5.5", "Sonnet 5", "Gemini 4 Neon", "More models (6)", "Reorder", "Default"]);
   await pinned.getByRole("button", { name: "More models (6)" }).click();
   await expect(pinned.locator(".model-choices")).toHaveCSS("overflow-y", "auto");
   await pinned.getByRole("button", { name: "Sonnet 5" }).click();
@@ -489,6 +489,30 @@ test("model pickers show the pinned models, the rest behind More, and Settings c
   await expect(pinned.getByRole("button", { pressed: true })).toHaveText(["Opus 5.5", "Gemini 4 Neon", "Gemini 4 Carbon"]);
   await pinned.getByRole("button", { name: "Default" }).click();
   await expect.poll(async () => (await control.get("/settings")).pinned_models).toEqual(["opus", "sonnet", "gemini-4-neon"]);
+});
+
+test("Settings puts the pinned models in order, and the pickers follow it", async ({ page }) => {
+  await seedSmall();
+  await open(page);
+  await keys(page, "Space", "u", "s");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Reorder" }).click();
+  const rows = settings.locator(".pinned-order");
+  await expect(rows).toHaveText([/^Opus 5\.5/, /^Sonnet 5/, /^Gemini 4 Neon/]);
+  await expect(rows.first().getByTitle("Move up")).toBeDisabled();
+  await expect(rows.last().getByTitle("Move down")).toBeDisabled();
+  // two quick moves add up
+  const up = settings.locator('.pinned-order[data-model="gemini-4-neon"]').getByTitle("Move up");
+  await up.click();
+  await up.click();
+  await expect(rows).toHaveText([/^Gemini 4 Neon/, /^Opus 5\.5/, /^Sonnet 5/]);
+  await expect.poll(async () => (await control.get("/settings")).pinned_models).toEqual(["gemini-4-neon", "opus", "sonnet"]);
+  await settings.getByRole("button", { name: "Done" }).click();
+  await expect(settings.locator(".pinned-models").getByRole("button", { pressed: true })).toHaveText(["Gemini 4 Neon", "Opus 5.5", "Sonnet 5"]);
+  await page.keyboard.press("Escape");
+  await row(page, "home", "Research").getByRole("button", { name: "New conversation in Research" }).click();
+  await expect(page.locator(".draft-models .model-choices").getByRole("button")).toHaveText(["Gemini 4 Neon", "Opus 5.5", "Sonnet 5", "More (6)"]);
+  await control.patch("/settings", { pinned_models: null });
 });
 
 // Enter on a conversation shows it beside the list and leaves the cursor there; Enter on it again goes in (Alan, 2026-12-19).

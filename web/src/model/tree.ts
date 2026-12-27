@@ -201,13 +201,13 @@ export function orderModes(modes: Mode[], order: readonly string[]): Mode[] {
     (rank.get(a.m) ?? Infinity) - (rank.get(b.m) ?? Infinity) || a.i - b.i).map((x) => x.m);
 }
 
-/** *modes* with *mode* moved *step* places (-1 left, +1 right), as the whole order to save; unchanged at an end. */
-export function movedMode(modes: Mode[], mode: Mode, step: number): Mode[] {
-  const at = modes.indexOf(mode), to = at + step;
-  if (at < 0 || to < 0 || to >= modes.length) return modes;
-  const out = [...modes];
+/** *list* with *item* moved *step* places (-1 earlier, +1 later), as the whole order to save; unchanged at an end. */
+export function movedBy<T>(list: T[], item: T, step: number): T[] {
+  const at = list.indexOf(item), to = at + step;
+  if (at < 0 || to < 0 || to >= list.length) return list;
+  const out = [...list];
   out.splice(at, 1);
-  out.splice(to, 0, mode);
+  out.splice(to, 0, item);
   return out;
 }
 

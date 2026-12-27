@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RECENT_S, RECENT_STEP, Tree, conversationMark, homeRows, isFolded, modeBadge, movedMode, orderModes, topicRows, treeConversations, type Data } from "../src/model/tree.ts";
+import { RECENT_S, RECENT_STEP, Tree, conversationMark, homeRows, isFolded, modeBadge, movedBy, orderModes, topicRows, treeConversations, type Data } from "../src/model/tree.ts";
 import { ago, fuzzy } from "../src/model/fmt.ts";
 import { conversation, reminder, topic } from "./fixtures.ts";
 
@@ -319,10 +319,10 @@ describe("the machine's tab (2.15; system mode since 2.8)", () => {
   });
 
   it("moves a tab one place, an end staying put", () => {
-    expect(movedMode(["a", "b", "c"], "b", -1)).toEqual(["b", "a", "c"]);
-    expect(movedMode(["a", "b", "c"], "b", 1)).toEqual(["a", "c", "b"]);
-    expect(movedMode(["a", "b", "c"], "a", -1)).toEqual(["a", "b", "c"]);
-    expect(movedMode(["a", "b", "c"], "x", 1)).toEqual(["a", "b", "c"]);
+    expect(movedBy(["a", "b", "c"], "b", -1)).toEqual(["b", "a", "c"]);
+    expect(movedBy(["a", "b", "c"], "b", 1)).toEqual(["a", "c", "b"]);
+    expect(movedBy(["a", "b", "c"], "a", -1)).toEqual(["a", "b", "c"]);
+    expect(movedBy(["a", "b", "c"], "x", 1)).toEqual(["a", "b", "c"]);
   });
 
   it("badges a mode with what needs Alan there, whether anything is unread and whether an agent works there", () => {
