@@ -40,6 +40,20 @@ def test_sync_lists_live_conversations_and_not_closed_ones(client: Client) -> No
     assert all(c["live"] or c["pinned"] for c in sync["conversations"])
 
 
+@pytest.mark.needs("sync")
+def test_a_brief_sync_leaves_out_what_a_list_of_topics_does_not_need(client: Client) -> None:
+    """`?brief=1` (2.50): the same topics and conversations, without messages, connections, reminders or schedules."""
+    client.start("hello", top_level(client.sync())[0]["id"])
+    full, brief = client.sync(), client.get("/sync", params={"brief": 1}, expect=200).body
+    assert [t["id"] for t in brief["topics"]] == [t["id"] for t in full["topics"]]
+    assert [t["resolved"].get("color") for t in brief["topics"]] == [t["resolved"].get("color") for t in full["topics"]]
+    assert all(set(t["resolved"]) <= {"color"} and t["grantable"] == [] and "tools" not in t for t in brief["topics"])
+    timing = [(c["id"], c["live"], c["last_activity_at"]) for c in full["conversations"]]
+    assert timing and [(c["id"], c["live"], c["last_activity_at"]) for c in brief["conversations"]] == timing
+    assert all(c["last_message"] is None for c in brief["conversations"])
+    assert brief["reminders"] == [] and brief["schedules"] == []
+
+
 @pytest.mark.needs("auth")
 @pytest.mark.parametrize("path", ["/sync", "/topics", "/conversations"])
 def test_a_request_without_credentials_is_401(client: Client, path: str) -> None:

@@ -18,6 +18,12 @@ if TYPE_CHECKING:
     from claude_assistant.app_v2 import AppV2
 
 
+def brief_topic(topic: dict) -> dict:
+    """A topic without its connections and inherited settings, but for the color its face is drawn in."""
+    color = {k: v for k, v in topic["resolved"].items() if k == "color"}
+    return {**{k: v for k, v in topic.items() if k != "tools"}, "resolved": color, "grantable": []}
+
+
 class SyncRoutes:
     """Bootstrap snapshot, change-feed polling and the live ``/events`` WebSocket."""
 
@@ -29,6 +35,7 @@ class SyncRoutes:
         self.wire = v2.wire
 
     async def sync(self, request: Request) -> Response:
+        """``GET /sync``; ``?brief=1`` (2.50) leaves out what a list of topics doesn't need, for the watch over Bluetooth."""
         # The cursor first: anything changing while the rest is read is after it, so it comes again in the feed.
         seq = self.store.feed.newest()
         tree = self.wire.tree()
@@ -42,8 +49,11 @@ class SyncRoutes:
         shown = self.store.conversations.shown_many(r.conversation_id for r in reminders)
         reminders = [r for r in reminders if r.conversation_id in shown]
         schedules = self.store.schedules.list(states=("active", "paused")) if self.core.feature(Schedules) is not None else []
+        topics, conversations = self.wire.topics_json(tree), self.wire.conversations_json(rows, tree)
+        if request.query_params.get("brief") == "1":
+            topics, conversations, reminders, schedules = [brief_topic(t) for t in topics], [{**c, "last_message": None} for c in conversations], [], []
         return JSONResponse({
-            "seq": seq, "now": time.time(), "topics": self.wire.topics_json(tree), "conversations": self.wire.conversations_json(rows, tree),
+            "seq": seq, "now": time.time(), "topics": topics, "conversations": conversations,
             "reminders": [self.wire.reminder_json(r) for r in reminders],
             "schedules": self.wire.schedules_json(schedules),
             "pins": self.wire.pins_json(), "settings": self.wire.settings_json(), "call": self.v2.voice.call_json(),

@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 49}
+PROTOCOL = {"major": 2, "minor": 50}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
@@ -1171,12 +1171,18 @@ async def get_sync(request: web.Request) -> web.Response:
     s = S(request)
     convs = [s.conversation_json(c) for c in s.conversations.values()]
     call = s.active_call()
-    return ok({"seq": s.seq, "now": s.now(), "topics": [s.topic_json(t) for t in s.topics.values()],
+    sync = {"seq": s.seq, "now": s.now(), "topics": [s.topic_json(t) for t in s.topics.values()],
                "conversations": [c for c in convs if c["live"] or c["pinned"]],
                "reminders": [s.reminder_json(r) for r in s.reminders.values() if r["state"] in ("open", "snoozed")],
                "schedules": [s.schedule_json(x) for x in s.schedules.values() if x["state"] in ("active", "paused")],
                "pins": s.item("pins", s.pins)["pins"], "settings": s.item("settings", s.settings)["settings"],
-               "call": s.call_json(call) if call else None, "server": s.server_json()})
+               "call": s.call_json(call) if call else None, "server": s.server_json()}
+    if request.query.get("brief") == "1":  # 2.50
+        sync["topics"] = [{**{k: v for k, v in t.items() if k != "tools"}, "grantable": [],
+                           "resolved": {k: v for k, v in t["resolved"].items() if k == "color"}} for t in sync["topics"]]
+        sync["conversations"] = [{**c, "last_message": None} for c in sync["conversations"]]
+        sync["reminders"] = sync["schedules"] = []
+    return ok(sync)
 
 
 async def get_changes(request: web.Request) -> web.Response:

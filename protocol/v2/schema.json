@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 49
+    "minor": 50
   },
   "$defs": {
     "Step": {
@@ -3280,7 +3280,7 @@
       ]
     },
     "SyncResponse": {
-      "description": "`GET /sync`: everything Home needs, and the cursor.",
+      "description": "`GET /sync`: everything Home needs, and the cursor. `?brief=1` (since 2.50) is for a client that only lists topics and conversations, such as the watch: each conversation's `last_message` is null, a topic's `resolved` has only `color`, its `grantable` is empty and `tools` absent, and `reminders` and `schedules` are empty. An older server ignores it and answers in full.",
       "type": "object",
       "properties": {
         "seq": {
