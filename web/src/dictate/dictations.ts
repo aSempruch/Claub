@@ -10,8 +10,9 @@
 // - While it listens, the box it belongs to (`key`: a conversation id, `draft:<topic>` for a new
 //   conversation's first message, `ask` for Ask) shows the dictation bar instead of the message box.
 // - From Stop and send the box is back and the words wait in its thread, "Transcribing…", until
-//   Claub has them all; then `deliver` queues them in the outbox like a typed message. Whatever was
-//   heard is sent, also when it ended early. Nothing heard, or a failure, is said by `onNote`.
+//   Claub has them all; then `deliver` queues them in the outbox like a typed message. One that
+//   ended before all of it was heard (`INCOMPLETE`) is not sent: what is known goes back to the box
+//   (`restore`). That, and nothing heard, is said by `onNote`.
 // - Typed text mixes in (2026-12-10, as on Android): `start` takes what the box held as the start of
 //   the message (`joinTyped`); the bar and the waiting line show it before the words. Cancelled, or
 //   ended with nothing heard, it goes back to the box (`restore`), never lost.
@@ -24,7 +25,7 @@
 //   left on the table goes on hearing.
 // No DOM beyond what `env` hands in, so the tests stand in for the microphone and the socket.
 import { MicError } from "../call/audio.ts";
-import { DictationSession, CANCELLED, type DictateMic, type DictateSocket, type DictationState } from "./session.ts";
+import { DictationSession, CANCELLED, INCOMPLETE, type DictateMic, type DictateSocket, type DictationState } from "./session.ts";
 
 /** Where a dictated message goes. */
 export type DictationTarget =
@@ -74,10 +75,8 @@ export interface DictationAudio {
 
 export interface DictationsEnv {
   audio: () => DictationAudio;
-  /** The `/dictate` socket's URL for a dictation id (null: none). */
-  url: (dictation: string | null) => string;
-  /** Whether the server resumes named dictations (`dictate_resume`). */
-  resumable: () => boolean;
+  /** The `/dictate` socket's URL for a dictation id. */
+  url: (dictation: string) => string;
   /** Queues the text for the target (the outbox). */
   deliver: (d: DictationRef, text: string) => void;
   /** Something to tell the user (the status line). */
@@ -86,7 +85,7 @@ export interface DictationsEnv {
   stopped?: (d: DictationRef) => void;
   /** Whether it may be sent now (its files are uploaded). When that may have changed, call `flush`. */
   ready?: (d: DictationRef) => boolean;
-  /** The typed text it started with goes back to its box: it was cancelled, heard nothing or never started. */
+  /** The typed text it started with goes back to its box: it was cancelled, heard nothing or never started. With the words known, when not all of it could be heard. */
   restore?: (d: DictationRef, typed: string) => void;
   /** The dictation is over: after [deliver] (and its followers) when it heard something, and when it heard nothing, failed or was cancelled. */
   ended?: (d: DictationRef) => void;
@@ -202,7 +201,6 @@ export class Dictations {
       url: this.env.url,
       socket: this.env.socket,
       mic,
-      resumable: this.env.resumable(),
       setTimer: this.env.setTimer,
       clearTimer: this.env.clearTimer,
       onChange: () => this.changed(entry),
@@ -257,7 +255,10 @@ export class Dictations {
     entry.session = null;
     const heard = state.text.trim();
     entry.over = { text: heard ? joinTyped(entry.typed, heard).trim() : "", reason: state.reason };
-    if (!heard) this.giveBack(entry);
+    if (state.reason === INCOMPLETE && heard) {
+      this.env.restore?.(this.ref(entry), entry.over.text);
+      entry.over.text = "";
+    } else if (!heard) this.giveBack(entry);
     // Ended: waits here, its words shown, for the ones before it (and for its files).
     entry.state = { phase: "finishing", text: joinTyped(entry.typed, state.text) };
     this.flush();
@@ -312,7 +313,7 @@ export class Dictations {
         } catch (e) {
           this.env.onNote(`The dictated message was not sent: ${e instanceof Error ? e.message : String(e)}`);
         }
-      } else if (reason !== CANCELLED) this.env.onNote("Nothing was heard.");
+      } else if (reason !== CANCELLED) this.env.onNote(reason === INCOMPLETE ? "Claub couldn't be reached to hear all of the dictation, so it wasn't sent." : "Nothing was heard.");
       for (const send of entry.followers) send();
       this.env.ended?.(this.ref(entry));
     }

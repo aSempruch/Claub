@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 48}
+PROTOCOL = {"major": 2, "minor": 49}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
@@ -2725,6 +2725,7 @@ async def dictate_ws(request: web.Request) -> web.StreamResponse:
 
     `?dictation=<id>` (2.11) keeps the dictation across sockets: a new socket with the id is sent the words
     shown so far and carries on counting, and its `end` gets the same `final` as an earlier socket's would.
+    `received` (2.49) counts the frames taken: first on each socket, every ten, and at the end.
     A `mark` (2.25) puts `[attached: <name>]` after the words heard by then (each name once); `unmark` takes it out.
     """
     s = S(request)
@@ -2740,16 +2741,25 @@ async def dictate_ws(request: web.Request) -> web.StreamResponse:
     if dictation_id is not None and dictation_id in s.dictations:
         d = s.dictations[dictation_id]
     else:
-        d = {"voiced": 0, "shown": 0, "result": None, "marks": []}
+        d = {"voiced": 0, "shown": 0, "result": None, "marks": [], "taken": 0}
         if dictation_id is not None:
             s.dictations[dictation_id] = d
     words = s.voice["transcript"].split(" ")
     s.dictate_sockets.add(ws)
+
+    async def take() -> None:
+        if d["result"] is None:
+            d["taken"] += 1
+            if d["taken"] % 10 == 0:
+                await ws.send_json({"type": "received", "count": d["taken"]})
+
     try:
+        await ws.send_json({"type": "received", "count": d["taken"]})
         if d["shown"] and d["result"] is None:
             await ws.send_json({"type": "partial", "text": " ".join(words[:d["shown"]])})
         async for msg in ws:
             if msg.type == WSMsgType.BINARY:
+                await take()
                 if voiced(msg.data) and d["result"] is None:
                     d["voiced"] += 1
                     # One more word every ASK_PARTIAL_AFTER voiced frames, as the whole text so far.
@@ -2763,6 +2773,8 @@ async def dictate_ws(request: web.Request) -> web.StreamResponse:
                     continue
                 if isinstance(frame, dict) and frame.get("type") == "end":
                     break
+                if isinstance(frame, dict) and frame.get("type") in ("mark", "unmark"):
+                    await take()
                 name = frame.get("name") if isinstance(frame, dict) else None
                 if isinstance(name, str) and name.strip() and d["result"] is None:
                     if frame.get("type") == "mark" and name not in [n for _, n in d["marks"]]:
@@ -2771,6 +2783,7 @@ async def dictate_ws(request: web.Request) -> web.StreamResponse:
                         d["marks"] = [m for m in d["marks"] if m[1] != name]
         else:
             return ws  # the client closed the socket (or the test dropped it): nothing to say
+        await ws.send_json({"type": "received", "count": d["taken"]})
         if d["result"] is None:
             await asyncio.sleep(s.transcribe_s)  # a test holds the words back with a longer one
             if d["voiced"] == 0:

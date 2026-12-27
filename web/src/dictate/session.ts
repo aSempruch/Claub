@@ -3,17 +3,19 @@
 // s16le go up, Claub answers with the whole transcript so far (`partial`) and, after `{"type":"end"}`,
 // all of it (`final`). Nothing is stored on Claub; the text is sent as an ordinary message.
 //
-// It keeps going through what a phone does to a socket: when the socket drops (a network switch, a
-// server restart, its ten-minute cap, iOS suspending the page), the text heard on it is kept, audio
-// waits here (`MAX_BUFFERED_FRAMES`) and a new socket is opened with backoff and given the waiting
-// audio first. Only `stop()` (or `maxMs`) ends listening: then the waiting audio is sent, `end`, and
-// the state becomes `over` with everything heard, once `final` comes or after `finalWaitMs` with what
-// is known. `cancel()` drops it all.
+// Nothing said is lost to the connection, however bad (Alan, 2026-12-27: later is fine, holes are not).
+// A frame handed to a socket is not a frame delivered: what a dying socket had queued never arrives. So
+// everything said stays here until Claub's `final` for it, Claub counts the frames it has taken
+// (`received`, 2.49), and every socket names the dictation (`?dictation=<id>`), which Claub keeps when a
+// socket drops (a network switch, a server restart, iOS suspending the page): a new socket goes on from
+// Claub's count, from the start when Claub no longer has it. On a good connection frames stream as they
+// are said. At most `WINDOW_FRAMES` are on their way at once, and when Claub's count stands still for
+// `stallMs` the socket is given up for a new one (longer each time in a row, for a link that is only slow).
 //
-// With `dictate_resume` (2.11) every socket names the dictation (`?dictation=<id>`): Claub keeps its
-// audio and goes on recognizing it when a socket drops, so a new socket carries on and Claub's
-// transcript is the whole of it. A drop after Stop reconnects and asks for the final again, for up to
-// `resumableFinalWaitMs`; if it still does not come, what is known is sent with `CUT_SHORT` after it.
+// Only `stop()` (or `maxMs`, or `MAX_KEPT_FRAMES` waiting here) ends listening: then what is left is
+// sent, `end`, and the state becomes `over` with everything heard once `final` comes. That takes as long
+// as the connection needs; only after `giveUpMs` without any progress, or `MAX_ERRORS` failures of
+// Claub's own, is it over as `INCOMPLETE`. `cancel()` drops it all.
 //
 // A browser is not told why an upgrade failed (Android's 401/403/404 refusals), so every failure is
 // retried; the mic button is shown only when the server has `dictate`. No DOM here: the socket, the
@@ -44,38 +46,47 @@ export type DictationState =
   | { phase: "listening"; text: string; connected: boolean }
   /** Stop was tapped: the mic is closed and Claub's last words are on their way. */
   | { phase: "finishing"; text: string }
-  /** Over. `text` is what to send (blank: nothing was heard); `reason`: why it ended early, if it did. */
+  /** Over. Without a `reason`, `text` is all of it, to send (blank: nothing was heard). With one it ended
+   *  before all of it was heard, and `text` is only what is known: never sent as if it were whole. */
   | { phase: "over"; text: string; reason: string | null };
 
 export interface SessionEnv {
-  /** The `/dictate` URL (ws: or wss:), with `?dictation=<id>` when given. */
-  url: (dictation: string | null) => string;
+  /** The `/dictate` URL (ws: or wss:), with `?dictation=<id>`. */
+  url: (dictation: string) => string;
   socket?: (url: string) => DictateSocket;
   mic: DictateMic;
-  /** Whether Claub resumes a named dictation (`dictate_resume`). */
-  resumable: boolean;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
+  /** A clock, in ms. */
+  now?: () => number;
   newId?: () => string;
   onChange?: () => void;
   backoffMs?: number[];
-  finalWaitMs?: number;
-  resumableFinalWaitMs?: number;
+  stallMs?: number;
+  giveUpMs?: number;
   maxMs?: number;
 }
 
 export const CANCELLED = "cancelled";
 /** Reconnect waits: quick at first, then every 10 s for as long as the user keeps talking. */
 export const BACKOFF_MS = [500, 1000, 2000, 5000, 10000];
-export const FINAL_WAIT_MS = 20000;
-/** Resuming, Claub recognizes the last of it after Stop (Whisper, retried for two minutes when it fails). */
-export const RESUMABLE_FINAL_WAIT_MS = 4 * 60000;
-/** After what was known when no final came in time (resuming). */
-export const CUT_SHORT = "[dictation cut short: Claub did not finish transcribing it]";
+/** Not all of it could be heard: the connection stayed away, or Claub kept failing. */
+export const INCOMPLETE = "incomplete";
+/** A socket on which nothing more is received for this long is given up for a new one (twice, then four times as long in a row). */
+export const STALL_MS = 10000;
+/** With everything received, the socket is renewed this often until the final comes, in case it died. */
+export const FINAL_CHECK_MS = 45000;
+/** After Stop, this long without anything getting through ends it as `INCOMPLETE`. */
+export const GIVE_UP_MS = 30 * 60000;
+/** Times in a row Claub may fail to hear it before it ends as `INCOMPLETE`. */
+export const MAX_ERRORS = 3;
+/** Ten seconds of audio (320 kB) on their way at most. */
+export const WINDOW_FRAMES = 500;
+const CHECK_MS = 1000;
 /** A dictation stops (and is sent) by itself after an hour. */
 export const MAX_MS = 60 * 60000;
-/** Ten minutes of 20 ms frames wait here while Claub can't be reached; older audio goes first. */
-export const MAX_BUFFERED_FRAMES = 30000;
+/** Half an hour of 20 ms frames (58 MB) may wait here; then listening stops, rather than any of it being lost. */
+export const MAX_KEPT_FRAMES = 90000;
 /** `level` falls to this share of itself each 20 ms frame, so it reads as a meter, not a flicker. */
 export const LEVEL_DECAY = 0.8;
 
@@ -96,10 +107,22 @@ export class DictationSession {
   level = 0;
 
   private env: Required<SessionEnv>;
-  private committed = ""; // the text of sockets (or, resuming, dictations) that are over
-  private current = ""; // the latest partial on the open socket
-  private id = ""; // the dictation Claub is hearing now (resuming)
-  private pending: ArrayBuffer[] = []; // audio Claub has not been sent yet
+  private committed = ""; // the text of dictations that are over (Claub's own length cap ends one)
+  private id = ""; // the dictation Claub is hearing now
+  private current = ""; // Claub's text of it so far
+  private said: ArrayBuffer[] = []; // all of it
+  private sent = 0; // how many of `said` this socket was given
+  private received = 0; // how many Claub has
+  private reached = false; // a socket for `id` opened before: Claub says where to go on from
+  private ready = false; // this socket may be given frames: `sent` is where Claub is
+  private endSent = false; // on this socket
+  private endReceived = false; // on this socket: the rest is Claub's to do
+  private movedAt = 0; // when this socket last got somewhere
+  private gainedAt = 0; // when the dictation last did, whatever the socket
+  private checkedAt = 0;
+  private most = 0; // the most of `said` Claub ever had
+  private stalls = 0; // sockets in a row given up as stalled
+  private errors = 0; // times in a row Claub could not hear it
   private ws: DictateSocket | null = null;
   private gen = 0;
   private open = false;
@@ -113,11 +136,12 @@ export class DictationSession {
       socket: (url) => new WebSocket(url) as unknown as DictateSocket,
       setTimer: (fn, ms) => setTimeout(fn, ms),
       clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+      now: () => Date.now(),
       newId: randomId,
       onChange: () => undefined,
       backoffMs: BACKOFF_MS,
-      finalWaitMs: FINAL_WAIT_MS,
-      resumableFinalWaitMs: RESUMABLE_FINAL_WAIT_MS,
+      stallMs: STALL_MS,
+      giveUpMs: GIVE_UP_MS,
       maxMs: MAX_MS,
       // what is handed in as undefined keeps its default
       ...(Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined)) as SessionEnv),
@@ -133,6 +157,8 @@ export class DictationSession {
     this.connect();
     this.env.mic.start((pcm) => this.frame(pcm), () => this.micGone());
     this.later(this.env.maxMs, () => this.stop());
+    this.checkedAt = this.env.now();
+    this.later(CHECK_MS, () => this.check());
   }
 
   /** The user is done: what is heard is finished off and the state becomes `over`. */
@@ -141,10 +167,10 @@ export class DictationSession {
     this.stopping = true;
     this.env.mic.close();
     this.level = 0;
-    if (this.open) this.sendEnd();
-    else if (!this.pending.length) return this.finish(null);
-    else if (!this.ws) this.connect(); // skip the backoff: the user is waiting
-    this.later(this.env.resumable ? this.env.resumableFinalWaitMs : this.env.finalWaitMs, () => this.finalTimeout());
+    this.gainedAt = this.env.now();
+    if (!this.open && !this.said.length) return this.finish(null);
+    if (!this.ws) this.connect(); // skip the backoff: the user is waiting
+    this.pump();
     this.publish();
   }
 
@@ -166,12 +192,9 @@ export class DictationSession {
   private frame(pcm: ArrayBuffer): void {
     if (this.over || this.stopping) return;
     this.level = Math.max(meter(rms(pcm)), this.level * LEVEL_DECAY);
-    if (this.open && !this.pending.length && this.ws?.readyState === 1) {
-      this.ws.send(pcm);
-    } else {
-      this.pending.push(pcm);
-      if (this.pending.length > MAX_BUFFERED_FRAMES) this.pending.shift();
-    }
+    this.said.push(pcm);
+    this.pump();
+    if (this.said.length >= MAX_KEPT_FRAMES) this.stop();
   }
 
   private micGone(): void {
@@ -182,8 +205,9 @@ export class DictationSession {
   private connect(): void {
     const g = ++this.gen;
     this.open = false;
-    const ws = this.env.socket(this.env.url(this.env.resumable ? this.id : null));
+    const ws = this.env.socket(this.env.url(this.id));
     ws.binaryType = "arraybuffer";
+    this.movedAt = this.env.now();
     this.ws = ws;
     ws.onopen = () => {
       if (g === this.gen) this.opened();
@@ -208,68 +232,133 @@ export class DictationSession {
   private opened(): void {
     this.open = true;
     this.failures = 0;
-    while (this.pending.length && this.ws?.readyState === 1) this.ws.send(this.pending.shift()!);
-    if (this.stopping) this.sendEnd();
+    this.movedAt = this.env.now();
+    // A dictation Claub has never heard of starts at once; else Claub says first how much it has.
+    this.ready = !this.reached;
+    this.reached = true;
+    this.pump();
     this.publish();
   }
 
   private gone(): void {
-    // Resuming, Claub still has what this socket heard: its next partial or final covers it.
-    this.drop(!this.env.resumable);
-    // Resuming, the final is still Claub's to give: ask again on a new socket.
-    if (this.stopping && !this.pending.length && !this.env.resumable) return this.finish(null);
+    this.drop();
     this.retry();
   }
 
   private onFrame(frame: DictateFrame): void {
     switch (frame.type) {
-      case "partial":
-        this.current = frame.text.trim();
+      case "received":
+        this.onReceived(frame.count);
         break;
+      case "partial": {
+        const text = frame.text.trim();
+        if (text !== this.current) this.gainedAt = this.env.now();
+        this.current = text;
+        break;
+      }
       case "final":
-        this.current = frame.text.trim();
-        this.drop();
-        this.id = this.env.newId(); // that dictation is over on Claub; what follows is a new one
-        if (this.stopping && !this.pending.length) return this.finish(null);
-        this.connect(); // audio that waited while Claub was finishing still goes, or Claub's own cap: carry on
-        break;
+        return this.heard(frame.text.trim());
       case "ended":
+        if (frame.reason === "no_speech") return this.heard("");
+        // Claub could not hear it (its speech recognition is down): all of it again, as a new one.
         this.drop();
-        this.id = this.env.newId();
-        if (frame.reason === "no_speech") {
-          if (this.stopping && !this.pending.length) return this.finish(null);
-          if (!this.stopping) this.connect();
-        } else {
-          // Claub could not hear it (its speech recognition is down): keep the audio and try again.
-          this.failures++;
-          if (this.stopping && !this.pending.length) return this.finish(null);
-          this.retry();
-        }
-        break;
+        this.renew();
+        this.errors++;
+        this.failures++;
+        if (this.stopping && this.errors >= MAX_ERRORS) return this.finish(INCOMPLETE);
+        return this.retry();
       default:
         return;
     }
     this.publish();
   }
 
-  private finalTimeout(): void {
-    if (this.over) return;
+  /** Claub has the first `count` of `said`. */
+  private onReceived(count: number): void {
+    const known = Math.max(0, Math.min(count, this.ready ? this.sent : this.said.length));
+    if (!this.ready) {
+      // A new socket goes on from there: what the last one was given but did not deliver goes again.
+      this.sent = known;
+      this.ready = true;
+      this.movedAt = this.env.now();
+    } else if (known > this.received) {
+      this.movedAt = this.env.now();
+      this.stalls = 0;
+    }
+    this.received = known;
+    if (known > this.most) {
+      this.most = known;
+      this.gainedAt = this.env.now();
+    }
+    if (this.endSent && known === this.said.length && !this.endReceived) {
+      this.endReceived = true;
+      this.movedAt = this.env.now();
+    }
+    this.pump();
+  }
+
+  /** That dictation is over on Claub, with `text`; what it had not received goes in a new one. */
+  private heard(text: string): void {
     this.drop();
-    if (this.env.resumable && this.committed.trim()) this.committed = join(this.committed, CUT_SHORT);
-    this.finish(null);
+    this.committed = join(this.committed, text);
+    this.current = "";
+    this.said.splice(0, this.received);
+    this.errors = 0;
+    this.gainedAt = this.env.now();
+    this.renew();
+    if (this.stopping && !this.said.length) return this.finish(null);
+    this.connect(); // Claub's own cap: carry on
   }
 
-  private sendEnd(): void {
-    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: "end" }));
+  /** What is in `said` is a new dictation, of which Claub has nothing. */
+  private renew(): void {
+    this.id = this.env.newId();
+    this.reached = false;
+    this.received = 0;
+    this.most = 0;
   }
 
-  /** Forgets the socket (closing it), keeping what was heard on it (`commit`: as over; otherwise as the
-   *  resumed dictation's text so far, which Claub's next partial replaces). */
-  private drop(commit = true): void {
+  /** Gives the socket what it may have now: the frames not yet given, then `end` once listening is over. */
+  private pump(): void {
+    if (!this.ready || this.ws?.readyState !== 1) return;
+    while (this.sent < this.said.length && this.sent - this.received < WINDOW_FRAMES) {
+      if (this.sent === this.received) this.movedAt = this.env.now(); // nothing was on its way: the wait starts here
+      this.ws.send(this.said[this.sent++]);
+    }
+    if (this.stopping && !this.endSent && this.sent === this.said.length) {
+      this.endSent = true;
+      this.movedAt = this.env.now();
+      this.ws.send(JSON.stringify({ type: "end" }));
+    }
+  }
+
+  /** Has the socket, or the whole dictation, stopped getting anywhere? */
+  private check(): void {
+    if (this.over) return;
+    this.later(CHECK_MS, () => this.check());
+    const now = this.env.now();
+    // A suspended page (a locked iPhone) tried nothing: that time doesn't count towards giving up.
+    this.gainedAt += Math.max(0, now - this.checkedAt - 5 * CHECK_MS);
+    this.checkedAt = now;
+    if (this.stopping && now - this.gainedAt > this.env.giveUpMs) return this.finish(INCOMPLETE);
+    if (!this.ws) return;
+    let limit: number;
+    if (this.endReceived) limit = FINAL_CHECK_MS; // Claub is recognizing: just make sure the socket is still there
+    else if (!this.ready || this.sent > this.received || this.endSent) limit = this.env.stallMs * 2 ** Math.min(this.stalls, 2);
+    else return; // nothing on its way
+    if (now - this.movedAt <= limit) return;
+    this.stalls++;
+    this.drop();
+    this.connect();
+  }
+
+  /** Forgets the socket, closing it. */
+  private drop(): void {
     this.gen++;
     const ws = this.ws;
     this.ws = null;
-    this.open = false;
+    this.open = this.ready = this.endSent = this.endReceived = false;
+    this.sent = 0;
     if (ws) {
       ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
       try {
@@ -277,10 +366,6 @@ export class DictationSession {
       } catch {
         // already closed
       }
-    }
-    if (commit) {
-      this.committed = join(this.committed, this.current);
-      this.current = "";
     }
   }
 
@@ -303,7 +388,7 @@ export class DictationSession {
     for (const t of this.timers) this.env.clearTimer(t);
     this.timers.clear();
     this.drop();
-    this.pending = [];
+    this.said = [];
     this.state = { phase: "over", text: join(this.committed, this.current), reason };
     this.env.onChange();
   }

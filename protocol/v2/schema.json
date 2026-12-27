@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 48
+    "minor": 49
   },
   "$defs": {
     "Step": {
@@ -2908,9 +2908,29 @@
       ],
       "additionalProperties": false
     },
+    "DictateReceived": {
+      "description": "How much of the dictation has arrived: the number of its frames (audio, `mark` and `unmark`, each one; not `end`) taken so far, on every socket it has had. Sent first on each socket, every few frames while they come, and before `final` or `ended`. A client keeps what it has said until the dictation's `final` and, on a resumed socket, sends on from frame `count`: 0 means the server has none of it (it restarted, or the dictation expired), so all of it again. Frames past `count` at a `final` were not heard (the server's own length cap) and go in a new dictation. Added in 2.49.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "received"
+        },
+        "count": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "count"
+      ],
+      "additionalProperties": false
+    },
     "DictateFrame": {
       "description": "A text frame of `/dictate`, server to client. `/dictate?dictation=<id>` (`dictate_resume`, 2.11; the id 1 to 64 of `A-Za-z0-9_-`, the client's own, scoped to the caller) names the dictation: when its socket drops, the server keeps its audio and transcript for 10 minutes, and a socket opened with the same id carries on (its transcript includes everything heard on earlier sockets, and `end` gets the same `final` even when an earlier socket already sent `end`). Without an id, closing the socket drops the dictation.",
       "oneOf": [
+        {
+          "$ref": "#/$defs/DictateReceived"
+        },
         {
           "$ref": "#/$defs/DictatePartial"
         },

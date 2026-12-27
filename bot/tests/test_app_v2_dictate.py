@@ -90,7 +90,14 @@ def _finish(ws) -> list:
     for frame in frames:
         assert isinstance(frame, dict), "dictation sends no audio"
         v2_valid("DictateFrame", frame)
-    return frames
+    return [f for f in frames if f["type"] != "received"]
+
+
+def _next(ws) -> dict:
+    """The next frame that is not a ``received``."""
+    while (frame := ws.receive_json())["type"] == "received":
+        pass
+    return frame
 
 
 def _dictate(h: V2Harness, *pieces: list[bytes], query: str = "") -> list:
@@ -190,9 +197,9 @@ def test_a_named_dictation_carries_on_on_a_new_socket(h, stt, monkeypatch) -> No
     with h.client.websocket_connect("/app/v2/dictate?dictation=d-1", headers=h.headers) as ws:
         # One segment heard whole, and the start of the next one when the socket drops.
         _send(ws, _phone_speech(10), [SILENT] * 10, _phone_speech(5))
-        assert ws.receive_json() == {"type": "partial", "text": "before the drop."}
+        assert _next(ws) == {"type": "partial", "text": "before the drop."}
     with h.client.websocket_connect("/app/v2/dictate?dictation=d-1", headers=h.headers) as ws:
-        assert ws.receive_json() == {"type": "partial", "text": "before the drop."}  # the transcript so far
+        assert _next(ws) == {"type": "partial", "text": "before the drop."}  # the transcript so far
         _send(ws, _phone_speech(5))
         frames = _finish(ws)
     assert frames[-1] == {"type": "final", "text": "before the drop. after it."}
@@ -208,6 +215,39 @@ def test_a_named_dictation_gives_its_final_again_to_a_socket_that_missed_it(h, s
     # The socket dropped before the final; a new one for the same dictation gets it (and nothing is heard twice).
     assert _dictate(h, query="?dictation=d-2")[-1] == {"type": "final", "text": "segment 1"}
     assert len(stt.requests) == 1
+
+
+def test_received_counts_what_came_and_a_resumed_socket_sends_on_from_it(h, stt) -> None:
+    speech = _phone_speech(40)
+    with h.client.websocket_connect("/app/v2/dictate?dictation=d-r", headers=h.headers) as ws:
+        assert ws.receive_json() == {"type": "received", "count": 0}
+        _send(ws, speech[:14])
+        ws.send_json({"type": "mark", "name": "a.jpg"})
+        assert ws.receive_json() == {"type": "received", "count": 10}
+        _wait(lambda: next(iter(h.app.v2.voice._dictations._by_key.values()))._taken == 15)
+    # The client said more, but the socket died with it: it goes on from the count, and no audio is missing.
+    said = [*speech[:14], None, *speech[14:]]
+    with h.client.websocket_connect("/app/v2/dictate?dictation=d-r", headers=h.headers) as ws:
+        first = ws.receive_json()
+        assert first == {"type": "received", "count": 15}
+        _send(ws, said[first["count"]:])
+        ws.send_json({"type": "end"})
+        frames = _ask_frames(ws)
+    assert [f for f in frames if f["type"] == "received"][-1] == {"type": "received", "count": 41}
+    assert frames[-1]["type"] == "final"
+    assert stt.requests[-1]["bytes"] == 40 * FRAME
+
+
+def test_a_dictation_at_the_length_cap_says_what_it_took_also_to_a_socket_that_missed_it(h, stt, monkeypatch) -> None:
+    monkeypatch.setattr(dictation, "MAX_DICTATION_SECONDS", 0.5)  # 25 frames
+    with h.client.websocket_connect("/app/v2/dictate?dictation=d-c", headers=h.headers) as ws:
+        _send(ws, _phone_speech(30))
+        frames = _ask_frames(ws)
+    assert [f for f in frames if f["type"] == "received"][-1] == {"type": "received", "count": 25}
+    assert frames[-1] == {"type": "final", "text": "segment 1"}
+    # No `end` is sent: a client still listening does not know it is over.
+    with h.client.websocket_connect("/app/v2/dictate?dictation=d-c", headers=h.headers) as ws:
+        assert _ask_frames(ws) == [{"type": "received", "count": 25}, {"type": "final", "text": "segment 1"}]
 
 
 def test_a_named_dictation_expires(h, stt, monkeypatch) -> None:

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CUT_SHORT, DictationSession, type DictateMic, type DictateSocket } from "../src/dictate/session.ts";
+import { INCOMPLETE, DictationSession, type DictateMic, type DictateSocket } from "../src/dictate/session.ts";
 import { Dictations, joinTyped, targetKey, typedBack, type DictationAudio, type DictationTarget } from "../src/dictate/dictations.ts";
 import { MicError } from "../src/call/audio.ts";
 
@@ -22,6 +22,9 @@ class FakeSocket implements DictateSocket {
     this.readyState = 3;
   }
   // the server's side
+  received(count: number) {
+    this.text({ type: "received", count });
+  }
   open() {
     this.readyState = 1;
     this.onopen?.({});
@@ -81,19 +84,19 @@ class FakeMic implements DictateMic {
   }
 }
 
-function setup(resumable = false) {
+function setup() {
   const sockets: FakeSocket[] = [];
   const clock = new Clock();
   const mic = new FakeMic();
   let ids = 0;
   const session = new DictationSession({
-    url: (id) => `wss://x/app/v2/dictate${id ? `?dictation=${id}` : ""}`,
+    url: (id) => `wss://x/app/v2/dictate?dictation=${id}`,
     socket: (url) => {
       const s = new FakeSocket(url);
       sockets.push(s);
       return s;
     },
-    mic, resumable, setTimer: clock.set, clearTimer: clock.clear, newId: () => `d${++ids}`,
+    mic, setTimer: clock.set, clearTimer: clock.clear, now: () => clock.now, newId: () => `d${++ids}`,
   });
   session.start();
   return { session, sockets, clock, mic, last: () => sockets[sockets.length - 1] };
@@ -103,7 +106,7 @@ describe("DictationSession", () => {
   it("streams the mic, shows partials and sends the final after Stop", () => {
     const { session, sockets, mic, last } = setup();
     expect(sockets).toHaveLength(1);
-    expect(last().url).toBe("wss://x/app/v2/dictate");
+    expect(last().url).toBe("wss://x/app/v2/dictate?dictation=d1");
     mic.speak(3); // before the socket opens: kept
     expect(session.state).toEqual({ phase: "listening", text: "", connected: false });
     last().open();
@@ -119,69 +122,97 @@ describe("DictationSession", () => {
     expect(session.state.phase).toBe("finishing");
     mic.speak(1); // nothing after Stop
     expect(last().audio).toBe(5);
+    last().received(5);
     last().text({ type: "final", text: "hello there, world" });
     expect(session.state).toEqual({ phase: "over", text: "hello there, world", reason: null });
   });
 
-  it("keeps the words and the audio across a dropped socket, and reconnects with backoff", () => {
+  it("a new socket goes on from what Claub has: what the dead one held goes again", () => {
     const { session, sockets, clock, mic, last } = setup();
     last().open();
-    last().text({ type: "partial", text: "first part" });
-    last().drop();
-    expect(session.state).toMatchObject({ connected: false, text: "first part" });
+    last().received(0);
+    mic.speak(30);
+    last().received(10);
+    last().text({ type: "partial", text: "one two" });
+    last().drop(); // 20 frames were given to it, and Claub got 5 of them
+    expect(session.state).toMatchObject({ connected: false, text: "one two" });
     mic.speak(4); // waits here
     clock.advance(499);
     expect(sockets).toHaveLength(1);
     clock.advance(1);
-    expect(sockets).toHaveLength(2);
-    last().open();
-    expect(last().audio).toBe(4);
-    last().text({ type: "partial", text: "second" });
-    expect(session.text).toBe("first part second");
-    session.stop();
-    last().text({ type: "final", text: "second part" });
-    expect(session.state).toMatchObject({ phase: "over", text: "first part second part" });
-  });
-
-  it("resuming, every socket names the dictation and Claub's text replaces what was shown", () => {
-    const { session, sockets, clock, last } = setup(true);
     expect(last().url).toBe("wss://x/app/v2/dictate?dictation=d1");
     last().open();
-    last().text({ type: "partial", text: "one two" });
-    last().drop();
-    clock.advance(500);
-    expect(sockets).toHaveLength(2);
-    expect(last().url).toBe("wss://x/app/v2/dictate?dictation=d1");
-    last().open();
+    expect(last().audio).toBe(0); // until Claub says where it is
+    last().received(15);
+    expect(last().audio).toBe(19);
     last().text({ type: "partial", text: "one two three" });
-    expect(session.text).toBe("one two three");
+    expect(session.text).toBe("one two three"); // the whole dictation's, not joined
     // a drop after Stop asks for the final again
     session.stop();
     last().drop();
     expect(session.state.phase).toBe("finishing");
     clock.advance(500);
     last().open();
+    last().received(34);
+    expect(last().audio).toBe(0);
     expect(last().ends).toBe(1);
     last().text({ type: "final", text: "one two three four" });
-    expect(session.state).toMatchObject({ phase: "over", text: "one two three four" });
+    expect(session.state).toEqual({ phase: "over", text: "one two three four", reason: null });
   });
 
-  it("resuming, no final in time sends what is known, cut short", () => {
-    const { session, clock, last } = setup(true);
+  it("a Claub that restarted is sent all of it again", () => {
+    const { clock, mic, last } = setup();
     last().open();
-    last().text({ type: "partial", text: "most of it" });
-    session.stop();
-    clock.advance(4 * 60000);
-    expect(session.state).toEqual({ phase: "over", text: `most of it ${CUT_SHORT}`, reason: null });
+    mic.speak(20);
+    last().received(20);
+    last().drop();
+    clock.advance(500);
+    last().open();
+    last().received(0);
+    expect(last().audio).toBe(20);
   });
 
-  it("not resuming, no final in time sends what is known", () => {
-    const { session, clock, last } = setup();
+  it("a socket on which nothing gets through is given up for a new one; a slow one is not", () => {
+    const { sockets, clock, mic, last } = setup();
     last().open();
+    mic.speak(30);
+    clock.advance(9000);
+    last().received(10); // slow, but moving
+    clock.advance(9000);
+    expect(sockets).toHaveLength(1);
+    clock.advance(3000);
+    expect(sockets).toHaveLength(2);
+    expect(sockets[0].closed).toBe(true);
+    clock.advance(15000); // in a row, it waits longer
+    expect(sockets).toHaveLength(2);
+    last().open();
+    last().received(30);
+    clock.advance(60000); // nothing on its way: nothing to wait for
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("keeps at most the window on its way", () => {
+    const { mic, last } = setup();
+    mic.speak(1200);
+    last().open();
+    expect(last().audio).toBe(500);
+    last().received(100);
+    expect(last().audio).toBe(600);
+  });
+
+  it("after Stop it goes on as long as anything gets through, then ends incomplete", () => {
+    const { session, clock, mic, last } = setup();
+    last().open();
+    mic.speak(400);
     last().text({ type: "partial", text: "most of it" });
     session.stop();
-    clock.advance(20000);
-    expect(session.state).toEqual({ phase: "over", text: "most of it", reason: null });
+    for (let i = 1; i <= 39; i++) {
+      clock.advance(8000);
+      last().received(i * 10);
+    }
+    expect(session.state.phase).toBe("finishing");
+    clock.advance(31 * 60000);
+    expect(session.state).toEqual({ phase: "over", text: "most of it", reason: INCOMPLETE });
   });
 
   it("Stop with nothing heard and no socket ends at once with no text", () => {
@@ -199,17 +230,21 @@ describe("DictationSession", () => {
     last().open();
     expect(last().audio).toBe(3);
     expect(last().ends).toBe(1);
+    last().received(3);
     last().text({ type: "final", text: "words" });
     expect(session.state).toMatchObject({ phase: "over", text: "words" });
   });
 
   it("Claub's own cap (a final before Stop) carries on on a new socket", () => {
-    const { session, sockets, last } = setup(true);
+    const { session, sockets, mic, last } = setup();
     last().open();
+    mic.speak(12);
+    last().received(10); // its cap came there: the last two were not heard
     last().text({ type: "final", text: "ten minutes of it" });
     expect(sockets).toHaveLength(2);
     expect(last().url).toBe("wss://x/app/v2/dictate?dictation=d2");
     last().open();
+    expect(last().audio).toBe(2);
     last().text({ type: "partial", text: "more" });
     expect(session.text).toBe("ten minutes of it more");
   });
@@ -226,6 +261,22 @@ describe("DictationSession", () => {
     session.stop();
     last().text({ type: "ended", reason: "no_speech" });
     expect(session.state).toEqual({ phase: "over", text: "", reason: null });
+  });
+
+  it("a Claub that keeps failing is given all of it three times, then it ends incomplete", () => {
+    const { session, sockets, clock, mic, last } = setup();
+    last().open();
+    mic.speak(3);
+    session.stop();
+    for (let i = 1; i <= 3; i++) {
+      expect(sockets).toHaveLength(i);
+      if (i > 1) last().open();
+      expect(last().audio).toBe(3);
+      last().received(3);
+      last().text({ type: "ended", reason: "error" });
+      clock.advance(i === 3 ? 0 : 5000);
+    }
+    expect(session.state).toEqual({ phase: "over", text: "", reason: INCOMPLETE });
   });
 
   it("Cancel drops everything", () => {
@@ -283,7 +334,6 @@ function controller(audio = new FakeAudio()) {
   const d = new Dictations({
     audio: () => audio,
     url: (id) => `wss://x/dictate?dictation=${id}`,
-    resumable: () => true,
     deliver: (r, text) => delivered.push([r.target, text]),
     restore: (r, typed) => restored.push([targetKey(r.target), typed]),
     stopped: (r) => stopped.push(r.id),
@@ -315,6 +365,7 @@ describe("Dictations", () => {
     expect(awake()).toBe(1);
     last().open();
     audio.onFrame!(new ArrayBuffer(640));
+    last().received(1);
     last().text({ type: "partial", text: "buy milk" });
     expect(d.of("draft:t1")?.state.text).toBe("buy milk");
     d.stop();
@@ -476,6 +527,26 @@ describe("Dictations, on typed text", () => {
   });
 });
 
+describe("Dictations, incomplete", () => {
+  it("is not sent: what is known goes back to the box, and it is said", async () => {
+    const { d, delivered, restored, notes, clock, audio, last } = controller();
+    await d.start({ kind: "conversation", id: "c1" }, "typed");
+    last().open();
+    audio.onFrame!(new ArrayBuffer(640));
+    last().text({ type: "partial", text: "half of it" });
+    d.stop();
+    for (let i = 0; i < 3; i++) {
+      if (i) last().open();
+      last().text({ type: "ended", reason: "error" });
+      clock.advance(5000);
+    }
+    expect(delivered).toEqual([]);
+    expect(restored).toEqual([["c1", "typed half of it"]]);
+    expect(notes[0]).toContain("wasn't sent");
+    expect(d.queue).toEqual([]);
+  });
+});
+
 describe("Dictations, with files", () => {
   it("Stop and send names it to the app (its files); Cancel does not", async () => {
     const { d, stopped } = controller();
@@ -533,7 +604,7 @@ describe("Dictations, starting", () => {
     const sockets: FakeSocket[] = [];
     const d = new Dictations({
       audio: () => queue.shift()!,
-      url: () => "wss://x/dictate", resumable: () => false, deliver: () => undefined, onNote: () => undefined, onChange: () => undefined,
+      url: () => "wss://x/dictate", deliver: () => undefined, onNote: () => undefined, onChange: () => undefined,
       socket: (url) => { const s = new FakeSocket(url); sockets.push(s); return s; },
     });
     const first = d.start({ kind: "ask" });

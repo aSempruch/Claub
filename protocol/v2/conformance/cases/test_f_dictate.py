@@ -38,7 +38,8 @@ def dictate(client: Client, *, frames: int = 12, pause: int = 0, path: str = "/d
             assert isinstance(data, str), "dictation sends no audio"
             frame = json.loads(data)
             validate("DictateFrame", frame, f"/dictate frame {frame.get('type')}")
-            out.append(frame)
+            if frame["type"] != "received":
+                out.append(frame)
     finally:
         ws.close()
     return out
@@ -96,3 +97,31 @@ def test_without_a_name_a_dropped_dictation_is_gone(client: Client) -> None:
         ws.send(frame)
     ws.close()
     assert dictate(client, frames=0) == [{"type": "ended", "reason": "no_speech"}]
+
+
+@pytest.mark.needs("dictate_resume")
+def test_a_resumed_socket_is_told_first_how_many_frames_came(client: Client) -> None:
+    def received(ws, want: int) -> None:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            frame = json.loads(ws.recv(timeout=10))
+            if frame["type"] == "received" and frame["count"] == want:
+                return
+        raise AssertionError(f"never received {want}")
+
+    ws = client.socket("/dictate?dictation=conf-3")
+    assert json.loads(ws.recv(timeout=10)) == {"type": "received", "count": 0}
+    for frame in speech(9):
+        ws.send(frame)
+    ws.send(json.dumps({"type": "mark", "name": "a.jpg"}))
+    received(ws, 10)
+    ws.close()
+    ws = client.socket("/dictate?dictation=conf-3")
+    first = json.loads(ws.recv(timeout=10))
+    validate("DictateFrame", first, "/dictate received")
+    assert first == {"type": "received", "count": 10}
+    for frame in speech(3):
+        ws.send(frame)
+    ws.send(json.dumps({"type": "end"}))
+    received(ws, 13)
+    ws.close()

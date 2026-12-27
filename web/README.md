@@ -187,10 +187,12 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   **Option** (left or right) tapped on its own toggles dictation anywhere, a field included: it starts one where Enter would
   (after what the box holds) or stops and sends the one listening; Option held with a key (Option-j) is that key's, and a hold
   over 600 ms, a click or leaving the window cancels the tap (Alan, 2026-12-21; `src/keys/modtap.ts`, Shell; tests
-  `tests/modtap.test.ts`, `e2e/dictate.spec.ts` "a tap of Option…"). A dropped socket keeps the words, audio waits in the page (up to
-  ten minutes) and a new socket is opened with backoff; with `dictate_resume` every socket names the
-  dictation (`?dictation=<id>`) and Claub's text replaces what was shown; a drop after Stop asks for the
-  final again for up to four minutes, then sends what is known with "[dictation cut short: …]". A browser
+  `tests/modtap.test.ts`, `e2e/dictate.spec.ts` "a tap of Option…"). **Nothing said is lost to a bad connection**
+  (2026-12-27, as the Android app's `DictationSession`): everything said stays in the page until Claub's
+  `final`, Claub counts the frames it has taken (`received`, 2.49) and a new socket for the same dictation
+  (`?dictation=<id>`) goes on from there; a socket whose count stands still for 10 s is given up for a new
+  one. After Stop there is no deadline while anything gets through; after 30 minutes with nothing, or three
+  failures of Claub's own, it is not sent and what was heard goes back to the box. A browser
   is not told why an upgrade failed, so every failure is retried. **On a phone:** the AudioContext is
   made in the tap itself (iOS starts audio only from one) at the device's rate (the worklet resamples),
   the screen is kept on while it listens (Screen Wake Lock, where the browser has it), and when the page

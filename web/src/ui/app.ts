@@ -240,10 +240,9 @@ export class App {
       url: (dictation) => {
         const url = new URL(api.url("/dictate"), location.href);
         url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-        if (dictation) url.searchParams.set("dictation", dictation);
+        url.searchParams.set("dictation", dictation);
         return url.toString();
       },
-      resumable: () => this.can("dictate_resume"),
       ...this.dictationHooks(),
       onNote: (text) => this.say(text),
       onChange: () => this.redraw(),

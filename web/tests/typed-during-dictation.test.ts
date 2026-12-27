@@ -52,7 +52,7 @@ function started(convId: string) {
   const hooks = app as unknown as Hooks;
   const sockets: FakeSocket[] = [];
   app.dictations = new Dictations({
-    audio: () => audio, url: () => "wss://x/dictate", resumable: () => true,
+    audio: () => audio, url: () => "wss://x/dictate",
     ...hooks.dictationHooks(),
     onNote: () => undefined, onChange: () => undefined,
     socket: () => { const s = new FakeSocket(); sockets.push(s); return s; },

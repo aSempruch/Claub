@@ -72,6 +72,14 @@ carries on where it left off (it is sent the transcript so far, and its
 ``end`` gets the same ``final``, also after the first ``end`` was
 heard). Without an id, closing the socket drops the dictation.
 
+**Received (2.49).** What a client sent just before its socket died may
+never have come, and it cannot tell: a frame handed to a socket is not a
+frame delivered. So every frame taken (audio and marks) is counted, and the
+count is sent first on each socket, every ``RECEIVED_EVERY`` frames, and
+before the ``final``. The client keeps what it said and sends on from the
+count, so a drop leaves no hole in the audio. A replaced socket's late frames are
+not taken (``_receive``), so nothing is heard twice.
+
 No transcript text is logged (AGENTS.md, "No speech content in logs"):
 only lengths and counts.
 """
@@ -112,6 +120,9 @@ RETRY_SECONDS = 120
 RETRY_DELAYS = (1, 2, 4, 8, 15)
 REQUEST_TIMEOUT_SECONDS = 120
 RESUME_SECONDS = 600
+# Frames taken between two ``received`` (0.2 s of the phone's 20 ms frames): often enough that a client on a very
+# slow link sees it moving.
+RECEIVED_EVERY = 10
 # The speech server: how long it may take to answer the socket, and to send its final after ``end`` before the
 # dictation is heard here instead (it answers in about a second; its own retries last two minutes).
 CONNECT_SECONDS = 5
@@ -590,7 +601,9 @@ class Dictation:
         self._vocabulary = vocabulary
         self._on_gone = on_gone
         self._said: list[bytes | tuple[str, str]] = []  # audio, marks and unmarks in order, for falling back
-        self._received = 0
+        self._received = 0  # bytes of audio
+        self._taken = 0  # frames of the client's (audio, marks, unmarks): what ``received`` says
+        self._full = False  # MAX_DICTATION_SECONDS of audio: it ended by itself
         self._marked: set[str] = set()
         self._hearing: _Remote | _Local = (
             _Remote(server_url, vocabulary, self._on_text, self._fall_back) if server_url else self._local())
@@ -646,6 +659,7 @@ class Dictation:
         if self._outbox is not None:
             self._outbox.close()  # the newer socket wins; close the older one
         self._ws, self._outbox = websocket, _Outbox(websocket)
+        self._send_received()
         if self._shown and not self.finished:
             self._send({"type": "partial", "text": self._shown})
 
@@ -661,6 +675,8 @@ class Dictation:
 
     async def _receive(self, websocket: WebSocket) -> bool:
         """The client's frames to the hearing until ``end`` (True) or the socket closes (False)."""
+        if self._full:
+            return True  # it ended on an earlier socket, and this client has no reason to send ``end``
         while True:
             try:
                 message = await websocket.receive()
@@ -675,7 +691,10 @@ class Dictation:
                 frame = _frame(message.get("text"))
                 kind = frame.get("type")
                 if kind == "end":
+                    self._send_received()
                     return True
+                if kind in ("mark", "unmark"):
+                    self._take()
                 if kind in ("mark", "unmark") and self._result is None and (name := mark_name(frame.get("name"))):
                     if (name in self._marked) == (kind == "mark"):
                         continue  # marked again on a resumed socket, or never marked
@@ -683,6 +702,7 @@ class Dictation:
                     self._said.append((kind, name))
                     self._hearing.mark(name) if kind == "mark" else self._hearing.unmark(name)
                 continue
+            self._take()
             if len(data) % 2:
                 continue  # not 16-bit audio
             if self._result is not None:
@@ -691,7 +711,19 @@ class Dictation:
             self._received += len(data)
             self._hearing.feed(data)
             if self._received >= MAX_DICTATION_SECONDS * BYTES_PER_SECOND:
+                self._full = True
+                self._send_received()
                 return True
+
+    def _take(self) -> None:
+        """Count a frame of the client's, and say so now and then (not once settled: it was not heard)."""
+        if self._result is None:
+            self._taken += 1
+            if self._taken % RECEIVED_EVERY == 0:
+                self._send_received()
+
+    def _send_received(self) -> None:
+        self._send({"type": "received", "count": self._taken})
 
     def _on_text(self, text: str) -> None:
         if text and text != self._shown and not self.finished:
