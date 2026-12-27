@@ -1,11 +1,11 @@
 // App Settings dialog: connection, appearance, Web Push notifications, models, efforts and devices.
-import { useEffect, useState } from "preact/hooks";
-import type { Device } from "@protocol";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { Device, ModelOption } from "@protocol";
 import { ApiError, NetworkError } from "../data/api.ts";
 import { deviceId, disablePush, enablePush, pushState } from "../push.ts";
 import { useApp } from "./hooks.ts";
 import { EffortChoices, ModelLabel } from "./ModelChoices.tsx";
-import { movedMode } from "../model/tree.ts";
+import { movedBy } from "../model/tree.ts";
 
 const CONNECTION: Record<string, string> = {
   starting: "Starting", connecting: "Connecting", online: "Connected", offline: "Offline: showing what is stored on this device",
@@ -28,9 +28,9 @@ function TabOrder() {
           <span>{app.tree.systemTopic(mode)?.title ?? "Agents"}</span>
           <span class="choices">
             <button class="pill small" aria-label={`Move ${mode} left`} title="Move left" disabled={i === 0}
-              onClick={() => app.setTabOrder(movedMode(modes, mode, -1))}>←</button>
+              onClick={() => app.setTabOrder(movedBy(modes, mode, -1))}>←</button>
             <button class="pill small" aria-label={`Move ${mode} right`} title="Move right" disabled={i === modes.length - 1}
-              onClick={() => app.setTabOrder(movedMode(modes, mode, 1))}>→</button>
+              onClick={() => app.setTabOrder(movedBy(modes, mode, 1))}>→</button>
           </span>
         </div>
       ))}
@@ -40,10 +40,12 @@ function TabOrder() {
 
 /**
  * Settings' pinned models (2.24): the pinned ones, the rest behind "More models" like every picker; expanded,
- * every model (the pinned first) in a bounded box that scrolls. A tap pins one (last) or unpins it.
+ * every model (the pinned first) in a bounded box that scrolls. A tap pins one (last) or unpins it; "Reorder"
+ * shows them as a list to put in order instead (Alan, 2026-12-27).
  */
 function PinnedModels() {
   const app = useApp();
+  const [reordering, setReordering] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => { void app.loadModels(); }, []);
@@ -60,6 +62,7 @@ function PinnedModels() {
       .then(() => app.loadModels({ force: true }))
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   };
+  if (reordering) return <PinnedModelOrder pins={pins} name={(v) => byValue.get(v) ?? { value: v, label: v, backend: "" }} onDone={() => setReordering(false)} />;
   return (
     <>
       <div class="kv pinned-models"><span>Pinned</span><span class={"choices model-choices" + (expanded ? " expanded" : "")}>
@@ -77,8 +80,54 @@ function PinnedModels() {
             {expanded ? "Fewer models" : `More models (${rest.length})`}
           </button>
         )}
+        {pins.length > 1 && <button class="pill small model-more" onClick={() => setReordering(true)}>Reorder</button>}
         <button class="pill small model-more" onClick={() => save(null)}>Default</button>
       </span></div>
+      {error && <div class="kv"><span class="meta">{error}</span></div>}
+    </>
+  );
+}
+
+/**
+ * The pinned models as a list, each with up and down. A move shows at once and is saved after the ones before it,
+ * so quick taps add up; if Claub refuses one, the order it has shows again.
+ */
+function PinnedModelOrder({ pins, name, onDone }: { pins: string[]; name: (value: string) => ModelOption; onDone: () => void }) {
+  const app = useApp();
+  const [draft, setDraft] = useState<string[] | null>(null);
+  const [error, setError] = useState("");
+  const latest = useRef<string[] | null>(null);
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  const order = draft ?? pins;
+  const move = (value: string, step: number) => {
+    const next = movedBy(latest.current ?? pins, value, step);
+    latest.current = next;
+    setDraft(next);
+    setError("");
+    saving.current = saving.current
+      .then(() => app.requests.patchSettings({ pinned_models: next }))
+      .catch((e) => setError(`Couldn't save the order: ${e instanceof Error ? e.message : String(e)}`))
+      .then(() => {
+        if (latest.current !== next) return; // a later move is on its way
+        latest.current = null;
+        setDraft(null);
+      });
+  };
+  return (
+    <>
+      <div class="kv pinned-order-head"><span>Pinned, in order</span><button class="pill small primary" onClick={onDone}>Done</button></div>
+      {order.map((value, i) => {
+        const m = name(value);
+        return (
+          <div class="kv pinned-order" key={value} data-model={value}>
+            <span title={`${m.label} (${value})`}><ModelLabel option={m} /></span>
+            <span class="choices">
+              <button class="pill small" aria-label={`Move ${m.label} up`} title="Move up" disabled={i === 0} onClick={() => move(value, -1)}>↑</button>
+              <button class="pill small" aria-label={`Move ${m.label} down`} title="Move down" disabled={i === order.length - 1} onClick={() => move(value, 1)}>↓</button>
+            </span>
+          </div>
+        );
+      })}
       {error && <div class="kv"><span class="meta">{error}</span></div>}
     </>
   );

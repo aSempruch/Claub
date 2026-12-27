@@ -82,6 +82,9 @@ for (const [phone, size] of phones) for (const scheme of ["dark", "light"] as co
     await page.getByRole("dialog", { name: "Settings" }).locator(".pinned-models").scrollIntoViewIfNeeded();
     await page.waitForTimeout(200);
     await shot("settings-models");
+    await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Reorder" }).tap();
+    await page.waitForTimeout(200);
+    await shot("settings-models-order");
     await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Close" }).first().tap();
     // a new conversation: its header's Back, and the model and effort pills above the message box
     await page.getByRole("button", { name: /^New conversation in / }).first().tap();
