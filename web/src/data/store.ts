@@ -20,6 +20,8 @@ export type Connection =
 export interface LiveTurn {
   turn_id: string;
   items: ActivityItem[];
+  /** The tool calls without a result yet (2.48), the one under way first; the rest may be waiting for it. */
+  running: string[];
   /** The reply as it is written; replaced by the stored message. */
   text: string;
   /** When this client first saw the turn. */
@@ -393,7 +395,7 @@ export class Store {
   applyActivity(f: ActivityFrame): void {
     let turn = this.live.get(f.conversation_id);
     if (!turn || turn.turn_id !== f.turn_id) {
-      turn = { turn_id: f.turn_id, items: [], text: "", seen_at: this.serverNow() };
+      turn = { turn_id: f.turn_id, items: [], running: [], text: "", seen_at: this.serverNow() };
       this.live.set(f.conversation_id, turn);
     }
     if (f.reset) turn.items = [...f.items];
@@ -401,6 +403,7 @@ export class Store {
       const known = new Set(turn.items.map((i) => i.id));
       turn.items = [...turn.items, ...f.items.filter((i) => !known.has(i.id))];
     }
+    turn.running = f.running ?? [];
     // 2.7: steps arrive before the text written after them, so the text held now was narration (an item has it).
     if (f.items.length) turn.text = "";
     this.notify();
@@ -410,7 +413,7 @@ export class Store {
     let turn = this.live.get(f.conversation_id);
     if (!turn || turn.turn_id !== f.turn_id) {
       if (f.status === null) return;
-      turn = { turn_id: f.turn_id, items: [], text: "", seen_at: this.serverNow() };
+      turn = { turn_id: f.turn_id, items: [], running: [], text: "", seen_at: this.serverNow() };
       this.live.set(f.conversation_id, turn);
     }
     turn.status = f.status === null ? null : { text: f.status, phase: f.phase ?? null, progress: f.progress ?? null };
@@ -420,7 +423,7 @@ export class Store {
   applyReplyDelta(f: ReplyDeltaFrame): void {
     let turn = this.live.get(f.conversation_id);
     if (!turn || turn.turn_id !== f.turn_id) {
-      turn = { turn_id: f.turn_id, items: [], text: "", seen_at: this.serverNow() };
+      turn = { turn_id: f.turn_id, items: [], running: [], text: "", seen_at: this.serverNow() };
       this.live.set(f.conversation_id, turn);
     }
     const growing = turn.text !== "";

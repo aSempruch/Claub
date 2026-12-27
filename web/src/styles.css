@@ -385,6 +385,7 @@ button.subagentcard:hover { border-color: var(--accent); }
 .liveitem.changing .step-node { border-color: var(--warning); background: var(--warning); }
 .liveitem.now .step-node { left: 0.5px; top: 7.5px; width: 11px; height: 11px; border: none; background: conic-gradient(#7c83ff, #b57cff, #ff7cc8, #7c83ff); -webkit-mask: radial-gradient(circle, transparent 2.6px, #000 3.2px); mask: radial-gradient(circle, transparent 2.6px, #000 3.2px); animation: spin 1.35s linear infinite; }
 .liveitem.sub.now .step-node { left: 15px; }
+.liveitem.waiting { opacity: .55; }
 
 .step-body { display: flex; align-items: baseline; gap: 6px; padding: 2px 7px; margin-left: -4px; border-radius: 7px; min-width: 0; max-width: 100%; transition: background 120ms ease; }
 .liveitem:hover .step-body { background: var(--surface); }

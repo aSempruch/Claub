@@ -54,11 +54,12 @@ function ToolIcon(props: { item: ActivityItem }) {
  * A turn's steps in order along a vertical timeline rail: each narration as readable text (the
  * latest one in full text colour, earlier ones gray), and consecutive tool calls connected on a
  * hairline rail with monochrome category icons, amber nodes for writes, and a live spinning ring
- * + shimmer on the step currently under way. A click on a tool row expands its full detail.
+ * + shimmer on the step currently under way: the first of `running` (2.48), not the last step, which
+ * may only be waiting for it. The others of `running` are dimmed until their turn comes. A click on a tool row expands its full detail.
  * `steers` are messages sent into the turn while it ran: each is drawn where it came in, with its files.
  */
-export function TurnSteps(props: { app: App; items: ActivityItem[]; running?: boolean; steers?: Message[] }) {
-  const { items, running } = props;
+export function TurnSteps(props: { app: App; items: ActivityItem[]; running?: string[]; steers?: Message[] }) {
+  const { items, running = [] } = props;
   let latest = -1;
   items.forEach((item, i) => { if (item.kind === "narration") latest = i; });
   const entries = withSteers(items, props.steers ?? []);
@@ -76,21 +77,22 @@ export function TurnSteps(props: { app: App; items: ActivityItem[]; running?: bo
         const { item, index: i } = entry;
         return item.kind === "narration"
           ? <div class={"step-narration" + (i === latest ? " latest" : "")} key={item.id}><Markdown app={props.app} text={(item.text ?? "").trim()} /></div>
-          : <ToolStep key={item.id} item={item} now={!!running && i === items.length - 1} railTop={isTool(e - 1)} railBot={isTool(e + 1)} />;
+          : <ToolStep key={item.id} item={item} now={item.id === running[0]} waiting={running.indexOf(item.id) > 0} railTop={isTool(e - 1)} railBot={isTool(e + 1)} />;
       })}
     </div>
   );
 }
 
-function ToolStep(props: { item: ActivityItem; now: boolean; railTop: boolean; railBot: boolean }) {
+function ToolStep(props: { item: ActivityItem; now: boolean; waiting: boolean; railTop: boolean; railBot: boolean }) {
   const [whole, setWhole] = useState(false);
-  const { item, now, railTop, railBot } = props;
+  const { item, now, waiting, railTop, railBot } = props;
   const line = activityLine(item);
   const cls = "liveitem"
     + (item.subagent ? " sub" : "")
     + (railTop ? " rail-top" : "")
     + (railBot ? " rail-bot" : "")
     + (whole ? " whole" : "")
+    + (waiting ? " waiting" : "")
     + (now ? " now" : item.changing ? " changing" : "");
   return (
     <div class={cls} title={whole ? "Shorten" : "Show all of it"} onClick={(e) => { e.stopPropagation(); setWhole(!whole); }}>
@@ -140,14 +142,16 @@ export function LiveTurn(props: { app: App; convId: string; waiting: ConvRow[] }
   if (!liveTurnShown(conv, turn)) return null;
   const steps = turn?.items ?? [];
   const steers = inlineSteers(app.store.messages.get(props.convId) ?? [], conv, turn);
-  const hidden = all ? 0 : Math.max(0, steps.length - LIVE_STEPS);
   const writing = !!turn?.text;
   const state = conv.run === "queued" ? "queued" : writing ? "writing" : "working";
   const since = conv.run_started_at ?? null;
   const statusLabel = state === "working" && since !== null ? `working · ${elapsed(app.store.serverNow() - since)}` : state;
-  const entries = withSteers(steps.slice(hidden), steers);
-  const lastEntry = entries[entries.length - 1];
-  const toolActive = state === "working" && lastEntry?.kind === "item" && lastEntry.item.kind === "tool";
+  const running = state === "working" ? turn?.running ?? [] : [];
+  // The step under way never folds away, however many calls were made after it.
+  const current = steps.findIndex((item) => item.id === running[0]);
+  const toolActive = current >= 0;
+  const latest = Math.max(0, steps.length - LIVE_STEPS);
+  const hidden = all ? 0 : toolActive ? Math.min(latest, current) : latest;
   // A local model's server says what the turn waits on (2.42): it replaces "Thinking…", and shows while text streams too.
   const waitingOn = state !== "queued" ? turn?.status ?? null : null;
   const showFrontier = state === "queued" || (state === "working" && !toolActive) || !!waitingOn;
@@ -156,7 +160,7 @@ export function LiveTurn(props: { app: App; convId: string; waiting: ConvRow[] }
       {(steps.length > 0 || steers.length > 0 || props.waiting.length > 0) && (
         <div class="livesteps">
           {hidden > 0 && <button class="earlier" onClick={(e) => { e.stopPropagation(); setAll(true); }}>{hidden} earlier step{hidden === 1 ? "" : "s"}</button>}
-          <TurnSteps app={app} items={steps.slice(hidden)} steers={steers} running={state === "working"} />
+          <TurnSteps app={app} items={steps.slice(hidden)} steers={steers} running={running} />
           {props.waiting.map((w) => w.kind === "dictating" && <DictatingRow key={w.key} text={w.text} typed={w.typed} step />)}
         </div>
       )}

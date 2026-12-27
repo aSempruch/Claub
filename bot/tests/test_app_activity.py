@@ -179,6 +179,37 @@ def test_a_step_reaches_the_socket_before_the_text_written_after_it() -> None:
         v2_valid("ServerFrame", frame)
 
 
+def test_frames_name_the_call_under_way_not_the_last_one_made() -> None:
+    """2.48: calls made together run one after another; the last one listed may only be waiting (2026-12-27: a schedules
+    call looked stuck for 74 s behind a slow script)."""
+    from claude_assistant.app_activity import LiveTurn
+    from claude_assistant.turn_events import ToolDone, ToolUse
+
+    frames: list[dict] = []
+    live = LiveTurn(type("Hub", (), {"ephemeral": staticmethod(frames.append)})(), "c_1")
+    live.turn(7)
+    live.show(ToolUse("mcp__sandbox__run", {"command": "sleep 70"}, id="t1"))
+    live.show(ToolUse("mcp__schedules__list_schedules", {}, id="t2"))
+    live.flush()
+    assert frames[-1]["running"] == ["a_1", "a_2"]
+    live.show(ToolDone("t1"))
+    live.flush()
+    assert (frames[-1]["items"], frames[-1]["running"]) == ([], ["a_2"])
+    assert live.reset_frame()["running"] == ["a_2"]
+    live.show(ToolDone("t2"))
+    live.show(ToolDone("unknown"))
+    live.flush()
+    live.flush()
+    assert frames[-1]["running"] == [] and len(frames) == 3
+    # A subagent's call is what runs, not the call that started the subagent.
+    live.show(ToolUse("Agent", {}, id="t3"))
+    live.show(ToolUse("Grep", {"pattern": "x"}, True, id="t4"))
+    live.flush()
+    assert frames[-1]["running"] == ["a_4", "a_3"]
+    for frame in frames:
+        v2_valid("ServerFrame", frame)
+
+
 def test_a_remote_workspace_call_is_drawn_as_the_builtin_it_mirrors_on_its_workspace() -> None:
     """remote-workspace tools look like Bash, Read, Edit… with the workspace they run on, not as MCP calls."""
     from claude_assistant.turn_events import ToolInfo, tool_info

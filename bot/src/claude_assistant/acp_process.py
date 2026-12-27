@@ -44,7 +44,7 @@ from .remote import Remote, redact_secrets, remote_command, ssh_env
 from .local_llm import progressing as local_progressing
 from .local_llm import stall_cause
 from .secret_requests import waiting as secret_waiting
-from .turn_events import Narration, OnEvent, TextDelta, ToolUse, TurnResult
+from .turn_events import Narration, OnEvent, TextDelta, ToolDone, ToolUse, TurnResult
 
 log = logging.getLogger(__name__)
 
@@ -184,13 +184,16 @@ class _AcpTurn:
                     self._unshown[call_id] = upd
                 else:
                     self._show_tool(upd)
+                    if status in ("completed", "failed"):
+                        _emit(self.on_event, ToolDone(call_id))
             elif call_id:
                 first = self._unshown.get(call_id)
                 if first is not None and (_has_input(upd) or status in ("completed", "failed")):
                     del self._unshown[call_id]
                     self._show_tool({**first, **{k: v for k, v in upd.items() if v is not None}})
-                if status in ("completed", "failed"):
+                if status in ("completed", "failed") and call_id in self.running_tools:
                     self.running_tools.discard(call_id)
+                    _emit(self.on_event, ToolDone(call_id))
         elif kind == "compaction_update":
             self.compaction_status = upd.get("status")
         elif kind == "usage_update":
@@ -203,7 +206,7 @@ class _AcpTurn:
 
     def _show_tool(self, upd: Mapping[str, Any]) -> None:
         tool_name, tool_input = normalize_acp_tool_call(upd)
-        _emit(self.on_event, ToolUse(tool_name, tool_input, subagent=False))
+        _emit(self.on_event, ToolUse(tool_name, tool_input, subagent=False, id=str(upd.get("toolCallId") or "")))
 
     def finish(self, *, limited: bool = False, limit_resets: float | None = None) -> TurnResult:
         for upd in list(self._unshown.values()):  # calls whose arguments never came: shown as they were

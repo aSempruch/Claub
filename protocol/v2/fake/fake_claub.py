@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 47}
+PROTOCOL = {"major": 2, "minor": 48}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
@@ -218,6 +218,7 @@ class Turn:
         # Steered messages not taken in yet (2.37 ``waiting``): until the reply is written.
         self.steered: list[str] = []
         self.items: list[dict] = []
+        self.running: list[str] = []  # the calls without a result yet, the one under way first (2.48)
         self.task: asyncio.Task | None = None
 
 
@@ -771,10 +772,18 @@ class State:
                     if a.get("remote"):  # a remote-workspace call (2.28)
                         item["remote"] = a["remote"]
                 turn.items.append(item)
+                if not a.get("queued"):  # a queued call was made with the one before it, and waits for it
+                    turn.running = []
+                if item["kind"] == "tool":
+                    turn.running.append(item["id"])
                 self.ephemeral({"type": "activity", "conversation_id": conv["id"], "turn_id": turn.id,
-                                "items": [item], "reset": False})
+                                "items": [item], "reset": False, "running": list(turn.running)})
                 await asyncio.sleep(run_s * 0.5 / len(acts))
             await asyncio.sleep(run_s * 0.2)
+            if turn.running:
+                turn.running = []
+                self.ephemeral({"type": "activity", "conversation_id": conv["id"], "turn_id": turn.id,
+                                "items": [], "reset": False, "running": []})
             outcome = script.get("outcome", "reply")
             reply = script.get("text") or "echo: " + "\n".join(turn.inputs)
             if turn.steered:  # the reply takes them in
@@ -1211,7 +1220,7 @@ async def events_ws(request: web.Request) -> web.StreamResponse:
         for turn in list(s.turns.values()):
             if turn.state == "running":
                 await ws.send_json({"type": "activity", "conversation_id": turn.conv_id, "turn_id": turn.id,
-                                    "items": turn.items[-50:], "reset": True})
+                                    "items": turn.items[-50:], "reset": True, "running": list(turn.running)})
         writer = s.spawn(events_writer(s, sock))
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:

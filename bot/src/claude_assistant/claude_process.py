@@ -62,7 +62,7 @@ from .remote import (
 from .local_llm import progressing as local_progressing
 from .local_llm import stall_cause
 from .secret_requests import waiting as secret_waiting
-from .turn_events import Narration, OnEvent, TextDelta, ToolUse, TurnEvent, TurnResult
+from .turn_events import Narration, OnEvent, TextDelta, ToolDone, ToolUse, TurnEvent, TurnResult
 from .usage_limit import LimitWatch
 
 log = logging.getLogger(__name__)
@@ -378,13 +378,16 @@ class _Turn:
                     if self.held and main_chain:
                         self._narrate()
                     _emit(self.on_event, ToolUse(block.get("name") or "tool", block.get("input") or {},
-                                                 not main_chain))
+                                                 not main_chain, str(block.get("id") or "")))
             # Context size is whatever the *latest* main-chain call carried.
             # Subagent messages (parent_tool_use_id set) have their own
             # context and would misreport ours, so they're skipped.
             if main_chain and msg.get("usage"):
                 self.last_usage = msg["usage"]
                 self.last_model = msg.get("model")
+        elif event.get("type") == "user":
+            for call in _tool_calls(event)[1]:
+                _emit(self.on_event, ToolDone(call))
 
         if not self.process._is_result_event(event):
             return None

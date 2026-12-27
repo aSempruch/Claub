@@ -27,7 +27,7 @@ describe("steered messages among a turn's steps", () => {
       message("m3", "c1", 3, { role: "user", steered: true, turn_id: "u0" }),
     ];
     const running = conversation("c1", "main", { run: "running", turn_id: "u1" });
-    const live = { turn_id: "u1", items: [], text: "", seen_at: 0 };
+    const live = { turn_id: "u1", items: [], running: [], text: "", seen_at: 0 };
     expect(inlineSteers(list, running, live).map((m) => m.id)).toEqual(["m2"]);
     expect(inlineSteers(list, running, undefined)).toEqual([]);
     expect(inlineSteers(list, conversation("c1", "main", { run: "idle" }), live)).toEqual([]);

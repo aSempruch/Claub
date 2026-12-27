@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 47
+    "minor": 48
   },
   "$defs": {
     "Step": {
@@ -2300,6 +2300,13 @@
         "reset": {
           "description": "Replaces what the client holds for this turn.",
           "type": "boolean"
+        },
+        "running": {
+          "description": "The ids of the turn's tool calls that have no result yet, the one under way first; it replaces what the client held. Calls made together may run one after another, so the ones after the first may be waiting for it: mark the first as running, not the last item. Empty while the agent thinks. A frame with no items only updates this. Optional (added in 2.48).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [

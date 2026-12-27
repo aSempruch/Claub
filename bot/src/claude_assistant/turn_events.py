@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -55,11 +55,21 @@ class TextDelta:
 
 @dataclass(frozen=True)
 class ToolUse:
-    """A tool call, as the agent makes it; ``subagent`` when a subagent made it."""
+    """A tool call, as the agent makes it; ``subagent`` when a subagent made it. ``id`` is the one its ``ToolDone``
+    names, empty when the process does not say when it ends."""
 
     name: str
     input: dict
     subagent: bool = False
+    id: str = field(default="", compare=False)
+
+
+@dataclass(frozen=True)
+class ToolDone:
+    """The tool call *id* has its result. Calls made together may run one after another, so a call can wait long
+    after its ``ToolUse``."""
+
+    id: str
 
 
 @dataclass(frozen=True)
@@ -69,7 +79,7 @@ class Narration:
     text: str
 
 
-TurnEvent = TextDelta | ToolUse | Narration
+TurnEvent = TextDelta | ToolUse | ToolDone | Narration
 OnEvent = Callable[[TurnEvent], None]
 
 

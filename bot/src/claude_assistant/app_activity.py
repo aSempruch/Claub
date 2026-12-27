@@ -11,9 +11,11 @@ that connects mid-turn (``reset``), and sends the text as it is written
 as ``reply_delta`` chunks (markers removed). Items still pending are sent
 before the next chunk, so a frame that adds items always comes before the
 text written after them: clients drop the live text they hold when one
-arrives (protocol 2.7; that text is now a narration item, or scratch). The
-stored message replaces the chunks; the items end in the turn's activity
-notice.
+arrives (protocol 2.7; that text is now a narration item, or scratch). Every
+frame names the calls that have no result yet (``running``, 2.48), so a
+client marks the call under way and not the last one made, which may only be
+waiting for it. The stored message replaces the chunks; the items end in the
+turn's activity notice.
 """
 from __future__ import annotations
 
@@ -25,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from claude_assistant.speech import MarkerFilter
-from claude_assistant.turn_events import Narration, TextDelta, ToolUse, TurnEvent, tool_info
+from claude_assistant.turn_events import Narration, TextDelta, ToolDone, ToolUse, TurnEvent, tool_info
 
 INTERVAL_S = 1.5
 KEEP = 50
@@ -65,6 +67,8 @@ class LiveTurn:
         self.turn_id: str | None = None
         self.items: list[dict] = []
         self._pending: list[dict] = []
+        self._unfinished: dict[str, dict] = {}  # calls without a result yet, by the agent's id, oldest first
+        self._told: list[str] = []  # the ``running`` last sent
         self._flusher: asyncio.Task | None = None
         self._markers = MarkerFilter()
         self.written = ""  # the reply so far, markers removed (the last WRITTEN_KEEP characters)
@@ -79,7 +83,13 @@ class LiveTurn:
     def show(self, event: TurnEvent) -> None:
         """A turn event: a tool call or narration becomes an item, text a chunk of the reply."""
         if isinstance(event, ToolUse):
-            self._add(activity_item(len(self.items) + 1, event.name, event.input, event.subagent, self.workspace))
+            item = activity_item(len(self.items) + 1, event.name, event.input, event.subagent, self.workspace)
+            if event.id:
+                self._unfinished[event.id] = item
+            self._add(item)
+        elif isinstance(event, ToolDone):
+            if self._unfinished.pop(event.id, None) is not None:
+                self._flush_soon()
         elif isinstance(event, Narration):
             if event.text.strip():
                 self._add(narration_item(len(self.items) + 1, event.text))
@@ -122,6 +132,15 @@ class LiveTurn:
     def _add(self, item: dict) -> None:
         self.items.append(item)
         self._pending.append(item)
+        self._flush_soon()
+
+    @property
+    def running(self) -> list[str]:
+        """The items of the calls without a result, the one under way first: the oldest, but a subagent's before the
+        call that started the subagent."""
+        return [i["id"] for i in sorted(self._unfinished.values(), key=lambda i: not i["subagent"])]
+
+    def _flush_soon(self) -> None:
         if self._flusher is None or self._flusher.done():
             with contextlib.suppress(RuntimeError):  # no running loop: flushed at close
                 self._flusher = asyncio.get_running_loop().create_task(self._flush_later())
@@ -131,17 +150,19 @@ class LiveTurn:
         self.flush()
 
     def flush(self) -> None:
-        if self._pending and self.turn_id:
-            items, self._pending = self._pending, []
+        running = self.running
+        if (self._pending or running != self._told) and self.turn_id:
+            items, self._pending, self._told = self._pending, [], running
             self.hub.ephemeral({"type": "activity", "conversation_id": self.conversation_id,
-                                "turn_id": self.turn_id, "items": items, "reset": False})
+                                "turn_id": self.turn_id, "items": items, "reset": False,
+                                "running": running})
 
     def reset_frame(self) -> dict | None:
         """What a socket that joins now is sent after ``caught_up``: the last items, replacing what it holds."""
         if not self.turn_id:
             return None
         return {"type": "activity", "conversation_id": self.conversation_id, "turn_id": self.turn_id,
-                "items": self.items[-KEEP:], "reset": True}
+                "items": self.items[-KEEP:], "reset": True, "running": self.running}
 
     @property
     def summary(self) -> str:

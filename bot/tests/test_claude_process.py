@@ -520,6 +520,22 @@ class TestReadUntilResult:
         assert "Checking." in result.text
 
     @pytest.mark.asyncio
+    async def test_a_tool_result_ends_its_call(self, workspace: Path) -> None:
+        from claude_assistant.turn_events import ToolDone
+
+        lines = [
+            self._block({"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}),
+            self._block({"type": "tool_use", "id": "t2", "name": "Read", "input": {}}),
+            json.dumps({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}}),
+            json.dumps({"type": "result", "result": "Hi"}),
+        ]
+        events: list = []
+        await self._make_proc(workspace, lines)._read_until_result(on_event=events.append)
+        assert events == [ToolUse("Bash", {}), ToolUse("Read", {}), ToolDone("t1")]
+        assert [e.id for e in events] == ["t1", "t2", "t1"]
+
+    @pytest.mark.asyncio
     async def test_failing_tool_consumer_does_not_break_the_reader(self, workspace: Path) -> None:
         lines = [
             json.dumps({"type": "assistant", "message": {"content": [

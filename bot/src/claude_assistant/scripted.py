@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from claude_assistant.turn_events import OnEvent, TextDelta, ToolUse, TurnResult
+from claude_assistant.turn_events import OnEvent, TextDelta, ToolDone, ToolUse, TurnResult
 
 # How long an unscripted turn runs.
 TURN_S = 0.3
@@ -131,9 +131,12 @@ class ScriptedProcess:
         self._inputs = [_said(content)]
         self._interrupted = asyncio.Event()
         try:
-            for item in script.get("activity") or ():
+            for n, item in enumerate(script.get("activity") or ()):
                 if on_event is not None:
-                    on_event(ToolUse(item.get("tool", "Read"), {"file_path": item.get("detail", "")}))
+                    # Each call ends as the next is made; a ``queued`` one was made with the one before it, and waits.
+                    if n and not item.get("queued"):
+                        on_event(ToolDone(f"call_{n - 1}"))
+                    on_event(ToolUse(item.get("tool", "Read"), {"file_path": item.get("detail", "")}, id=f"call_{n}"))
             try:
                 await asyncio.wait_for(self._interrupted.wait(), float(script.get("run_s", TURN_S)))
                 if not self._steered or not self.is_alive:

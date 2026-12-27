@@ -75,6 +75,24 @@ test("everything is reachable with the mouse: fold, open, the row menu, a remind
   await page.keyboard.press("Escape");
 });
 
+test("the call under way is marked, not the last one made, which waits for it", async ({ page }) => {
+  const s = await seedSmall();
+  await open(page, `/#/c/${s.plan.id}`);
+  await expect(row(page, "conv", "Monday: dentist")).toBeVisible();
+  await control.script(s.plan.id, [{ outcome: "reply", text: "ok", run_s: 16, activity: [
+    { tool: "Read", detail: "notes/index.md" }, { tool: "Bash", detail: "python3 slow.py" },
+    { tool: "Grep", detail: "trailer", queued: true }, { tool: "list_schedules", queued: true }] }]);
+  await keys(page, "i");
+  await page.keyboard.type("look it up");
+  await keys(page, "Enter", "Escape");
+  const live = page.locator("[data-live]");
+  await expect(live.locator(".liveitem")).toHaveCount(4, { timeout: 15000 });
+  await expect(live.locator(".liveitem.now")).toHaveText("Bashpython3 slow.py");
+  await expect(live.locator(".liveitem.waiting b")).toHaveText(["Grep", "list_schedules"]);
+  await expect(live.locator("[data-frontier]")).toHaveCount(0);
+  if (process.env.SHOT_WAITING) await live.screenshot({ path: process.env.SHOT_WAITING });
+});
+
 test("a running turn shows its activity and can be stopped; a reply is drawn as Markdown and marked read", async ({ page }) => {
   const s = await seedSmall();
   await open(page, `/#/c/${s.plan.id}`);

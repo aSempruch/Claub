@@ -67,11 +67,17 @@ describe("store", () => {
     expect(s.live.get("c1")!.items.map((i) => i.id)).toEqual(["a1", "a2"]);
     s.applyActivity({ type: "activity", conversation_id: "c1", turn_id: "u1", items: [item("a7")], reset: true });
     expect(s.live.get("c1")!.items.map((i) => i.id)).toEqual(["a7"]);
+    // 2.48: which calls have no result yet, the one under way first; a frame with no items only updates that
+    s.applyActivity({ type: "activity", conversation_id: "c1", turn_id: "u1", items: [item("a8")], reset: false, running: ["a7", "a8"] });
+    expect(s.live.get("c1")!.running).toEqual(["a7", "a8"]);
+    s.applyActivity({ type: "activity", conversation_id: "c1", turn_id: "u1", items: [], reset: false, running: ["a8"] });
+    expect(s.live.get("c1")!.items.map((i) => i.id)).toEqual(["a7", "a8"]);
+    expect(s.live.get("c1")!.running).toEqual(["a8"]);
     s.applyReplyDelta({ type: "reply_delta", conversation_id: "c1", turn_id: "u1", text: "Hel" });
     s.applyReplyDelta({ type: "reply_delta", conversation_id: "c1", turn_id: "u1", text: "lo" });
     expect(s.live.get("c1")!.text).toBe("Hello");
     // 2.7: a step ends the text held (it was narration); what is written after it starts afresh
-    s.applyActivity({ type: "activity", conversation_id: "c1", turn_id: "u1", items: [item("a8")], reset: false });
+    s.applyActivity({ type: "activity", conversation_id: "c1", turn_id: "u1", items: [item("a9")], reset: false });
     expect(s.live.get("c1")!.text).toBe("");
     s.applyReplyDelta({ type: "reply_delta", conversation_id: "c1", turn_id: "u1", text: "Hello" });
     expect(s.live.get("c1")!.text).toBe("Hello");

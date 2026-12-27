@@ -191,7 +191,7 @@ def test_a_tool_call_announced_before_its_input_is_shown_with_it() -> None:
     them in the ``in_progress`` update: the step shows the command, not the bare tool."""
     from claude_assistant.acp_client import AcpUpdate
     from claude_assistant.acp_process import _AcpTurn
-    from claude_assistant.turn_events import ToolUse
+    from claude_assistant.turn_events import ToolDone, ToolUse
 
     events: list = []
     turn = _AcpTurn(object(), events.append)  # type: ignore[arg-type]
@@ -212,6 +212,7 @@ def test_a_tool_call_announced_before_its_input_is_shown_with_it() -> None:
     turn.feed(update(sessionUpdate="tool_call", toolCallId="t3", name="read", status="pending", rawInput={}))
     turn.finish()
     assert events == [ToolUse("bash", {"command": "ls -la", "cwd": "/root"}),
+                      ToolDone("t1"),
                       ToolUse("execute", {"code": "await tools.read({path: 'x'})"}),
                       ToolUse("read", {})]  # never got its input: shown at the end anyway
     assert turn.running_tools == {"t2", "t3"}
