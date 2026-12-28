@@ -1,6 +1,6 @@
 """A running turn's activity and reply, live, for protocol v2 (spec section 5, "Ephemeral frames").
 
-``activity_item`` turns a tool call or a narration (the turn's events,
+``steps.activity_item`` turns a tool call or a narration (the turn's events,
 ``turn_events``) into an ``ActivityItem``: the tool, its MCP server, a label, a
 detail (a path relative to the workspace, a query, a command), whether it
 writes. No markup: clients draw items themselves.
@@ -22,31 +22,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import time
 from pathlib import Path
 from typing import Any
 
 from claude_assistant.speech import MarkerFilter
-from claude_assistant.turn_events import Narration, TextDelta, ToolDone, ToolUse, TurnEvent, tool_info
+from claude_assistant.steps import KEEP, Steps
+from claude_assistant.turn_events import TextDelta, TurnEvent
 
 INTERVAL_S = 1.5
-KEEP = 50
 WRITTEN_KEEP = 4000
-
-
-def activity_item(index: int, name: str, tool_input: Any, subagent: bool, workspace: Path | None = None) -> dict:
-    info = tool_info(name, tool_input, workspace)
-    item = {"id": f"a_{index}", "kind": "tool", "tool": info.tool, "server": info.server, "label": info.label,
-            "detail": info.detail or None, "changing": info.changing, "subagent": bool(subagent),
-            "text": None, "at": time.time()}
-    if info.remote:
-        item["remote"] = info.remote
-    return item
-
-
-def narration_item(index: int, text: str) -> dict:
-    return {"id": f"a_{index}", "kind": "narration", "tool": None, "server": None, "label": None, "detail": None,
-            "changing": False, "subagent": False, "text": text.strip(), "at": time.time()}
 
 
 def summary(items: list[dict]) -> str:
@@ -59,15 +43,14 @@ def summary(items: list[dict]) -> str:
     return f"{len(tools)} step{'s' if len(tools) != 1 else ''}: {shown}"
 
 
-class LiveTurn:
+class LiveTurn(Steps):
     """One running turn of a conversation, as v2's sockets see it (see the module docstring)."""
 
     def __init__(self, hub: Any, conversation_id: str, workspace: Path | None = None) -> None:
-        self.hub, self.conversation_id, self.workspace = hub, conversation_id, workspace
+        super().__init__(workspace)
+        self.hub, self.conversation_id = hub, conversation_id
         self.turn_id: str | None = None
-        self.items: list[dict] = []
         self._pending: list[dict] = []
-        self._unfinished: dict[str, dict] = {}  # calls without a result yet, by the agent's id, oldest first
         self._told: list[str] = []  # the ``running`` last sent
         self._flusher: asyncio.Task | None = None
         self._markers = MarkerFilter()
@@ -82,19 +65,10 @@ class LiveTurn:
 
     def show(self, event: TurnEvent) -> None:
         """A turn event: a tool call or narration becomes an item, text a chunk of the reply."""
-        if isinstance(event, ToolUse):
-            item = activity_item(len(self.items) + 1, event.name, event.input, event.subagent, self.workspace)
-            if event.id:
-                self._unfinished[event.id] = item
-            self._add(item)
-        elif isinstance(event, ToolDone):
-            if self._unfinished.pop(event.id, None) is not None:
-                self._flush_soon()
-        elif isinstance(event, Narration):
-            if event.text.strip():
-                self._add(narration_item(len(self.items) + 1, event.text))
-        elif isinstance(event, TextDelta):
+        if isinstance(event, TextDelta):
             self.text(event.text)
+        else:
+            super().show(event)
 
     def text(self, chunk: str) -> None:
         """A piece of the reply as it is written: sent at once, as a chunk to append."""
@@ -130,15 +104,12 @@ class LiveTurn:
     # --- frames ---
 
     def _add(self, item: dict) -> None:
-        self.items.append(item)
+        super()._add(item)
         self._pending.append(item)
         self._flush_soon()
 
-    @property
-    def running(self) -> list[str]:
-        """The items of the calls without a result, the one under way first: the oldest, but a subagent's before the
-        call that started the subagent."""
-        return [i["id"] for i in sorted(self._unfinished.values(), key=lambda i: not i["subagent"])]
+    def _done(self) -> None:
+        self._flush_soon()
 
     def _flush_soon(self) -> None:
         if self._flusher is None or self._flusher.done():

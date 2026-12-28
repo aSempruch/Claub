@@ -7,7 +7,7 @@ import uuid
 
 import pytest
 
-from claude_assistant.app_activity import activity_item
+from claude_assistant.steps import activity_item
 from tests.fakes import V2Harness, v2_valid
 
 

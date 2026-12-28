@@ -12,7 +12,7 @@ import pytest
 from claude_assistant import phone_calls
 from claude_assistant.features import Phone, default_features
 from claude_assistant.phone_calls import Line, LiveApi, PhoneCalls, PhoneError, dialable, transcript
-from tests.fakes import V2Harness
+from tests.fakes import V2Harness, v2_valid
 
 LINE = {"openai_api_key": "sk-x", "sip_url": "sips:trunk.example.com:5061", "sip_username": "u", "sip_password": "p",
         "number": "+12125550100", "owner": "Alan", "owner_number": "+12125550199"}
@@ -269,3 +269,29 @@ def test_the_instance_has_a_line_only_with_its_credentials(h, tmp_path, monkeypa
     with pytest.raises(ValueError, match="CLAUB_PHONE_CREDENTIALS") as raised:
         Line.load(path)
     assert "sk-secret" not in str(raised.value)
+
+
+def _until(check, timeout: float = 10.0):
+    """*check*'s first true value, asked from outside the loop (it makes requests)."""
+    deadline = time.monotonic() + timeout
+    while not (value := check()):
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.05)
+    return value
+
+
+def test_a_running_call_is_watched_live(h) -> None:
+    cid = _conversation(h)
+    call = _place(h, cid)
+    url = f"/conversations/{cid}/background/{call}"
+    _event(h, {"type": "transport.answered"}, _heard("Tony's, hello?", 1000), *_tool("press_keys", keys="1"),
+           *_tool("ask", question="Is $30 fine?"))
+    _until(lambda: len(h.get(url).json()["lines"]) == 3)
+    view = h.get(url).json()
+    v2_valid("BackgroundView", view)
+    assert view["status"] == "On the line \u00b7 waiting for your answer"
+    assert [(line["speaker"], line["text"]) for line in view["lines"]] == [
+        ("them", "Tony's, hello?"), ("event", "Pressed 1"), ("event", "Asked Alan: Is $30 fine?")]
+    assert h.get(f"/conversations/{_conversation(h)}/background/{call}").status_code == 404
+    _event(h, {"type": "session.closed", "usage": {"seconds": 9}, "reason": "close_requested"})
+    _until(lambda: h.get(url).status_code == 404)

@@ -1,6 +1,6 @@
 // Background tasks (2.12): what a conversation's agent runs on after its turn (a backgrounded command, a
 // background subagent, a monitor). While any runs, the server puts the conversation in the running bucket.
-import type { BackgroundTask, Conversation } from "@protocol";
+import type { BackgroundSpeaker, BackgroundTask, BackgroundView, Conversation } from "@protocol";
 
 /** Its live background tasks, oldest first; none from a server before 2.12. */
 export function backgroundTasks(c: Conversation | undefined | null): BackgroundTask[] {
@@ -24,6 +24,22 @@ export function taskKind(kind: string): string {
     case "phone_call": return "phone call";
     default: return "task";
   }
+}
+
+/** How often an open task's live view (2.51) is read again (ms). */
+export const TASK_REFRESH_MS = 1200;
+
+export const SPEAKER_WORDS: Record<BackgroundSpeaker, string> = { them: "Them", agent: "Assistant", event: "Call" };
+
+/** Whether a live view (2.51) has anything to show: a monitor's, say, has nothing. */
+export function hasLive(v: BackgroundView): boolean {
+  return v.status !== null || v.items.length > 0 || v.output !== null || v.lines.length > 0;
+}
+
+/** Where in a call a line was said: 0:07, 12:30. */
+export function lineTime(at: number): string {
+  const s = Math.max(0, Math.floor(at));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 /** How long a task has run, coarse (it may run for hours): 42s, 12m, 2h 05m. */

@@ -121,6 +121,9 @@ class ScriptedProcess:
         self._set_steered([*self._steered, content])
         return True
 
+    async def task_view(self, task_id: str) -> dict | None:
+        return None
+
     async def send_message(self, content: str, *, raw: bool = False, steerable: bool = False,
                            on_event: OnEvent | None = None) -> TurnResult:
         if raw:

@@ -1,6 +1,6 @@
 // On-demand REST queries and resource operations the screens perform against Claub.
 import type {
-  Conversation, LogEntry, ModelOption, PatchConversationRequest, PatchSettingsRequest, Pin, PinKind, ReminderAction,
+  BackgroundView, Conversation, LogEntry, ModelOption, PatchConversationRequest, PatchSettingsRequest, Pin, PinKind, ReminderAction,
   SecretRequest, SubagentTranscript, Topic, TopicSettings,
 } from "@protocol";
 import { Api, ApiError, NetworkError, uuid, type TextAnswer } from "./api.ts";
@@ -177,6 +177,11 @@ export class Requests {
   /** The whole tree again, after an operation that changes many topics (close, reopen). */
   async refreshTopics(): Promise<void> {
     for (const t of (await this.api.get("/topics", "TopicsResponse")).topics) this.store.applyTopic(t);
+  }
+
+  /** `GET /conversations/{id}/background/{task}` (2.51): what a running background task has done so far. */
+  async backgroundView(conversationId: string, taskId: string): Promise<BackgroundView> {
+    return this.api.get(`/conversations/${encodeURIComponent(conversationId)}/background/${encodeURIComponent(taskId)}`, "BackgroundView");
   }
 
   /** `GET /conversations/{id}/subagents/{subagent}` (2.35): a subagent's card and transcript, read-only. */

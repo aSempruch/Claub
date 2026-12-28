@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable, Container, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Container, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -61,6 +61,8 @@ from .remote import (
 )
 from .local_llm import progressing as local_progressing
 from .local_llm import stall_cause
+from .steps import KEEP, Steps
+from .task_output import TaskOutput
 from .secret_requests import waiting as secret_waiting
 from .turn_events import Narration, OnEvent, TextDelta, ToolDone, ToolUse, TurnEvent, TurnResult
 from .usage_limit import LimitWatch
@@ -142,6 +144,8 @@ def _from_subagent(line: bytes) -> bool:
 # ``task_updated`` patch), then a ``task_updated`` patch with a terminal ``status`` and a ``task_notification``. When
 # one finishes, the CLI runs a turn of its own on its notification (``on_turn_begun``, ``read_own_turn``).
 _TASK_SUBTYPES = ("task_started", "task_updated", "task_notification")
+# The task types that are agents, whose own messages carry the ``parent_tool_use_id`` of the call that started them.
+_AGENT_TASKS = ("local_agent", "remote_agent", "in_process_teammate")
 _TASK_ENDED = ("completed", "failed", "killed", "stopped")
 
 
@@ -160,6 +164,47 @@ def _tool_calls(event: dict) -> tuple[list[str], list[str]]:
         elif event["type"] == "user" and block.get("type") == "tool_result":
             ended.append(str(block.get("tool_use_id")))
     return started, ended
+
+
+def _json_object(line: bytes) -> dict:
+    """*line*'s JSON object; an empty one when it is none."""
+    try:
+        event = json.loads(line)
+    except (ValueError, UnicodeDecodeError):
+        return {}
+    return event if isinstance(event, dict) else {}
+
+
+def _message_events(event: dict) -> Iterator[TurnEvent]:
+    """The turn events of a background agent's whole message *event*: its text, its calls, their results."""
+    content = (event.get("message") or {}).get("content")
+    for block in content if event.get("type") == "assistant" and isinstance(content, list) else ():
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text":
+            yield Narration(str(block.get("text") or ""))
+        elif block.get("type") == "tool_use":
+            yield ToolUse(block.get("name") or "tool", block.get("input") or {}, id=str(block.get("id") or ""))
+    for call in _tool_calls(event)[1]:
+        yield ToolDone(call)
+
+
+# Where the CLI says a backgrounded command's output goes, in the result of the call that started it.
+_OUTPUT_FILE = re.compile(r"(/\S+/tasks/([\w-]+)\.output)\b")
+
+
+def _task_outputs(event: dict) -> Iterator[tuple[str, TaskOutput]]:
+    """The tasks whose output files a main-chain ``user`` *event*'s tool results name."""
+    content = (event.get("message") or {}).get("content")
+    if event.get("type") != "user" or event.get("parent_tool_use_id") or not isinstance(content, list):
+        return
+    for block in content:
+        if isinstance(block, dict) and block.get("type") == "tool_result":
+            text = block.get("content")
+            if isinstance(text, list):
+                text = " ".join(str(part.get("text") or "") for part in text if isinstance(part, dict))
+            if found := _OUTPUT_FILE.search(text if isinstance(text, str) else ""):
+                yield found[2], TaskOutput(found[1], str(block.get("tool_use_id")))
 
 
 def _task_event(line: bytes) -> dict | None:
@@ -609,6 +654,11 @@ class AgentProcess:
         self._background: dict[str, BackgroundTask] = {}
         self._foreground: dict[str, BackgroundTask] = {}
         self.on_background: Callable[[list[BackgroundTask]], None] | None = None
+        # What the apps show of a background task while it runs (``task_view``): the tool call that started each, what
+        # each background agent did so far by that call, and where the CLI writes each command's output.
+        self._task_calls: dict[str, str] = {}
+        self._task_steps: dict[str, Steps] = {}
+        self._task_outputs: dict[str, TaskOutput] = {}
         # The ``description`` and whole command or prompt of its recent tool calls, by tool use id
         # (``_tool_descriptions``): a task's ``task_started`` follows the call that started it. Only the last few are kept.
         self._call_descriptions: dict[str, tuple[str | None, str | None]] = {}
@@ -628,9 +678,14 @@ class AgentProcess:
             task = BackgroundTask(task_id, described or _short_label(own or str(event.get("task_type") or "task")),
                                   str(event.get("task_type") or "task"), time.time(), detail or _task_detail(own))
             (self._background if event.get("is_backgrounded") else self._foreground)[task_id] = task
+            self._task_calls[task_id] = call = str(event.get("tool_use_id") or "")
+            if call and task.kind in _AGENT_TASKS:
+                self._task_steps[call] = Steps(self.cwd)
         elif subtype == "task_notification" or (event.get("patch") or {}).get("status") in _TASK_ENDED:
             self._background.pop(task_id, None)
             self._foreground.pop(task_id, None)
+            self._task_steps.pop(self._task_calls.pop(task_id, ""), None)
+            self._task_outputs.pop(task_id, None)
         elif (event.get("patch") or {}).get("is_backgrounded") and task_id in self._foreground:
             self._background[task_id] = self._foreground.pop(task_id)
         else:
@@ -641,9 +696,40 @@ class AgentProcess:
     def _end_tasks(self) -> None:
         """Its output ended: whatever it ran in the background ended with it."""
         self._foreground.clear()
+        for kept in (self._task_calls, self._task_steps, self._task_outputs):
+            kept.clear()
         if self._background:
             self._background.clear()
             self._tell_background()
+
+    def _show_task(self, line: bytes) -> None:
+        """Follow what a stdout *line* says of a running task: a background agent's own message (its steps), or the
+        result of the call that started a command (the file its output goes to)."""
+        if self._task_steps and b'"parent_tool_use_id"' in line:
+            event = _json_object(line)
+            if (steps := self._task_steps.get(str(event.get("parent_tool_use_id")))) is not None:
+                for shown in _message_events(event):
+                    steps.show(shown)
+                return
+        if b'.output' in line and b'"tool_result"' in line:
+            for task_id, output in _task_outputs(_json_object(line)):
+                # Only the result of the call that started the task names its file: any other text may say anything.
+                if self._task_calls.get(task_id) not in (None, output.call):
+                    continue
+                self._task_outputs[task_id] = output
+                while len(self._task_outputs) > 64:
+                    del self._task_outputs[next(iter(self._task_outputs))]
+
+    async def task_view(self, task_id: str) -> dict | None:
+        """What background task *task_id* has done so far: ``items`` and ``running`` (``Steps``) of an agent, or the
+        end of a command's ``output``; None when it does not run (any more)."""
+        if task_id not in self._background:
+            return None
+        call = self._task_calls.get(task_id, "")
+        if (steps := self._task_steps.get(call)) is not None:
+            return {"items": steps.items[-KEEP:], "running": steps.running}
+        output = self._task_outputs.get(task_id)
+        return {"output": await output.tail(self.remote) if output is not None and output.call == call else None}
 
     def _tell_background(self) -> None:
         log.info("Agent %s has %d background task(s)", self.agent_name, len(self._background))
@@ -1212,6 +1298,8 @@ class AgentProcess:
         What a background subagent writes between turns is dropped: the next turn would take it for its own."""
         try:
             while line := await stdout.readline():
+                if lines is self._lines:
+                    self._show_task(line)
                 if not self._lock.locked() and not lines.holds_turn() and _from_subagent(line):
                     continue
                 lines.put(line)

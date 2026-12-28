@@ -223,6 +223,18 @@ for (const [phone, size] of phones) for (const scheme of ["dark", "light"] as co
     await shot("notices");
     await control.background(conv.id, [{ id: "b1", description: "npm run dev -- --host 0.0.0.0 --port 5188", kind: "local_bash", started_at: now - 725 },
       { id: "b2", description: "Read the last hour of logs", kind: "local_agent", started_at: now - 30 }]);
+    await control.background(conv.id, [{ id: "p1", description: "Phone call to Tony's Pizza", kind: "phone_call", started_at: now - 48, detail: "Order a large pepperoni for pickup at 6:30 under Alan; up to $30." }]);
+    await control.backgroundView(conv.id, "p1", { status: "On the line · waiting for your answer", lines: [
+      { speaker: "event", text: "Pressed 1", at: 6 },
+      { speaker: "them", text: "Tony's Pizza, how can I help you?", at: 12 },
+      { speaker: "agent", text: "Hi, I'm calling for Alan. Could I get a large pepperoni for pickup around six thirty?", at: 15 },
+      { speaker: "them", text: "Sure. With the new prices that's thirty-four dollars, is that okay?", at: 24 },
+      { speaker: "event", text: "Asked Alan: It's $34, not $30. Is that OK?", at: 28 }] });
+    await page.locator(".bgtask", { hasText: "Tony's" }).tap();
+    await expect(page.locator(".bglive .callline")).toHaveCount(3);
+    await shot("phone-call-live");
+    await control.background(conv.id, [{ id: "b1", description: "npm run dev -- --host 0.0.0.0 --port 5188", kind: "local_bash", started_at: now - 725 },
+      { id: "b2", description: "Read the last hour of logs", kind: "local_agent", started_at: now - 30 }]);
     await control.secret(conv.id, "The deploy token for the release", "To push the release tag to the repository. The token needs the contents scope.");
     await expect(page.locator("[data-secret-dock]")).toBeVisible();
     await shot("docked");

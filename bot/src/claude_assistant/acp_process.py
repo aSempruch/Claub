@@ -527,6 +527,9 @@ class AcpAgentProcess:
     def background(self) -> list[BackgroundTask]:
         return []
 
+    async def task_view(self, task_id: str) -> dict | None:
+        return None
+
     @property
     def busy(self) -> bool:
         return self._lock.locked()

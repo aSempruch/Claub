@@ -121,14 +121,14 @@ class AppV2:
         """``Server.capabilities``: ``route``, ``top_level`` and ``instructions``; ``webpush`` when the instance has
         its Web Push key; ``calls``, ``ask`` and ``speech`` (2.31) when the deployment names a voice server; ``dictate`` and
         ``dictate_resume`` (2.11) and ``dictate_marks`` (2.25) when it names the speech server's dictation or claub-stt
-        (``dictation.available``); ``prepare`` (2.33)
+        (``dictation.available``); ``prepare`` (2.33) and ``background_view`` (2.51)
         always."""
         from claude_assistant.dictation import available  # noqa: PLC0415 (the speech stack, as for QuickQuestion)
 
         webpush = {"webpush"} if self.connector.webpush is not None else set()
         voice = {"calls", "ask", "speech"} if (os.environ.get("CLAUB_VOICE_SERVER_URL") or "").strip() else set()
         dictate = {"dictate", "dictate_resume", "dictate_marks"} if available() else set()
-        return sorted({"instructions", "prepare", "route", "subagents", "top_level", *webpush, *voice, *dictate})
+        return sorted({"background_view", "instructions", "prepare", "route", "subagents", "top_level", *webpush, *voice, *dictate})
 
     def _push(self) -> dict[str, str]:
         return self.connector.notifications.health()
@@ -223,6 +223,7 @@ class AppV2:
             route("/conversations/{id}/compact", self.conversations.compact, ["POST"]),
             route("/conversations/{id}/read", self.conversations.read, ["POST"]),
             route("/conversations/{id}/unread", self.conversations.unread, ["POST"]),
+            route("/conversations/{id}/background/{task}", self.conversations.background, ["GET"]),
             route("/conversations/{id}/subagents", self.conversations.subagents, ["GET"]),
             route("/conversations/{id}/subagents/{subagent}", self.conversations.subagent, ["GET"]),
             route("/devices", self.devices.list, ["GET"]),

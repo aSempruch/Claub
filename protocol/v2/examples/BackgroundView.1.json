@@ -1,0 +1,18 @@
+{
+  "status": "On the line",
+  "items": [],
+  "running": [],
+  "output": null,
+  "lines": [
+    {
+      "speaker": "them",
+      "text": "Tony's Pizza, how can I help you?",
+      "at": 2.4
+    },
+    {
+      "speaker": "event",
+      "text": "Pressed 1",
+      "at": 4.0
+    }
+  ]
+}

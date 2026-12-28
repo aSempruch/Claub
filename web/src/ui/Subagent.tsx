@@ -11,6 +11,7 @@ import type { App } from "./app.ts";
 import { useApp, useTick } from "./hooks.ts";
 import { Agents, ModelMark } from "./icons.tsx";
 import { Markdown } from "./parts.tsx";
+import { TaskLive } from "./TaskLive.tsx";
 
 /** Opens a subagent's transcript over the page, when the server can read one. */
 export function openSubagent(app: App, convId: string, subagentId: string): void {
@@ -121,6 +122,7 @@ export function SubagentTranscriptView(props: { convId: string; subagentId: stri
                 {m.role === "user" ? <div class="bubble">{m.text}</div> : <Markdown app={app} text={m.text} />}
               </div>
             ))}
+          {card?.status === "running" && <TaskLive app={app} convId={convId} task={{ id: subagentId, kind: "subagent" }} />}
           {!gone && data !== null && error && <div class="empty">{error}</div>}
         </div>
         <div class="dialogfoot">

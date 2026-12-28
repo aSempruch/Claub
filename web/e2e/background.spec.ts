@@ -48,3 +48,28 @@ test("a background task expands to show its whole command", async ({ page }) => 
   await strip.locator(".bgtask").click();
   await expect(strip.locator(".bgfull")).toHaveCount(0);
 });
+
+// 2.51: an open task shows what it does, live: a call's transcript, an agent's steps, a command's output.
+test("an open background task shows what it does as it happens", async ({ page }) => {
+  const { plan } = await seedSmall();
+  const task = (id: string, kind: string) => ({ id, description: `The ${id}`, kind, started_at: Date.now() / 1000 - 5, detail: "What it is for" });
+  await control.background(plan.id, [task("call", "phone_call"), task("agent", "local_agent"), task("build", "local_bash")]);
+  await control.backgroundView(plan.id, "call", { status: "On the line", lines: [{ speaker: "them", text: "Hello?", at: 2 }] });
+  await control.backgroundView(plan.id, "build", { output: "12 passed" });
+  const item = { id: "a_1", kind: "tool", tool: "Bash", server: null, label: "Bash", detail: "make test", changing: false, subagent: false, text: null, at: 1 };
+  await control.backgroundView(plan.id, "agent", { items: [item], running: ["a_1"] });
+  await open(page, `/#/c/${plan.id}`);
+  const strip = page.getByRole("status", { name: "Running in the background" });
+  const live = strip.locator(".bglive");
+  await strip.locator(".bgtask", { hasText: "The call" }).click();
+  await expect(live.locator(".callline")).toHaveText(["Them · 0:02Hello?"]);
+  await expect(live.locator(".livestatus")).toHaveText("On the line");
+  await control.backgroundView(plan.id, "call", { status: "On the line", lines: [{ speaker: "them", text: "Hello?", at: 2 }, { speaker: "agent", text: "Hi there.", at: 4 }] });
+  await expect(live.locator(".callline")).toHaveCount(2);
+  await strip.locator(".bgtask", { hasText: "The agent" }).click();
+  await expect(live.locator(".liveitem.now")).toContainText("make test");
+  await strip.locator(".bgtask", { hasText: "The build" }).click();
+  await expect(live.locator("pre")).toHaveText("12 passed");
+  await control.background(plan.id, []);
+  await expect(strip).toHaveCount(0);
+});

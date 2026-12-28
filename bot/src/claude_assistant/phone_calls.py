@@ -51,6 +51,10 @@ GOODBYE_S = 4
 APPEND_CHARS = 1500
 MESSAGE_CHARS = 1000  # an agent's message, which goes with a question or an instruction around it
 BACKGROUND_KIND = "phone_call"
+# Who says a transcript's turn, and the name for what the call itself did (keys pressed, a question asked).
+THEM, ASSISTANT, EVENT = "Them", "Assistant", "Call"
+SPEAKERS = {THEM: "them", ASSISTANT: "agent", EVENT: "event"}  # the protocol's ``BackgroundSpeaker``
+STATUS_WORDS = {"dialing": "Dialing", "ringing": "Ringing", "in progress": "On the line"}
 RECENT = 20
 
 PROMPT = """You are a personal assistant making a phone call for {owner}{say}. You placed this call. The person you hear is, or works at: {who}.
@@ -142,12 +146,13 @@ def dialable(number: str) -> str:
     return "+" + digits
 
 
-def transcript(parts: list[tuple[str, int, int, str]]) -> str:
-    """Both sides' fragments ``(who, start_ms, end_ms, text)`` joined into turns, in the order they began."""
+def turns_of(parts: list[tuple[str, int, int, str]]) -> list[tuple[str, int, str]]:
+    """Both sides' fragments ``(who, start_ms, end_ms, text)`` joined into turns ``(who, start_ms, text)``, in the
+    order they began. What the call itself did (``EVENT``) is a turn of its own."""
     turns: list[list] = []
     last: dict[str, list] = {}
     for who, start, end, text in sorted(parts, key=lambda p: p[1]):
-        turn = last.get(who)
+        turn = last.get(who) if who != EVENT else None
         gap = start - turn[2] if turn else 0
         if turn and gap < (1500 if turns[-1] is turn else 300):
             turn[2] = max(end, turn[2])
@@ -156,8 +161,12 @@ def transcript(parts: list[tuple[str, int, int, str]]) -> str:
             turn = [who, start, end, text]
             turns.append(turn)
             last[who] = turn
-    return "\n".join(f"[{s // 60000}:{s // 1000 % 60:02d}] {who}: {' '.join(text.split())}"
-                     for who, s, _, text in turns if text.strip())
+    return [(who, start, " ".join(text.split())) for who, start, _, text in turns if text.strip()]
+
+
+def transcript(parts: list[tuple[str, int, int, str]]) -> str:
+    """The turns of *parts* as lines of text, for the agent."""
+    return "\n".join(f"[{s // 60000}:{s // 1000 % 60:02d}] {who}: {text}" for who, s, text in turns_of(parts))
 
 
 def _tool(name: str, description: str, **props: str) -> dict:
@@ -272,6 +281,19 @@ class Call:
     def transcript(self) -> str:
         return transcript(self._parts)
 
+    def view(self) -> dict:
+        """The call as it goes, for who watches it (``AgentRuntime.extra_views``)."""
+        status = STATUS_WORDS.get(self.status, self.status.capitalize())
+        if any(not answer.done() for answer in self.questions.values()):
+            status += " · waiting for your answer"
+        return {"status": status, "lines": [{"speaker": SPEAKERS[who], "text": text, "at": start / 1000}
+                                            for who, start, text in turns_of(self._parts)]}
+
+    def _did(self, what: str) -> None:
+        """Something the call itself did goes into the transcript after what was said so far."""
+        at = max((end for _, _, end, _ in self._parts), default=0)
+        self._parts.append((EVENT, at, at, what))
+
     def to_json(self) -> dict:
         return {"call_id": self.id, "to": self.to, "who": self.who, "status": self.status,
                 "started_at": round(self.started_at), "seconds": round(self.seconds),
@@ -350,7 +372,7 @@ class Call:
         """Handle one event; True when the call is over."""
         kind = event.get("type")
         if kind in ("session.input_transcript.delta", "session.output_transcript.delta"):
-            self._parts.append(("Them" if "input" in kind else "Assistant", event["start_ms"], event["end_ms"],
+            self._parts.append((THEM if "input" in kind else ASSISTANT, event["start_ms"], event["end_ms"],
                                 event["delta"]))
         elif kind == "transport.ringing" and self.status == "dialing":
             self.status = "ringing"
@@ -395,6 +417,7 @@ class Call:
             for key in keys:
                 await self._send({"type": "transport.dtmf.send", "event": key})
                 await asyncio.sleep(0.3)
+            self._did(f"Pressed {keys}")
             return f"pressed {keys}"
         if name == "hang_up":
             self.hangup_reason = args["reason"]
@@ -402,6 +425,7 @@ class Call:
             return "hanging up in a few seconds; say nothing more"
         if name == "ask":
             self._asked += 1
+            self._did(f"Asked {self._line.owner}: {args['question']}")
             self.questions[self._asked] = asyncio.get_running_loop().create_future()
             self._background(self._ask(self._asked, args["question"]))
             return "sent; the answer arrives in a minute or two. Ask them to hold on briefly."
@@ -428,10 +452,12 @@ class Call:
         waiting = [future for _, future in sorted(self.questions.items()) if not future.done()]
         if waiting:
             waiting[0].set_result(text)
+            self._did(f"Answered: {text}")
             return "answered"
         if self._send is None or self.status != "in progress":
             raise PhoneError(f"nobody is on the line ({self.status})")
         owner = self._line.owner
+        self._did(f"Told: {text}")
         await self._append("session.instructions.append",
                            f"{owner} just sent you this during the call: {text}\nTake it into account from now on, and "
                            "bring it up at the next natural moment if it needs saying. Don't interrupt them for it.")
@@ -442,7 +468,7 @@ class Call:
 
     async def _break_silence(self) -> None:
         await asyncio.sleep(SILENT_ANSWER_S)
-        if not self._parts:
+        if not any(who != EVENT for who, *_ in self._parts):
             await self._append("session.instructions.append",
                                "The line was answered but nobody has spoken. Say hello now, then wait.")
 
@@ -459,6 +485,7 @@ class PhoneCalls:
         # The open call's session, so a Claub that died during a call hangs it up at its next start.
         self._open_file = core.runtime.layout.data_dir / "phone-call-open"
         core.runtime.extra_background.append(self.entries)
+        core.runtime.extra_views.append(self.view)
 
     async def hang_up_leftover(self) -> None:
         """Hang up a call this instance was on when it died."""
@@ -541,6 +568,11 @@ class PhoneCalls:
             return []
         return [{"id": call.id, "description": f"Phone call to {call.who}", "kind": BACKGROUND_KIND,
                  "started_at": call.started_at, "detail": call.goal[:4000]}]
+
+    def view(self, conv: str, call_id: str) -> dict | None:
+        """The running call as its watchers see it (``AgentRuntime.extra_views``)."""
+        call = self._current
+        return call.view() if call is not None and call.conv == conv and call.id == call_id else None
 
     # --- What comes back ---
 

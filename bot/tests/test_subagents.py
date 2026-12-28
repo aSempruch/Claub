@@ -309,3 +309,24 @@ def test_the_model_asked_for_picks_the_subagents_backend(h, model, backend) -> N
     assert backend_of(h.core.runtime.models.effective_model("main", sid)) == backend
     assert backend_of(h.core.runtime.models.effective_model("main", parent)) == "claude", "the parent keeps its own"
     h.run(h.core.subagents.stop, parent, sid)
+
+
+def _until(check, timeout: float = 10.0):
+    """*check*'s first true value, asked from outside the loop (it makes requests)."""
+    deadline = time.monotonic() + timeout
+    while not (value := check()):
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.05)
+    return value
+
+
+def test_a_running_subagents_steps_are_watched_live(h) -> None:
+    parent = _parent(h)
+    h.scripts.set(None, [{"run_s": 3, "activity": [{"tool": "Bash", "detail": "make"}]}])
+    sid = _start(h, parent)["subagent_id"]
+    url = f"/conversations/{parent}/background/{sid}"
+    _until(lambda: (r := h.get(url)).status_code == 200 and r.json()["items"])
+    view = h.get(url).json()
+    v2_valid("BackgroundView", view)
+    assert view["items"][0]["tool"] == "Bash" and view["running"] == [view["items"][0]["id"]]
+    _until(lambda: h.get(url).status_code == 404)

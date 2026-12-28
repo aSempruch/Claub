@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import WSCloseCode, WSMsgType, web
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 50}
+PROTOCOL = {"major": 2, "minor": 51}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
@@ -44,7 +44,7 @@ FEATURES = [
     "topics.close", "topics.reopen", "topics.delete", "conversations.patch", "conversations.move",
     "conversations.promote", "conversations.trash", "conversations.clear", "conversations.compact", "idempotency", "admin", "search",
     "schedules", "reminders", "devices", "presence", "pushes", "calls", "ask", "dictate", "dictate_resume", "restart", "route",
-    "top_level", "instructions", "log", "schedules.summary", "capabilities_switch", "usage_switch", "background_switch", "pinned_links_switch",
+    "top_level", "instructions", "log", "schedules.summary", "capabilities_switch", "usage_switch", "background_switch", "background_view_switch", "pinned_links_switch",
     "context_switch",
     "dictate_drop",
     "secrets",
@@ -55,7 +55,7 @@ FEATURES = [
     "embeds",
 ]
 TOPIC_CAP = 4096  # TOPIC.md bytes: a write may not take a file over it, or grow one already over it
-CAPABILITIES = ["calls", "ask", "speech", "dictate", "dictate_resume", "dictate_marks", "webpush", "instructions", "prepare", "route",
+CAPABILITIES = ["background_view", "calls", "ask", "speech", "dictate", "dictate_resume", "dictate_marks", "webpush", "instructions", "prepare", "route",
                 "subagents", "top_level"]
 PALETTE = ["red", "orange", "amber", "green", "teal", "cyan", "blue", "indigo", "pink", "slate"]
 STEPS = ["quiet", "bubble", "nag", "call"]
@@ -240,6 +240,8 @@ class State:
         self.secrets: dict[str, dict] = {}
         # Subagents (2.35): id -> {parent, message_id, transcript (Message dicts, hidden from every list)}.
         self.subagents: dict[str, dict] = {}
+        # What a task shows (2.51), by conversation and task.
+        self.background_views: dict[tuple[str, str], dict] = {}
         self.order = 40000  # message order numbers
         self.reminders: dict[str, dict] = {}
         self.schedules: dict[str, dict] = {}
@@ -3148,6 +3150,29 @@ async def t_background(request: web.Request) -> web.Response:
     return ok({"ok": True})
 
 
+async def t_background_view(request: web.Request) -> web.Response:
+    """What a background task shows while it runs (fake only, 2.51)."""
+    s = S(request)
+    body = await body_of(request)
+    c = s.conversation(body.get("conversation_id"))
+    keys = {"status", "items", "running", "output", "lines"}
+    if not isinstance(body.get("task_id"), str) or not isinstance(body.get("view"), dict) or set(body["view"]) != keys:
+        raise Refusal(400, "bad_request", "task_id is a string and view a BackgroundView")
+    s.background_views[c["id"], body["task_id"]] = body["view"]
+    return ok({"ok": True})
+
+
+async def get_background(request: web.Request) -> web.Response:
+    """`GET /conversations/{id}/background/{task}` (2.51): what a running task has done so far."""
+    s = S(request)
+    c = s.conversation(request.match_info["id"])
+    task = request.match_info["task"]
+    if task not in [t["id"] for t in c["background_tasks"]]:
+        raise Refusal(404, "not_found", "That task is not running (any more).")
+    return ok(s.background_views.get((c["id"], task))
+              or {"status": None, "items": [], "running": [], "output": None, "lines": []})
+
+
 MAX_PINNED_LINKS = 8
 
 
@@ -3483,6 +3508,7 @@ def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Appli
         web.post(f"{a}/conversations/{{id}}/compact", compact_conversation),
         web.post(f"{a}/conversations/{{id}}/read", read_conversation),
         web.post(f"{a}/conversations/{{id}}/unread", unread_conversation),
+        web.get(f"{a}/conversations/{{id}}/background/{{task}}", get_background),
         web.get(f"{a}/conversations/{{id}}/subagents", list_subagents),
         web.get(f"{a}/conversations/{{id}}/subagents/{{subagent}}", get_subagent),
         web.get(f"{a}/conversations/{{id}}/messages", get_messages),
@@ -3519,7 +3545,7 @@ def make_app(token: str, min_clients: dict[str, int] | None = None) -> web.Appli
         web.get("/_test/pushes", t_pushes), web.post("/_test/clock", t_clock), web.post("/_test/restart", t_restart),
         web.post("/_test/admin", t_admin), web.get("/_test/features", t_features),
         web.post("/_test/capabilities", t_capabilities), web.post("/_test/usage", t_usage),
-        web.post("/_test/background", t_background), web.post("/_test/pinned_links", t_pinned_links),
+        web.post("/_test/background", t_background), web.post("/_test/background_view", t_background_view), web.post("/_test/pinned_links", t_pinned_links),
         web.post("/_test/continuation", t_continuation),
         web.post("/_test/context", t_context),
         web.post(f"{a}/secrets/{{id}}", answer_secret),

@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 50
+    "minor": 51
   },
   "$defs": {
     "Step": {
@@ -623,7 +623,7 @@
           "type": "string"
         },
         "kind": {
-          "description": "Claude Code's task type: `local_bash` (a command), `local_agent` (a subagent), `monitor_mcp` (a monitor), or another; show it as a word, unknown ones as a task; `subagent` (since 2.35) is a Claub subagent of the conversation: its `id` is the subagent's, as in `Subagent.id`.",
+          "description": "Claude Code's task type: `local_bash` (a command), `local_agent` (a subagent), `monitor_mcp` (a monitor), or another; show it as a word, unknown ones as a task; `subagent` (since 2.35) is a Claub subagent of the conversation: its `id` is the subagent's, as in `Subagent.id`; `phone_call` is a call the agent makes.",
           "type": "string"
         },
         "started_at": {
@@ -643,6 +643,87 @@
         "description",
         "kind",
         "started_at"
+      ],
+      "additionalProperties": false
+    },
+    "BackgroundSpeaker": {
+      "description": "Who a line of a phone call is from (2.51): the called party, the voice that speaks for the user, or no one: something the call itself did (keys pressed, a question to the user and its answer).",
+      "type": "string",
+      "enum": [
+        "them",
+        "agent",
+        "event"
+      ],
+      "x-unknown": "event"
+    },
+    "BackgroundLine": {
+      "description": "One turn of a phone call as it is heard (2.51); the last one still grows.",
+      "type": "object",
+      "properties": {
+        "speaker": {
+          "$ref": "#/$defs/BackgroundSpeaker"
+        },
+        "text": {
+          "type": "string"
+        },
+        "at": {
+          "description": "Seconds into the call.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "speaker",
+        "text",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "BackgroundView": {
+      "description": "`GET /conversations/{id}/background/{task}` (2.51, capability `background_view`): what a running background task (`BackgroundTask.id`) has done so far, whichever of these its kind has: an agent's steps (`items`, `running`), a command's `output`, a phone call's `status` and `lines`. A client shows it with the task open and reads it again every second or two while it is. `404` `not_found` once the task ended.",
+      "type": "object",
+      "properties": {
+        "status": {
+          "description": "Where it is, in a few words to show as they are (`Ringing`, `On the line`); null when there is nothing to say.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "items": {
+          "description": "An agent's latest steps, oldest first (at most 50); drawn as a turn's.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ActivityItem"
+          }
+        },
+        "running": {
+          "description": "The ids of its calls that have no result yet, the one under way first, as in `ActivityFrame.running`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "output": {
+          "description": "The end of a command's output so far (at most about 16 kB), as plain text; empty when it wrote nothing yet, null when there is none to read.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lines": {
+          "description": "What was said on a phone call so far, oldest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BackgroundLine"
+          }
+        }
+      },
+      "required": [
+        "status",
+        "items",
+        "running",
+        "output",
+        "lines"
       ],
       "additionalProperties": false
     },
@@ -1871,7 +1952,7 @@
           "type": "string"
         },
         "capabilities": {
-          "description": "Any of `calls`, `ask`, `dictate`, `dictate_resume` (2.11: `/dictate?dictation=<id>` resumes a dictation whose socket dropped; see `DictateFrame`), `dictate_marks` (2.25: `DictateMark` and `DictateUnmark` place attached files in the transcript), `speech` (2.31: `GET /messages/{id}/speech` streams an agent's reply, its summary when it has one, spoken in its topic's voice as 16 kHz mono s16le PCM (`audio/L16`); `204` when it says nothing aloud, `400` for a message that is not an agent's, `503` `voice_unavailable`), `prepare` (2.33: `POST /topics/{id}/prepare`, see `PrepareResponse`), `subagents` (2.35: `GET /conversations/{id}/subagents` and `GET /conversations/{id}/subagents/{subagent}`, see `Subagent`), `webpush`, `instructions`, `route`, `top_level`; a client hides what is missing and ignores what it does not know.",
+          "description": "Any of `calls`, `ask`, `dictate`, `dictate_resume` (2.11: `/dictate?dictation=<id>` resumes a dictation whose socket dropped; see `DictateFrame`), `dictate_marks` (2.25: `DictateMark` and `DictateUnmark` place attached files in the transcript), `speech` (2.31: `GET /messages/{id}/speech` streams an agent's reply, its summary when it has one, spoken in its topic's voice as 16 kHz mono s16le PCM (`audio/L16`); `204` when it says nothing aloud, `400` for a message that is not an agent's, `503` `voice_unavailable`), `prepare` (2.33: `POST /topics/{id}/prepare`, see `PrepareResponse`), `subagents` (2.35: `GET /conversations/{id}/subagents` and `GET /conversations/{id}/subagents/{subagent}`, see `Subagent`), `background_view` (2.51: `GET /conversations/{id}/background/{task}`, see `BackgroundView`), `webpush`, `instructions`, `route`, `top_level`; a client hides what is missing and ignores what it does not know.",
           "type": "array",
           "items": {
             "type": "string"
@@ -4845,6 +4926,27 @@
       "required": [
         "conversation_id",
         "tasks"
+      ],
+      "additionalProperties": false
+    },
+    "TestBackgroundViewRequest": {
+      "description": "`POST /_test/background_view` (the fake only, feature `background_view_switch`; 2.51): what the conversation's background task `task_id` shows from now on, while it runs.",
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "view": {
+          "$ref": "#/$defs/BackgroundView"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "task_id",
+        "view"
       ],
       "additionalProperties": false
     },

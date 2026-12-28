@@ -204,6 +204,17 @@ class ConversationRoutes:
         conversation = self.v2.conversation_or_404(request.path_params["id"])
         return JSONResponse({"interrupted": await self.connector.send_now(conversation.id)})
 
+    # --- Background tasks (2.12) ---
+
+    async def background(self, request: Request) -> Response:
+        """``GET /conversations/{id}/background/{task}`` (2.51): what a running background task has done so far. ``404``
+        ``not_found`` once it ended."""
+        conversation = self.v2.conversation_or_404(request.path_params["id"])
+        view = await self.core.runtime.task_view(conversation.id, request.path_params["task"])
+        if view is None:
+            raise Refusal(404, "not_found", "That task is not running (any more).")
+        return JSONResponse({"status": None, "items": [], "running": [], "output": None, "lines": [], **view})
+
     # --- Subagents (2.35) ---
 
     async def subagents(self, request: Request) -> Response:

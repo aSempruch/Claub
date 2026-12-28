@@ -31,6 +31,7 @@ from claude_assistant.call_transcript import RECAP_HEADING, RECAP_INTRO, call_tr
 from claude_assistant.claude_process import AuthenticationError
 from claude_assistant.connector import Notice
 from claude_assistant.providers import authentication_message, refusal
+from claude_assistant.steps import KEEP, Steps
 from claude_assistant.store.topics import BadSetting, check_setting
 
 if TYPE_CHECKING:
@@ -64,6 +65,8 @@ class _Live:
     turns: set[asyncio.Task] = field(default_factory=set)
     # ``stop`` asked: the turn it ends hands back ``stopped``.
     stopping: bool = False
+    # What its running turn did so far, for who watches it.
+    steps: Steps = field(default_factory=Steps)
 
 
 def summary_of(text: str) -> str | None:
@@ -111,6 +114,7 @@ class Subagents:
         self._delivering: dict[str, asyncio.Task] = {}
         self._tasks: set[asyncio.Task] = set()
         core.runtime.extra_background.append(self.entries)
+        core.runtime.extra_views.append(self.view)
 
     @property
     def _store(self):
@@ -244,6 +248,13 @@ class Subagents:
                         "detail": card.get("prompt")})
         return out
 
+    def view(self, conv: str, subagent_id: str) -> dict | None:
+        """What running subagent *subagent_id* of *conv* did in its turn so far (``AgentRuntime.extra_views``)."""
+        live = self._live.get(subagent_id)
+        if live is None or live.parent != conv or not live.turns:
+            return None
+        return {"items": live.steps.items[-KEEP:], "running": live.steps.running}
+
     def _running_of(self, parent: str) -> list[str]:
         return [lv.id for lv in self._live.values() if lv.parent == parent and lv.turns]
 
@@ -268,9 +279,14 @@ class Subagents:
         runtime = self._core.runtime
         started = time.monotonic()
         status, text = "completed", ""
+        steps = Steps(runtime.layout.folder_path(self._store.conversations.get(live.id).topic_id))
+
+        def on_start() -> None:
+            live.steps = steps  # once it runs: until then the turn before it is what there is to see
+
         try:
             result = await runtime.run_turn(live.agent, content, conv=live.id, kind="subagent", said=said,
-                                            priority="chat")
+                                            priority="chat", on_start=on_start, on_event=steps.show)
             text = result.reply or result.text
             if live.stopping:
                 status = "stopped"

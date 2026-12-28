@@ -1,0 +1,22 @@
+{
+  "status": null,
+  "items": [
+    {
+      "id": "a_3",
+      "kind": "tool",
+      "tool": "Read",
+      "server": null,
+      "label": "Read",
+      "detail": "notes/index.md",
+      "changing": false,
+      "subagent": false,
+      "text": null,
+      "at": 1794078001.2
+    }
+  ],
+  "running": [
+    "a_3"
+  ],
+  "output": null,
+  "lines": []
+}

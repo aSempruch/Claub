@@ -39,6 +39,10 @@ export class Control {
     if (!r.ok) throw new Error(`PUT instructions: ${r.status} ${await r.text()}`);
   }
   usage(fiveHour, sevenDay, providers) { return this.post("/_test/usage", { five_hour: fiveHour, seven_day: sevenDay, ...(providers ? { providers } : {}) }); }
+  /** What a background task shows while it runs (2.51); the rest of the view is empty. */
+  backgroundView(conversationId, taskId, view) {
+    return this.post("/_test/background_view", { conversation_id: conversationId, task_id: taskId, view: { status: null, items: [], running: [], output: null, lines: [], ...view } });
+  }
   background(conversationId, tasks) { return this.post("/_test/background", { conversation_id: conversationId, tasks }); }
   pinnedLinks(conversationId, links) { return this.post("/_test/pinned_links", { conversation_id: conversationId, links }); }
   continuation(conversationId, continuation) { return this.post("/_test/continuation", { conversation_id: conversationId, continuation }); }

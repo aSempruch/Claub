@@ -524,6 +524,17 @@ button.subagentcard:hover { border-color: var(--accent); }
 .bgtask .meta { flex: none; }
 .bgitem.open .desc { white-space: normal; overflow-wrap: anywhere; color: var(--text); }
 .bgfull { margin: 4px 0 4px; padding: 6px 8px; max-height: 33vh; overflow: auto; background: var(--bg); border: 1px solid var(--hairline); border-radius: 6px; font: 400 12px/18px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); user-select: text; }
+/* With its live view under it, what a task runs is a few lines that scroll. */
+.bgitem:has(.bglive) .bgfull { max-height: 64px; }
+.bglive { margin: 0 0 4px; padding: 8px; max-height: 36vh; overflow: auto; overscroll-behavior: contain; background: var(--bg); border: 1px solid var(--hairline); border-radius: 6px; display: flex; flex-direction: column; gap: 6px; user-select: text; }
+.bglive > * { flex: none; }
+.bglive pre { margin: 0; font: 400 12px/18px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); }
+.satranscript .bglive { max-height: none; overflow: visible; border: 0; padding: 0; background: none; }
+.callline { display: flex; flex-direction: column; font-size: 13.5px; line-height: 19px; overflow-wrap: anywhere; }
+.callline .meta { font-size: 11px; line-height: 16px; }
+.callline.agent .meta { color: var(--accent); }
+.callevent { font: 400 12px/18px var(--mono); color: var(--text-3); padding-left: 8px; border-left: 2px solid var(--hairline-2); overflow-wrap: anywhere; }
+.livestatus { display: flex; align-items: center; gap: 6px; font: 400 12px/18px var(--mono); color: var(--text-3); }
 .line2 .background { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .composer.closed { align-items: center; padding: 8px 8px 8px 16px; color: var(--text-2); justify-content: space-between; }
 .attachbtn { width: 32px; height: 32px; border-radius: 50%; color: var(--text-3); display: grid; place-items: center; flex: none; }

@@ -5,10 +5,11 @@ import { backgroundTasks, ranFor, taskFullText, taskKind } from "../model/backgr
 import type { App } from "./app.ts";
 import { useTick } from "./hooks.ts";
 import { openSubagent } from "./Subagent.tsx";
+import { TaskLive } from "./TaskLive.tsx";
 
 /** What the agent runs in the background (2.12), above the message box: each task's kind, words and time so far;
  * a click expands the task to its whole command or prompt (2.34), in a box of at most a third of the window that
- * scrolls, so a long subagent prompt cannot push the conversation away. */
+ * scrolls, so a long subagent prompt cannot push the conversation away, and under it what the task does, live (2.51). */
 export function BackgroundStrip(props: { app: App; conv: Conversation | undefined }) {
   const tasks = backgroundTasks(props.conv);
   const [open, setOpen] = useState<string | null>(null);
@@ -33,6 +34,7 @@ export function BackgroundStrip(props: { app: App; conv: Conversation | undefine
               <span class="meta">{ranFor(now - t.started_at)}</span>
             </button>
             {expanded && <pre class="bgfull">{full}</pre>}
+            {expanded && props.conv && <TaskLive app={props.app} convId={props.conv.id} task={t} />}
           </div>
         );
       })}

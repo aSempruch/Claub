@@ -295,6 +295,8 @@ class AgentRuntime:
         # A conversation's background entries besides its process's own (``Subagents.entries``: its running
         # subagents), stored with them (``refresh_background``).
         self.extra_background: list[Callable[[str], list[dict]]] = []
+        # What such an entry has done so far, for a client that watches it (``task_view``), by conversation and entry id.
+        self.extra_views: list[Callable[[str, str], dict | None]] = []
         # The prepared agents, by topic (``prepare``), and their starts in progress.
         self._prepared: dict[str, _Prepared] = {}
         self._preparing: set[asyncio.Task] = set()
@@ -550,6 +552,15 @@ class AgentRuntime:
             self.store.conversations.set_background(conv, tasks + [e for entries in self.extra_background for e in entries(conv)])
         except Exception:
             log.exception("Could not store the background tasks of %s", conv)
+
+    async def task_view(self, conv: str, task_id: str) -> dict | None:
+        """What *conv*'s background task *task_id* has done so far (the protocol's ``BackgroundView`` without its
+        task); None when it does not run (any more)."""
+        for view in self.extra_views:
+            if (seen := view(conv, task_id)) is not None:
+                return seen
+        process = self.process_of(conv)
+        return await process.task_view(task_id) if process is not None and process.is_alive else None
 
     def refresh_background(self, conv: str) -> None:
         """Store *conv*'s background entries again after its others changed (a subagent started or ended). Not
