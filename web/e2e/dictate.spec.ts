@@ -324,7 +324,7 @@ test("starting a dictation in another conversation while one listens sends that 
   }
 });
 
-test("dictated into a running turn: the words wait at the foot of its steps, where they will join it", async ({ page }) => {
+test("dictated into a running turn: the words are held at its end until it takes them in", async ({ page }) => {
   const s = await seedSmall();
   await control.post("/_test/voice", { transcript: TRANSCRIPT, transcribe_s: 3 });
   await open(page, `/#/c/${s.plan.id}`);
