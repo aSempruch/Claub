@@ -591,6 +591,9 @@ class DiscordConnector:
         thread_id = self._thread_id(conversation_id)
         return thread_id is not None and await self._find_thread(thread_id) is not None
 
+    def retitle_kept(self, agent: str | None, conversation_id: str) -> None:
+        """Nothing: a thread is titled when it opens, ephemeral or not."""
+
     async def prepare_voice_call(
         self, agent: str, initial_prompt: str, *, conversation_id: str | None = None, outgoing: bool = False,
         reminder_id: str | None = None,
