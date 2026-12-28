@@ -57,7 +57,7 @@ SPEAKERS = {THEM: "them", ASSISTANT: "agent", EVENT: "event"}  # the protocol's 
 STATUS_WORDS = {"dialing": "Dialing", "ringing": "Ringing", "in progress": "On the line"}
 RECENT = 20
 
-PROMPT = """You are a personal assistant making a phone call for {owner}{say}. You placed this call. The person you hear is, or works at: {who}.
+PROMPT = """{role} You placed this call. The person you hear is, or works at: {who}.
 
 What {owner} wants:
 {goal}
@@ -67,11 +67,11 @@ Facts you may use:
 
 How to talk: like a real, easygoing person on an ordinary phone call. Relaxed and a little offhand, uneven rhythm, contractions, a small hesitation now and then, no announcer polish and no customer-service cheer. Short sentences, one thing at a time. Say phone numbers and codes digit by digit in small groups.
 
-Opening: wait for them to answer and finish their greeting, then say in one sentence that you're calling on behalf of {owner} and what it's about.
+{opening}
 
 Patience: after you say something, they have the next turn. A quiet line means they're writing it down, looking it up or helping someone. Stay silent until they speak; don't repeat yourself or ask if they're still there.
 
-Honesty: you're calling for {owner}; never say you are {owner} or that you're human. Don't bring up being an AI, but if they ask whether you're a person, a robot, a recording or an AI, say yes, you're an AI assistant calling for {owner}, and carry on.
+{identity}
 
 Limits: agree only to what {owner} asked for. If they need something that isn't in the facts, or offer a different price, fee, time or deal, don't make up an answer: say you'll check, and delegate to ask {owner}. Never give card or bank numbers.
 
@@ -91,6 +91,28 @@ Backend tools:
 {transfer}Delegate to the backend when a menu needs a key, you need {owner}'s decision, or goodbyes are said.
 Do not delegate for conversation you can handle from the facts above.
 Do not guess a result while waiting."""
+
+# Who the voice is on a call, by ``as_user``. What the user wants said (the goal) goes before the opening's wording.
+_ROBOT = ("Don't bring up being an AI, but if they ask whether you're a person, a robot, a recording or an AI, say "
+          "yes, you're an AI assistant calling for {owner}, and carry on.")
+FOR_USER = {
+    "role": "You are a personal assistant making a phone call for {owner}{say}.",
+    "opening": ("Opening: wait for them to answer and finish their greeting, then say in one sentence that you're "
+                "calling on behalf of {owner} and what it's about. If what {owner} wants (above) says how to open or "
+                "what not to mention, do that instead."),
+    "identity": ("Who you are: you're calling for {owner}. Don't say you are {owner}, unless a message "
+                 "from {owner} during the call tells you to. " + _ROBOT),
+}
+AS_USER = {
+    "role": ("You are making a phone call as {owner}{say}, who asked you to speak as them: on this call you are "
+             "{owner}."),
+    "opening": ("Opening: wait for them to answer and finish their greeting, then say in one sentence what you're "
+                "calling about, in the first person (\"Hi, I'd like to cancel my service\"). Don't say you're calling "
+                "for someone else. If what {owner} wants (above) says how to open, do that instead."),
+    "identity": ("Who you are: {owner}. Give that name when asked, say yes when asked whether you're {owner} or the "
+                 "account holder, and speak of \"my account\", \"my order\". When you must ask {owner} something, say "
+                 "\"let me check\", not that you'll ask someone. " + _ROBOT),
+}
 
 TRANSFER = ("- Transfer: hand the call to {owner}'s own phone, when they insist on speaking to {owner}. Say so first.\n")
 
@@ -175,9 +197,11 @@ def _tool(name: str, description: str, **props: str) -> dict:
         "required": list(props), "additionalProperties": False}}
 
 
-def session_config(line: Line, *, who: str, goal: str, details: str, transfer: bool) -> dict:
+def session_config(line: Line, *, who: str, goal: str, details: str, transfer: bool, as_user: bool = False) -> dict:
     """The GPT-Live session of a call."""
     owner = line.owner
+    say = f" (say it “{line.owner_say}”)" if line.owner_say else ""
+    voice = {part: text.format(owner=owner, say=say) for part, text in (AS_USER if as_user else FOR_USER).items()}
     tools = [_tool("press_keys", "Press keys on the phone's keypad, for an automated menu.", keys="0-9, * and #"),
              _tool("hang_up", "End the call, after the goodbyes.", reason="Why, in a few words"),
              _tool("ask", f"Send {owner} a question; the answer arrives later in the conversation.",
@@ -187,7 +211,7 @@ def session_config(line: Line, *, who: str, goal: str, details: str, transfer: b
     return {
         "model": MODEL,
         "instructions": PROMPT.format(
-            owner=owner, say=f" (say it “{line.owner_say}”)" if line.owner_say else "", who=who, goal=goal,
+            owner=owner, **voice, who=who, goal=goal,
             details=details or "(none)", transfer=TRANSFER.format(owner=owner) if transfer else ""),
         "audio": {"output": {"voice": line.voice}},
         "delegation": {"type": "responses", "responses": {
@@ -250,10 +274,11 @@ class Call:
     """One phone call, from dialing to its end."""
 
     def __init__(self, api: LiveApi, line: Line, *, agent: str, conv: str, to: str, who: str, goal: str,
-                 details: str, minutes: int, on_question: Callable[[Call, int, str], Awaitable[None]]) -> None:
+                 details: str, minutes: int, as_user: bool = False,
+                 on_question: Callable[[Call, int, str], Awaitable[None]]) -> None:
         self.id = secrets.token_hex(4)
         self.agent, self.conv, self.to, self.who, self.goal, self.details = agent, conv, to, who, goal, details
-        self.minutes = minutes
+        self.minutes, self.as_user = minutes, as_user
         self.started_at = time.time()
         self.session: str | None = None
         # dialing, ringing, in progress; then completed, no answer, failed, stopped, time limit.
@@ -302,7 +327,7 @@ class Call:
     async def dial(self) -> None:
         self.session = await self._api.create(
             session_config(self._line, who=self.who, goal=self.goal, details=self.details,
-                           transfer=self.can_transfer), self.to)
+                           transfer=self.can_transfer, as_user=self.as_user), self.to)
 
     def stop(self, status: str = "stopped") -> None:
         """Hang up; ``follow`` then ends with *status*."""
@@ -502,7 +527,7 @@ class PhoneCalls:
     # --- What the tools do ---
 
     async def place(self, agent: str, conv: str, *, to: str, who: str, goal: str, details: str = "",
-                    max_minutes: int = DEFAULT_MINUTES) -> dict:
+                    max_minutes: int = DEFAULT_MINUTES, as_user: bool = False) -> dict:
         """Dial *to* for conversation *conv* and follow the call in the background."""
         number = dialable(to)
         who, goal = " ".join((who or "").split()), (goal or "").strip()
@@ -516,7 +541,8 @@ class PhoneCalls:
         if self._current is not None:
             raise PhoneError(f"the line is in use (a call to {self._current.who})")
         call = self._current = Call(self._api, self._line, agent=agent, conv=conv, to=number, who=who, goal=goal,
-                                    details=(details or "").strip(), minutes=max_minutes, on_question=self._question)
+                                    details=(details or "").strip(), minutes=max_minutes, as_user=as_user,
+                                    on_question=self._question)
         try:
             await call.dial()
         except BaseException as exc:

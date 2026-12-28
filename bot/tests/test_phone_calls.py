@@ -146,6 +146,16 @@ def test_a_call_runs_in_the_background_and_its_transcript_comes_back(h) -> None:
     assert not h.store.conversations.get(cid).background and not h.calls._open_file.exists()
 
 
+def test_the_voice_calls_for_the_user_or_as_them() -> None:
+    line = Line(**LINE)
+    said = {as_user: phone_calls.session_config(line, who="Tony's", goal="Order", details="", transfer=False,
+                                                as_user=as_user)["instructions"] for as_user in (False, True)}
+    assert "on behalf of Alan" in said[False] and "on this call you are Alan" not in said[False]
+    assert "on this call you are Alan" in said[True] and "on behalf of" not in said[True]
+    for text in said.values():
+        assert "yes, you're an AI assistant calling for Alan" in text and "{" not in text
+
+
 def test_a_question_reaches_the_conversation_and_its_answer_the_call(h) -> None:
     cid = _conversation(h)
     call = _place(h, cid)

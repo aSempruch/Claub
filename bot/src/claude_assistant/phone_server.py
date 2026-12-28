@@ -30,6 +30,9 @@ PLACE_DESCRIPTION = (
     "the address, the most to pay, acceptable alternatives. It knows nothing else. No card numbers or passwords.\n"
     f"    max_minutes: When to hang up at the latest (default {DEFAULT_MINUTES}, at most {MAX_MINUTES}); give a "
     "company with long holds 60 or more.\n"
+    "    as_user: True: the voice speaks as the user, in the first person, and says it is them (the account holder) when "
+    "asked. Only when the user wants that for this call or has said to do it for calls like it. Otherwise it says it is "
+    "calling on their behalf, unless the goal says how to open instead. Either way it admits to being an AI if asked.\n"
 )
 
 
@@ -38,13 +41,13 @@ def create_phone_server(calls: PhoneCalls, known: Container[str], *, auth: Harne
     mcp = fastmcp.FastMCP(name="claub-phone")
 
     async def place_call(
-        to: str, who: str, goal: str, details: str = "", max_minutes: int = DEFAULT_MINUTES,
+        to: str, who: str, goal: str, details: str = "", max_minutes: int = DEFAULT_MINUTES, as_user: bool = False,
         request: Request = fastmcp.server.dependencies.CurrentRequest(),  # type: ignore[assignment]
     ) -> str:
         try:
             agent, conversation = auth.caller(request, known)
             return json.dumps(await calls.place(agent, conversation, to=to, who=who, goal=goal, details=details,
-                                                max_minutes=max_minutes))
+                                                max_minutes=max_minutes, as_user=as_user))
         except (ValueError, PhoneError) as exc:
             return f"Error: {exc}"
 
