@@ -23,5 +23,6 @@
   "seq": 5125,
   "summary": null,
   "secret": null,
-  "subagent": null
+  "subagent": null,
+  "taken_at": null
 }

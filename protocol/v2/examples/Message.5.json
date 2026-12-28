@@ -16,5 +16,6 @@
   "seq": 5140,
   "summary": "Summaries work in the app and on the web; deployed. Nothing needed from you.",
   "secret": null,
-  "subagent": null
+  "subagent": null,
+  "taken_at": null
 }

@@ -1562,7 +1562,9 @@ class AgentRuntime:
         the agent takes it in, which can be long after this returns (its current tool call ends first).
         """
         process = self.process_of(conv)
-        if process is None or not process.busy or not await process.steer(content, on_taken):
+        # Only passed when set, so processes stubbed without it keep working.
+        taken = (on_taken,) if on_taken is not None else ()
+        if process is None or not process.busy or not await process.steer(content, *taken):
             return False
         if record:
             self.record(agent, conv, kind, "user", content if said is None else said)

@@ -146,7 +146,8 @@
       "seq": 5131,
       "summary": null,
       "secret": null,
-      "subagent": null
+      "subagent": null,
+      "taken_at": null
     },
     "last_activity_at": 1794078100.5,
     "model_override": null,

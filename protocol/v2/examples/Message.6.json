@@ -22,5 +22,6 @@
     "state": "pending",
     "expires_at": 1794078630.0
   },
-  "subagent": null
+  "subagent": null,
+  "taken_at": null
 }

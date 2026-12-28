@@ -14,5 +14,8 @@
   "source": "app",
   "at": 1766900000.0,
   "seq": 412,
-  "taken_at": 1766900042.5
+  "taken_at": 1766900042.5,
+  "summary": null,
+  "secret": null,
+  "subagent": null
 }

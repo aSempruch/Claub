@@ -25,7 +25,7 @@ def test_a_new_database_is_created_and_migrated(tmp_path: Path) -> None:
     db = Database(path)
     try:
         assert path.exists()
-        assert db.schema_version == LATEST == 27
+        assert db.schema_version == LATEST == 28
         tables = {r["name"] for r in db.all("SELECT name FROM sqlite_master WHERE type='table'")}
         assert TABLES <= tables
     finally:

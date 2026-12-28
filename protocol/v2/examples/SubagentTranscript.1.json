@@ -27,7 +27,8 @@
       "seq": 5201,
       "summary": null,
       "secret": null,
-      "subagent": null
+      "subagent": null,
+      "taken_at": null
     },
     {
       "id": "m_40402",
@@ -47,7 +48,8 @@
       "seq": 5202,
       "summary": null,
       "secret": null,
-      "subagent": null
+      "subagent": null,
+      "taken_at": null
     }
   ]
 }
