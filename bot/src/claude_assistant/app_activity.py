@@ -16,6 +16,10 @@ frame names the calls that have no result yet (``running``, 2.48), so a
 client marks the call under way and not the last one made, which may only be
 waiting for it. The stored message replaces the chunks; the items end in the
 turn's activity notice.
+
+A ``ReplyPart`` (the turn goes on with a message steered into it) becomes a
+narration item while the turn runs, so the message and its answer are drawn
+after it; the stored reply has that text, so the activity kept does not.
 """
 from __future__ import annotations
 
@@ -27,7 +31,7 @@ from typing import Any
 
 from claude_assistant.speech import MarkerFilter
 from claude_assistant.steps import KEEP, Steps
-from claude_assistant.turn_events import TextDelta, TurnEvent
+from claude_assistant.turn_events import Narration, ReplyPart, TextDelta, TurnEvent
 
 INTERVAL_S = 1.5
 WRITTEN_KEEP = 4000
@@ -51,6 +55,7 @@ class LiveTurn(Steps):
         self.hub, self.conversation_id = hub, conversation_id
         self.turn_id: str | None = None
         self._pending: list[dict] = []
+        self._parts: set[str] = set()  # the items that are pieces of the reply
         self._told: list[str] = []  # the ``running`` last sent
         self._flusher: asyncio.Task | None = None
         self._markers = MarkerFilter()
@@ -67,6 +72,11 @@ class LiveTurn(Steps):
         """A turn event: a tool call or narration becomes an item, text a chunk of the reply."""
         if isinstance(event, TextDelta):
             self.text(event.text)
+        elif isinstance(event, ReplyPart):
+            before = len(self.items)
+            super().show(Narration(MarkerFilter().feed(event.text)))
+            self._parts.update(i["id"] for i in self.items[before:])
+            self.flush()  # before the feed says the message was taken in
         else:
             super().show(event)
 
@@ -147,6 +157,7 @@ class LiveTurn(Steps):
         self.flush()
         if self.waiting_on is not None:
             self.status(None)
+        self.items = [i for i in self.items if i["id"] not in self._parts]
         if not self.items:
             return None
         return json.dumps({"items": self.items, "summary": self.summary})

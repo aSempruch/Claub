@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 51
+    "minor": 52
   },
   "$defs": {
     "Step": {
@@ -1254,6 +1254,13 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "taken_at": {
+          "description": "Since 2.52: when the running turn took this steered message in (the agent read it, between two steps); the message gets a new `seq` then. Null while it still waits: show it held at the end of the turn, and once set among the turn's steps by this time, not by `at`. Null or absent on every other message, and on a steered one from before 2.52 or whose turn ended without reading it (place those by `at`).",
+          "type": [
+            "number",
+            "null"
           ]
         }
       },

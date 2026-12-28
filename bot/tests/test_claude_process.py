@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch, MagicMock
 from claude_assistant.claude_process import AgentProcess, _apply_reply_sentinel
-from claude_assistant.turn_events import Narration, TextDelta, ToolUse, TurnResult
+from claude_assistant.turn_events import Narration, ReplyPart, TextDelta, ToolUse, TurnResult
 
 
 @pytest.fixture
@@ -876,8 +876,11 @@ class TestSteer:
         assert not await proc.steer("early")  # idle: nothing written
         turn = asyncio.create_task(proc.send_message("work", steerable=True))
         await asyncio.sleep(0)
-        assert await proc.steer("change of plan")
+        taken = []
+        assert await proc.steer("change of plan", lambda: taken.append(proc.steers_waiting))
+        assert not taken  # written, not read yet
         assert (await asyncio.wait_for(turn, 1)).text == "steered"
+        assert taken == [0]
         assert written[1]["message"]["content"] == "change of plan"
         assert written[1]["uuid"]
         assert not await proc.steer("after")
@@ -897,12 +900,14 @@ class TestSteer:
                      {"type": "result", "result": "second"})
 
         proc, _ = self._make_proc(workspace, on_write)
-        turn = asyncio.create_task(proc.send_message("work", steerable=True))
+        events = []
+        turn = asyncio.create_task(proc.send_message("work", steerable=True, on_event=events.append))
         await asyncio.sleep(0)
-        assert await proc.steer("one more thing")
+        assert await proc.steer("one more thing", lambda: events.append("taken"))
         assert (await asyncio.wait_for(turn, 1)).text == "first\n\nsecond"
         assert not proc.busy
         assert not proc._unconsumed_steers
+        assert events == [ReplyPart("first"), "taken"]  # what was written first is closed off before the message
 
     @pytest.mark.asyncio
     async def test_turn_that_is_not_steerable_refuses(self, workspace: Path) -> None:

@@ -215,8 +215,8 @@ class Turn:
     def __init__(self, tid: str, conv_id: str, inputs: list[str], listener: Any = None) -> None:
         self.id, self.conv_id, self.inputs, self.listener = tid, conv_id, inputs, listener
         self.state = "queued"
-        # Steered messages not taken in yet (2.37 ``waiting``): until the reply is written.
-        self.steered: list[str] = []
+        # Steered messages not taken in yet (2.37 ``waiting``): until the next step, or the reply is written.
+        self.steered: list[dict] = []
         self.items: list[dict] = []
         self.running: list[str] = []  # the calls without a result yet, the one under way first (2.48)
         self.task: asyncio.Task | None = None
@@ -479,7 +479,7 @@ class State:
         msg = {"id": f"m_{self.order}", "order": self.order, "conversation_id": conv["id"], "turn_id": turn_id,
                "role": role, "kind": kind, "text": text, "activity": activity, "attachments": attachments or [],
                "reminder_id": reminder_id, "client_id": client_id, "steered": False, "source": source,
-               "at": self.now(), "seq": 0, "summary": summary, "secret": None, "subagent": None}
+               "at": self.now(), "seq": 0, "summary": summary, "secret": None, "subagent": None, "taken_at": None}
         self.messages[msg["id"]] = msg
         self.stamp(msg)
         conv["last_activity_at"] = msg["at"]
@@ -724,7 +724,7 @@ class State:
             msg["turn_id"] = active.id
             if active.state == "running":
                 msg["steered"] = True
-                active.steered.append(msg["text"])
+                active.steered.append(msg)
                 conv["waiting"] = len(active.steered)
                 self.stamp_conv(conv)
                 return "steered", active
@@ -753,6 +753,18 @@ class State:
                 return self.scripts[key].pop(0)
         return {"outcome": "reply"}
 
+    def take_in(self, turn: Turn) -> None:
+        """The agent reads the messages steered into its turn: each says when (2.52 ``taken_at``)."""
+        if not turn.steered:
+            return
+        conv = self.conversations[turn.conv_id]
+        for msg in turn.steered:
+            msg["taken_at"] = self.now()
+            self.stamp(msg)
+        turn.steered = []
+        conv["waiting"] = 0
+        self.stamp_conv(conv)
+
     async def run_turn(self, turn: Turn) -> None:
         conv = self.conversations[turn.conv_id]
         self.stamp_conv(conv)
@@ -764,6 +776,7 @@ class State:
             # third, then the stored message (which replaces them).
             acts = script.get("activity") or [{"tool": "Read", "detail": "notes/index.md"}]
             for i, a in enumerate(acts):
+                self.take_in(turn)
                 tool = a.get("tool", "Read")
                 if "say" in a:  # narration: what the agent wrote before its next tool call
                     item = {"id": f"a_{i + 1}", "kind": "narration", "tool": None, "server": None, "label": None,
@@ -789,10 +802,7 @@ class State:
                                 "items": [], "reset": False, "running": []})
             outcome = script.get("outcome", "reply")
             reply = script.get("text") or "echo: " + "\n".join(turn.inputs)
-            if turn.steered:  # the reply takes them in
-                turn.steered = []
-                conv["waiting"] = 0
-                self.stamp_conv(conv)
+            self.take_in(turn)
             if outcome == "reply":
                 size = max(1, len(reply) // 4)
                 chunks = [reply[k:k + size] for k in range(0, len(reply), size)]
@@ -845,9 +855,8 @@ class State:
             return False
         if turn.task:
             turn.task.cancel()
-        turn.inputs, turn.steered, turn.items = list(turn.steered), [], []
-        conv["waiting"] = 0
-        self.stamp_conv(conv)
+        turn.inputs, turn.items = [m["text"] for m in turn.steered], []
+        self.take_in(turn)
         turn.task = self.spawn(self.run_turn(turn))
         return True
 

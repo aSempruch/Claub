@@ -1554,14 +1554,15 @@ class AgentRuntime:
 
     async def steer(
         self, agent: str, conv: str, content: str, kind: str = "chat", said: str | None = None,
-        record: bool = True,
+        record: bool = True, on_taken: Callable[[], None] | None = None,
     ) -> bool:
         """Add a chat message to the running chat turn of conversation *conv*, if any.
 
-        The message is recorded unless the connector already stored it (``record=False``).
+        The message is recorded unless the connector already stored it (``record=False``). ``on_taken`` is called when
+        the agent takes it in, which can be long after this returns (its current tool call ends first).
         """
         process = self.process_of(conv)
-        if process is None or not process.busy or not await process.steer(content):
+        if process is None or not process.busy or not await process.steer(content, on_taken):
             return False
         if record:
             self.record(agent, conv, kind, "user", content if said is None else said)

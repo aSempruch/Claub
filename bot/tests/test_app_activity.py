@@ -241,3 +241,21 @@ def test_discord_names_the_workspace_of_a_remote_call() -> None:
 
     call = describe_tool_call("mcp__remote-workspace__exec", {"workspace": "deploy", "command": "ls"})
     assert call.head == "-# \N{PERSONAL COMPUTER} Bash on deploy" and call.preview == "ls"
+
+
+def test_a_part_of_the_reply_is_a_step_while_the_turn_runs_and_not_after() -> None:
+    """The turn goes on with a message steered in after its last call: what it wrote is drawn before that message, and
+    the stored reply has it, so the activity kept does not."""
+    from claude_assistant.app_activity import LiveTurn
+    from claude_assistant.turn_events import ReplyPart, TextDelta, ToolUse
+
+    frames = []
+    live = LiveTurn(type("Hub", (), {"ephemeral": staticmethod(frames.append)}), "c_1")
+    live.turn(1)
+    live.show(ToolUse("Read", {"file_path": "/a.md"}))
+    live.show(TextDelta("First answer."))
+    live.show(ReplyPart("First answer.\n[FILE:/x.png]"))
+    assert [(i["kind"], i["text"]) for i in frames[-1]["items"]] == [("narration", "First answer.")]
+    live.show(TextDelta("Second."))
+    assert frames[-1]["text"] == "Second."
+    assert [i["kind"] for i in json.loads(live.close())["items"]] == ["tool"]

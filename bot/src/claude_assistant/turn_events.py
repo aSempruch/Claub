@@ -79,7 +79,15 @@ class Narration:
     text: str
 
 
-TurnEvent = TextDelta | ToolUse | ToolDone | Narration
+@dataclass(frozen=True)
+class ReplyPart:
+    """A whole piece of the reply, written before the turn goes on with a message steered into it: what comes next
+    answers that message. It stays part of the reply (``TurnResult.reply``)."""
+
+    text: str
+
+
+TurnEvent = TextDelta | ToolUse | ToolDone | Narration | ReplyPart
 OnEvent = Callable[[TurnEvent], None]
 
 

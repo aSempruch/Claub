@@ -5,7 +5,7 @@ import type { Attachment, Conversation, Message, ModelOption, PathSegment, PinKi
 import { VOICE_EFFORT, headerModel, modelProvider } from "../model/modelinfo.ts";
 import { LinkTitles } from "../model/links.ts";
 import { startsRun } from "../model/runs.ts";
-import { inlineSteers } from "../model/steps.ts";
+import { heldMessages, inlineSteers } from "../model/steps.ts";
 import { BrowserCallAudio } from "../call/audio.ts";
 import { CallManager, refusal } from "../call/manager.ts";
 import { Api, ApiError, NetworkError } from "../data/api.ts";
@@ -437,8 +437,10 @@ export class App {
       if (!id.includes(":")) {
         if (this.store.earlier.get(id) === "more") rows.push({ key: "e:earlier", kind: "earlier" });
         const all = this.store.messages.get(id) ?? [];
-        // A steered message of the running turn is drawn among its live steps instead (`LiveTurn`).
-        const inline = new Set(inlineSteers(all, this.conversation(id), live).map((m) => m.id));
+        // A steered message of the running turn is drawn among its live steps instead, and one the agent has not
+        // read yet under them (`LiveTurn`).
+        const conv = this.conversation(id);
+        const inline = new Set([...inlineSteers(all, conv, live), ...heldMessages(all, conv)].map((m) => m.id));
         const list = inline.size ? all.filter((m) => !inline.has(m.id)) : all;
         for (let i = 0; i < list.length; i++) {
           const message = list[i], next = list[i + 1];

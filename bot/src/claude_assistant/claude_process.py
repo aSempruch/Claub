@@ -64,7 +64,7 @@ from .local_llm import stall_cause
 from .steps import KEEP, Steps
 from .task_output import TaskOutput
 from .secret_requests import waiting as secret_waiting
-from .turn_events import Narration, OnEvent, TextDelta, ToolDone, ToolUse, TurnEvent, TurnResult
+from .turn_events import Narration, OnEvent, ReplyPart, TextDelta, ToolDone, ToolUse, TurnEvent, TurnResult
 from .usage_limit import LimitWatch
 
 log = logging.getLogger(__name__)
@@ -347,10 +347,11 @@ class _Turn:
     follow-up turn.
     """
 
-    def __init__(self, process: AgentProcess, on_event: OnEvent | None = None, steers: set[str] | None = None) -> None:
+    def __init__(self, process: AgentProcess, on_event: OnEvent | None = None,
+                 steers: dict[str, Callable[[], None] | None] | None = None) -> None:
         self.process = process
         self.on_event = on_event
-        self.steers = steers if steers is not None else set()
+        self.steers = steers if steers is not None else {}
         self.texts: list[str] = []
         self.replies: list[str] = []
         self.narrations: list[str] = []
@@ -385,7 +386,12 @@ class _Turn:
     def feed(self, event: dict) -> TurnResult | None:
         """Take in the turn's next *event*; the turn's result once it ended, else None."""
         if event.get("type") == "user" and event.get("isReplay") and event.get("uuid") in self.steers:
-            self.steers.discard(event.get("uuid"))
+            on_taken = self.steers.pop(event.get("uuid"))
+            if on_taken is not None:
+                try:
+                    on_taken()
+                except Exception:
+                    log.exception("Reporting a steered message as taken in failed")
             self.process._steers_changed()
         self.limit.feed(event)
 
@@ -453,6 +459,8 @@ class _Turn:
             {self.collected[i] for i in self.narrated},
         ))
         if self.steers:
+            if self.replies[-1]:
+                _emit(self.on_event, ReplyPart(self.replies[-1]))
             self.collected, self.held, self.narrated = [], [], set()
             return None
         limited, resets = self.limit.stopped(result_text or (self.collected[-1] if self.collected else ""), time.time())
@@ -623,8 +631,8 @@ class AgentProcess:
         self._first_message = False
         # True while a chat turn that accepts steer() is running.
         self._steerable = False
-        # Uuids of steered messages the CLI has not consumed yet.
-        self._unconsumed_steers: set[str] = set()
+        # Steered messages the CLI has not consumed yet: uuid -> what to call once it has (``steer``).
+        self._unconsumed_steers: dict[str, Callable[[], None] | None] = {}
         # Told whenever that set changes (``steers_waiting``): the runtime shows how many messages wait.
         self.on_steers: Callable[[], None] | None = None
         self.on_title: Callable[[str], None] | None = None
@@ -1761,7 +1769,7 @@ class AgentProcess:
             except Exception:
                 log.exception("Reporting the waiting steers failed")
 
-    async def steer(self, content: str) -> bool:
+    async def steer(self, content: str, on_taken: Callable[[], None] | None = None) -> bool:
         """Add a message to the running chat turn instead of queueing a turn.
 
         Claude Code takes a message written mid-turn in after the current tool
@@ -1770,19 +1778,20 @@ class AgentProcess:
         keep going, so the running ``send_message`` returns both replies.
         Written outside ``_lock``, like ``interrupt()``. Returns False when no
         steerable turn is running; the caller then queues the message.
+        ``on_taken`` is called when the CLI takes the message in (that echo).
         """
         if not self._steerable or not self.is_alive or not self._process.stdin:
             return False
         steer_id = str(uuid4())
         msg = self._format_input(content, self._session_id or "default", message_uuid=steer_id)
         # Registered before the first await, so the reader cannot miss it.
-        self._unconsumed_steers.add(steer_id)
+        self._unconsumed_steers[steer_id] = on_taken
         self._steers_changed()
         try:
             self._process.stdin.write(msg.encode() + b"\n")
             await self._process.stdin.drain()
         except (BrokenPipeError, ConnectionResetError):
-            self._unconsumed_steers.discard(steer_id)
+            self._unconsumed_steers.pop(steer_id, None)
             self._steers_changed()
             return False
         log.info("Steered message into running turn (agent=%s, len=%d)", self.agent_name, len(content))

@@ -341,14 +341,11 @@ test("dictated into a running turn: the words wait at the foot of its steps, whe
   await page.getByRole("button", { name: "Dictate" }).click();
   await expect(page.getByTestId("dictation")).toHaveAttribute("data-heard", /^remind me to/);
   await page.getByRole("button", { name: "Stop and send" }).click();
-  // transcribing: among the live steps, after the latest, not under the message that started the turn
+  // transcribing: held at the end of the turn, not under the message that started it
   const waiting = live.getByTestId("dictating");
   await expect(waiting).toContainText("Transcribing…");
   await expect(page.locator(".thread > [data-testid=dictating]")).toHaveCount(0);
-  const order = await live.locator(".livesteps > *, .livesteps .steps > *").evaluateAll((els) => els
-    .filter((e) => !e.classList.contains("steps"))
-    .map((e) => e.getAttribute("data-testid") === "dictating" ? "dictating" : e.hasAttribute("data-steer") ? "steer" : e.classList.contains("liveitem") ? "tool" : "say"));
-  expect(order.at(-1)).toBe("dictating");
+  await expect(live.locator("> [data-testid=dictating]:last-child")).toHaveCount(1);
   await page.screenshot({ path: "test-results/dictating-live.png" });
 
   // once Claub has the words they join the turn as any message sent into it does

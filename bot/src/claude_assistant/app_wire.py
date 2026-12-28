@@ -252,6 +252,7 @@ class Wire:
             "summary": m.summary if m.role == "agent" else None,
             "secret": _secret_json(m),
             "subagent": _subagent_json(m),
+            "taken_at": m.taken_at,
         }
 
     # --- Conversations ---

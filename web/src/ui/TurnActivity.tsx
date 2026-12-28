@@ -1,11 +1,11 @@
 // Running and completed turn activity: timeline steps, folded activity capsules and live streaming replies.
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActivityItem, Message } from "@protocol";
 import { activityLine, elapsed } from "../model/fmt.ts";
-import { inlineSteers, liveTurnShown, stepsSpanSeconds, toolCategory, turnSteers, withSteers } from "../model/steps.ts";
-import type { App, ConvRow } from "./app.ts";
+import { heldMessages, inlineSteers, liveTurnShown, stepsSpanSeconds, toolCategory, turnSteers, withSteers } from "../model/steps.ts";
+import type { App } from "./app.ts";
 import { Attachments } from "./Attachments.tsx";
-import { DictatingRow } from "./Dictation.tsx";
 import { useLiveReply, useTick } from "./hooks.ts";
 import { Chevron, EditIcon, FileDoc, Globe, Layers, Plug, Search, Server, Spark, Terminal } from "./icons.tsx";
 import { LiveThrottle, renderMarkdown } from "./markdown.ts";
@@ -56,7 +56,7 @@ function ToolIcon(props: { item: ActivityItem }) {
  * hairline rail with monochrome category icons, amber nodes for writes, and a live spinning ring
  * + shimmer on the step currently under way: the first of `running` (2.48), not the last step, which
  * may only be waiting for it. The others of `running` are dimmed until their turn comes. A click on a tool row expands its full detail.
- * `steers` are messages sent into the turn while it ran: each is drawn where it came in, with its files.
+ * `steers` are messages sent into the turn while it ran: each is drawn where the agent read it, with its files.
  */
 export function TurnSteps(props: { app: App; items: ActivityItem[]; running?: string[]; steers?: Message[] }) {
   const { items, running = [] } = props;
@@ -72,13 +72,25 @@ export function TurnSteps(props: { app: App; items: ActivityItem[]; running?: st
       {entries.map((entry, e) => {
         if (entry.kind === "steer") {
           const m = entry.message;
-          return <div class="step-steer" key={"s:" + m.id} data-steer>{(m.text || !m.attachments.length) && <div class="bubble">{m.text}</div>}{m.attachments.length > 0 && <Attachments app={props.app} attachments={m.attachments} />}<div class="sendstate">joined the running turn</div></div>;
+          return <SteerBubble key={"s:" + m.id} app={props.app} message={m} />;
         }
         const { item, index: i } = entry;
         return item.kind === "narration"
           ? <div class={"step-narration" + (i === latest ? " latest" : "")} key={item.id}><Markdown app={props.app} text={(item.text ?? "").trim()} /></div>
           : <ToolStep key={item.id} item={item} now={item.id === running[0]} waiting={running.indexOf(item.id) > 0} railTop={isTool(e - 1)} railBot={isTool(e + 1)} />;
       })}
+    </div>
+  );
+}
+
+/** A message sent into the running turn: where the agent read it, or (`held`) dimmed at the end until it does. */
+function SteerBubble(props: { app: App; message: Message; held?: boolean }) {
+  const { app, message: m, held } = props;
+  return (
+    <div class={"step-steer" + (held ? " pending held" : "")} data-steer data-held={held || undefined}>
+      {(m.text || !m.attachments.length) && <div class="bubble">{m.text}</div>}
+      {m.attachments.length > 0 && <Attachments app={app} attachments={m.attachments} />}
+      <div class="sendstate">{held ? <><span class="spinner" aria-hidden="true" />not read yet</> : "joined the running turn"}</div>
     </div>
   );
 }
@@ -130,9 +142,11 @@ export function ActivityFold(props: { app: App; message: Message }) {
 /**
  * While a turn runs: its timeline steps, the provisional reply as it streams, and the Shimmer
  * Frontier at the thread's foot (breathing four-point spark + shimmer label when queued or thinking
- * before/between tools; while a tool runs, its own rail node spins and shimmers).
+ * before/between tools; while a tool runs, its own rail node spins and shimmers). Under it all are held the
+ * messages the agent has not read yet, then what is still being sent (`children`): each moves up among the steps
+ * when it is read (Alan, 2026-12-28).
  */
-export function LiveTurn(props: { app: App; convId: string; waiting: ConvRow[] }) {
+export function LiveTurn(props: { app: App; convId: string; children?: ComponentChildren }) {
   const { app } = props;
   useTick(1000);
   useLiveReply(app, props.convId);
@@ -141,7 +155,9 @@ export function LiveTurn(props: { app: App; convId: string; waiting: ConvRow[] }
   const [all, setAll] = useState(false);
   if (!liveTurnShown(conv, turn)) return null;
   const steps = turn?.items ?? [];
-  const steers = inlineSteers(app.store.messages.get(props.convId) ?? [], conv, turn);
+  const messages = app.store.messages.get(props.convId) ?? [];
+  const steers = inlineSteers(messages, conv, turn);
+  const held = heldMessages(messages, conv);
   const writing = !!turn?.text;
   const state = conv.run === "queued" ? "queued" : writing ? "writing" : "working";
   const since = conv.run_started_at ?? null;
@@ -157,11 +173,10 @@ export function LiveTurn(props: { app: App; convId: string; waiting: ConvRow[] }
   const showFrontier = state === "queued" || (state === "working" && !toolActive) || !!waitingOn;
   return (
     <div class="liveturn" data-live data-run={state} role="status" aria-label={statusLabel}>
-      {(steps.length > 0 || steers.length > 0 || props.waiting.length > 0) && (
+      {(steps.length > 0 || steers.length > 0) && (
         <div class="livesteps">
           {hidden > 0 && <button class="earlier" onClick={(e) => { e.stopPropagation(); setAll(true); }}>{hidden} earlier step{hidden === 1 ? "" : "s"}</button>}
           <TurnSteps app={app} items={steps.slice(hidden)} steers={steers} running={running} />
-          {props.waiting.map((w) => w.kind === "dictating" && <DictatingRow key={w.key} text={w.text} typed={w.typed} step />)}
         </div>
       )}
       {writing && <div class="agent provisional" aria-live="polite"><LiveMarkdown app={app} text={turn!.text} /><span class="caretblink" /></div>}
@@ -181,6 +196,8 @@ export function LiveTurn(props: { app: App; convId: string; waiting: ConvRow[] }
           </span>
         </div>
       )}
+      {held.map((m) => <SteerBubble key={"h:" + m.id} app={app} message={m} held />)}
+      {props.children}
     </div>
   );
 }

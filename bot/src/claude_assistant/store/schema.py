@@ -679,7 +679,11 @@ _V27 = ("ALTER TABLE conversations ADD COLUMN kept INTEGER NOT NULL DEFAULT 0;\n
         "DROP TRIGGER v3_conversations_update;\n"
         + _update_trigger("conversations", _V27_CONVERSATION_COLUMNS))
 
+# 28 (2026-12-28): when the running turn took a steered message in (protocol 2.52 ``Message.taken_at``), NULL while it
+# waits and on every other message: the apps hold it at the end of the turn until then (``Messages.taken``).
+_V28 = "ALTER TABLE messages ADD COLUMN taken_at REAL;"
+
 MIGRATIONS: tuple[str, ...] = (
     _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19, _V20, _V21, _V22, _V23,
-    _V24, _V25, _V26, _V27,
+    _V24, _V25, _V26, _V27, _V28,
 )

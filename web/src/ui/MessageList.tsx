@@ -145,10 +145,11 @@ export function MessageList(props: { app: App; id: string; conv: Conversation | 
   }, [id]);
 
   const rows = app.convRows();
-  // Dictations still transcribing into a running turn wait at the foot of its steps, where they will join it.
+  // What is still on its way into a running turn (being sent, or a dictation still transcribing) is held at its end,
+  // with the messages the agent has not read yet.
   const live = liveTurnShown(conv, conv && app.store.liveTurn(conv.id));
-  const waiting = rows.filter((r) => r.kind === "dictating");
-  const shownRows = live && waiting.length ? rows.filter((r) => r.kind !== "dictating") : rows;
+  const unsent: ConvRow[] = live ? rows.filter((r) => r.kind === "dictating" || r.kind === "outgoing") : [];
+  const shownRows = unsent.length ? rows.filter((r) => !unsent.includes(r)) : rows;
   const n = numbering(app, "conv");
 
   return (
@@ -163,7 +164,9 @@ export function MessageList(props: { app: App; id: string; conv: Conversation | 
       <div class="thread" ref={thread}>
         {rows.length === 0 && !(conv && conv.run !== "idle") && !hasPending && <div class="empty">{id.startsWith("draft:") ? "Write the first message." : conv ? "No messages here yet." : "Loading…"}</div>}
         {shownRows.map((row) => <MessageRow key={row.key} app={app} row={row} n={n} />)}
-        {conv && <LiveTurn app={app} convId={conv.id} waiting={live ? waiting : []} />}
+        {conv && <LiveTurn app={app} convId={conv.id}>
+          {unsent.map((row) => row.kind === "dictating" ? <DictatingRow key={row.key} text={row.text} typed={row.typed} step /> : <MessageRow key={row.key} app={app} row={row} n={n} />)}
+        </LiveTurn>}
       </div>
       {toStart && (
         <div class="tostart">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityItem } from "@protocol";
-import { inlineSteers, stepsSpanSeconds, toolCategory, withSteers } from "../src/model/steps.ts";
+import { heldMessages, inlineSteers, stepsSpanSeconds, toolCategory, withSteers } from "../src/model/steps.ts";
 import { conversation, message } from "./fixtures.ts";
 
 function item(id: string, at: number): ActivityItem {
@@ -12,6 +12,12 @@ describe("steered messages among a turn's steps", () => {
     const steer = message("m2", "c1", 2, { role: "user", steered: true, turn_id: "u1", at: 15 });
     const entries = withSteers([item("a", 10), item("b", 20), item("c", 30)], [steer]);
     expect(entries.map((e) => e.kind === "steer" ? e.message.id : e.item.id)).toEqual(["a", "m2", "b", "c"]);
+  });
+
+  it("go where the agent read them, not where they were sent (2.52)", () => {
+    const steer = message("m2", "c1", 2, { role: "user", steered: true, turn_id: "u1", at: 15, taken_at: 25 });
+    const entries = withSteers([item("a", 10), item("b", 20), item("c", 30)], [steer]);
+    expect(entries.map((e) => e.kind === "steer" ? e.message.id : e.item.id)).toEqual(["a", "b", "m2", "c"]);
   });
 
   it("go last when no step came after them yet", () => {
@@ -32,6 +38,31 @@ describe("steered messages among a turn's steps", () => {
     expect(inlineSteers(list, running, undefined)).toEqual([]);
     expect(inlineSteers(list, conversation("c1", "main", { run: "idle" }), live)).toEqual([]);
     expect(inlineSteers(list, conversation("c1", "main", { run: "idle" }), { ...live, text: "Half" }).map((m) => m.id)).toEqual(["m2"]);
+  });
+});
+
+describe("messages the running turn has not read", () => {
+  const user = (id: string, order: number, extra = {}) => message(id, "c1", order, { role: "user", client_id: id, turn_id: "u1", ...extra });
+  const running = (waiting: number) => conversation("c1", "main", { run: "running", turn_id: "u1", waiting });
+  const live = { turn_id: "u1", items: [], running: [], text: "", seen_at: 0 };
+  const ids = (list: { id: string }[]) => list.map((m) => m.id);
+
+  it("are held, not drawn among the steps, until it takes them in", () => {
+    const list = [user("m1", 1), user("m2", 2, { steered: true, taken_at: 1005 }), user("m3", 3, { steered: true, taken_at: null })];
+    expect(ids(heldMessages(list, running(1)))).toEqual(["m3"]);
+    expect(ids(inlineSteers(list, running(1), live))).toEqual(["m2"]);
+    expect(heldMessages(list, conversation("c1", "main", { run: "idle", turn_id: null }))).toEqual([]);
+  });
+
+  it("are not held when the server counts none waiting (one before 2.52)", () => {
+    const list = [user("m1", 1), user("m2", 2, { steered: true })];
+    expect(heldMessages(list, running(0))).toEqual([]);
+    expect(ids(inlineSteers(list, running(0), live))).toEqual(["m2"]);
+  });
+
+  it("include those queued behind it, and one whose send is still being answered", () => {
+    const list = [user("m0", 0, { turn_id: "u0" }), user("m1", 1), user("m2", 2, { turn_id: "u2" }), user("m3", 3, { turn_id: null })];
+    expect(ids(heldMessages(list, running(1)))).toEqual(["m2", "m3"]);
   });
 });
 

@@ -1,0 +1,18 @@
+{
+  "id": "m_31",
+  "order": 31,
+  "conversation_id": "c_01JD0000ROTH",
+  "turn_id": "u_9",
+  "role": "user",
+  "kind": "text",
+  "text": "Only Thursday works.",
+  "activity": null,
+  "attachments": [],
+  "reminder_id": null,
+  "client_id": "0f3b7c1e-steer",
+  "steered": true,
+  "source": "app",
+  "at": 1766900000.0,
+  "seq": 412,
+  "taken_at": 1766900042.5
+}

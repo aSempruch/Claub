@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -74,6 +75,7 @@ class ScriptedProcess:
         self.on_title = None
         self._inputs: list[str] | None = None
         self._steered: list[str] = []
+        self._on_taken: list[Callable[[], None]] = []
         self._interrupted: asyncio.Event | None = None
 
     @property
@@ -115,13 +117,19 @@ class ScriptedProcess:
 
     def _set_steered(self, steered: list[str]) -> None:
         self._steered = steered
+        if not steered and self.busy:
+            taken, self._on_taken = self._on_taken, []
+            for on_taken in taken:
+                on_taken()
         if self.on_steers is not None:
             self.on_steers()
 
-    async def steer(self, content: str) -> bool:
+    async def steer(self, content: str, on_taken: Callable[[], None] | None = None) -> bool:
         if self._inputs is None:
             return False
         self._inputs.append(content)
+        if on_taken is not None:
+            self._on_taken.append(on_taken)
         self._set_steered([*self._steered, content])
         return True
 
@@ -161,6 +169,8 @@ class ScriptedProcess:
                 raise RuntimeError(text)
             if outcome == "silent":
                 return TurnResult("")
+            if self._steered:  # the reply takes them in
+                self._set_steered([])
             reply = script.get("text") or "echo: " + "\n".join(self._inputs)
             if on_event is not None:
                 for i in range(0, len(reply), max(1, len(reply) // 3)):
@@ -169,6 +179,7 @@ class ScriptedProcess:
         finally:
             self._inputs = None
             self._interrupted = None
+            self._on_taken = []
             if self._steered:
                 self._set_steered([])
 

@@ -509,6 +509,7 @@ class ClaubCore:
         said: str | None = None, steerable: bool, label: str | None = None,
         on_event: OnEvent | None = None, clear_count: int | None = None,
         on_steer: Callable[[bool], None] | None = None,
+        on_taken: Callable[[], None] | None = None,
         on_start: Callable[[], None] | None = None,
         record_user: bool = True,
         on_turn: Callable[[int | None], None] | None = None,
@@ -529,6 +530,7 @@ class ClaubCore:
         ``on_steer`` is told at once whether the message joined the running
         turn, before a turn of its own waits for the agent: a connector that
         answers the sender right away (the app's 202) reports it from there.
+        ``on_taken`` is called when the running turn takes a steered message in.
         ``on_start`` is called when a turn of its own gets the agent.
 
         A connector that stored the user's message itself, shown and said
@@ -543,8 +545,10 @@ class ClaubCore:
         """
         if clear_count is None:
             clear_count = self.runtime.clear_count(conv)
+        # Only passed when set, so runtimes stubbed without it keep working.
+        taken = {"on_taken": on_taken} if on_taken is not None else {}
         steered = steerable and await self.runtime.steer(
-            agent, conv, content, kind=kind, said=said, record=record_user,
+            agent, conv, content, kind=kind, said=said, record=record_user, **taken,
         )
         if on_steer is not None:
             on_steer(steered)

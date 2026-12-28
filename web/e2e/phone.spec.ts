@@ -251,8 +251,13 @@ test("a picture sent into a running turn sits at the right among its steps", asy
   const thumb = page.locator("[data-live] [data-steer]").getByRole("button", { name: "layout.png" });
   await expect(thumb.locator("img")).toBeVisible();
   const screen = page.viewportSize()!.width;
-  const box = (await thumb.boundingBox())!;
-  expect(box.x + box.width).toBeGreaterThan(screen * 0.8); // Alan's side, like his other messages
+  const right = async () => { const box = (await thumb.boundingBox())!; return box.x + box.width; };
+  await expect(page.locator("[data-live] [data-held]")).toBeVisible(); // not read yet
+  expect(await right()).toBeGreaterThan(screen * 0.8); // Alan's side, like his other messages
+  await noSideways(page);
+  await page.screenshot({ path: "test-results/phone-steer-held.png" });
+  await expect(page.locator("[data-live] .steps [data-steer]")).toBeVisible({ timeout: 10000 });
+  expect(await right()).toBeGreaterThan(screen * 0.8);
   await noSideways(page);
   await page.screenshot({ path: "test-results/phone-steer-picture.png" });
 });

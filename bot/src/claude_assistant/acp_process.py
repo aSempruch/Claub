@@ -824,7 +824,7 @@ class AcpAgentProcess:
         steering = meta.get("steering") if isinstance(meta, dict) else None
         return isinstance(steering, dict) and steering.get("supported") is True
 
-    async def steer(self, content: str) -> bool:
+    async def steer(self, content: str, on_taken: Callable[[], None] | None = None) -> bool:
         """Add a message to the running chat turn through ``_session/steering``.
 
         The backend takes it in at its next step (after the running tool call), in the same turn, so the turn's reply
@@ -852,6 +852,8 @@ class AcpAgentProcess:
             return False
         log.info("Steered message into running turn (backend=%s, agent=%s, len=%d)",
                  self.backend, self.agent_name, len(content))
+        if on_taken is not None:  # ACP never says when it lands: accepted is taken in
+            on_taken()
         return True
 
     def discard_private_files(self) -> None:

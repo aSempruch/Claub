@@ -315,12 +315,13 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   Test: `e2e/more.spec.ts` "a running turn shows its activity…". A remote-workspace call (protocol 2.28,
   `ActivityItem.remote`) comes as the built-in tool it mirrors (`Bash`, `Read`, `Edit`…) and is drawn
   as one, with an accent badge (server icon + workspace name, `.step-remote`) after the name (Alan 2026-12-10).
-- **Steered messages** (a send that joined the running turn) are drawn among that turn's live steps,
-  before the first step that came after them (`at`), not under the message that started the turn;
-  when the turn ends they return to the thread, and the turn's unfolded steps show them in place too
+- **Steered messages** (a send that joined the running turn) are held at the end of the turn, dimmed and marked
+  "not read yet", until the agent reads them (2.52 `Message.taken_at`; Alan, 2026-12-28), then drawn among that
+  turn's live steps where it did, not under the message that started the turn. Messages queued behind the turn, sends
+  still on their way and dictations still transcribing are held there too (`heldMessages`, `LiveTurn`). When the turn ends they return to the thread, and the turn's unfolded steps show them in place too
   (Alan, 2026-11-28; `model/steps.ts`, as the Android app). A steered message's files show with it there,
   as in the thread (a picture alone was an empty bubble, 2026-12-19). Tests: `tests/steps.test.ts`,
-  `e2e/more.spec.ts` "a message sent into a running turn…" and "a picture sent into a running turn…".
+  `e2e/more.spec.ts` "a message sent into a running turn is held…" and "a picture sent into a running turn…".
 - **Read marks** follow what is on screen (the conversation open, the window focused); they wait
   for a connection like sends do. **Drafts** are kept per conversation.
 - **Offline:** Home, the tree and every conversation opened before are readable; sends queue.

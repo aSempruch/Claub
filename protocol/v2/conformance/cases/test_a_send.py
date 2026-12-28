@@ -113,8 +113,11 @@ def test_a_message_to_a_running_turn_is_steered_into_it(client: Client) -> None:
     assert sent["disposition"] == "steered"
     assert sent["message"]["steered"] is True
     assert sent["turn_id"] == running["turn_id"] == first["message"]["turn_id"]
+    assert sent["message"].get("taken_at") is None  # 2.52: it waits until the agent reads it
     client.wait_idle(cid)
     assert len(_agent_replies(client, cid)) == 1
+    stored = next(m for m in client.messages(cid)["messages"] if m["id"] == sent["message"]["id"])
+    assert stored["taken_at"] >= stored["at"] and stored["seq"] > sent["message"]["seq"]
 
 
 @pytest.mark.needs("send", "send.dispositions")

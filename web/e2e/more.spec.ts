@@ -308,7 +308,7 @@ test("at the end, the thread follows a running turn as it grows; scrolled up, it
   await expect.poll(gap).toBeLessThan(2);
 });
 
-test("a message sent into a running turn is drawn among its steps, where it came in", async ({ page }) => {
+test("a message sent into a running turn is held at its end until the agent reads it, then drawn among its steps", async ({ page }) => {
   const s = await seedSmall();
   await open(page, `/#/c/${s.plan.id}`);
   await expect(row(page, "conv", "Monday: dentist")).toBeVisible();
@@ -325,8 +325,13 @@ test("a message sent into a running turn is drawn among its steps, where it came
   const steer = live.locator("[data-steer]");
   await expect(steer.locator(".bubble")).toHaveText("only Thursday works");
   await expect(row(page, "conv", "only Thursday works")).toHaveCount(0); // not under the first message
+  // not read yet: under everything the turn shows
+  await expect(live.locator("> [data-held]:last-child")).toContainText("not read yet");
+  await expect(live.locator(".steps [data-steer]")).toHaveCount(0);
+  await page.screenshot({ path: "test-results/steer-held.png" });
   await expect(live.locator(".liveitem")).toHaveCount(2);
-  // after the step it came in on, before the ones that followed
+  await expect(live.locator("[data-held]")).toHaveCount(0);
+  // after the step it was read on, before the ones that followed
   const order = await live.locator(".steps > *").evaluateAll((els) => els.map((e) => e.hasAttribute("data-steer") ? "steer" : e.classList.contains("liveitem") ? "tool" : "say"));
   expect(order).toEqual(["say", "tool", "steer", "say", "tool"]);
   await page.screenshot({ path: "test-results/steer-live.png" });

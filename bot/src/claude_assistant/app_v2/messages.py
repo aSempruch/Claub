@@ -164,7 +164,8 @@ class MessageRoutes:
         try:
             queued, steered, turn_id = await self.connector._start_turn(
                 agent, conversation.id, message.said or message.shown or "", kind=kind,
-                clear_count=self.core.runtime.clear_count(conversation.id), source=message.source)
+                clear_count=self.core.runtime.clear_count(conversation.id), source=message.source,
+                message_id=message.id)
             log.info("Started the turn of %s, stored by a send that never finished", message.client_id)
             from claude_assistant.app_connector import Accepted  # noqa: PLC0415 (it imports this package)
 

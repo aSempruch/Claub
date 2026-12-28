@@ -126,7 +126,7 @@ export function MicButton(props: { app: App; box: string }) {
 /**
  * Dictated words after Stop and send, in the thread until Claub has all of them (and the dictations
  * before them are sent); `typed`: a message typed meanwhile, which goes after them. `step`: into a
- * running turn, so drawn at the foot of its live steps, where it will join it (Alan, 2026-12-15).
+ * running turn, so held at its end with the other messages the agent has not read (`LiveTurn`).
  */
 export function DictatingRow(props: { text: string; typed?: boolean; step?: boolean }) {
   return (
