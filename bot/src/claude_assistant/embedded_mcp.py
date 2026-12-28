@@ -4,7 +4,7 @@
 servers (``features.HarnessServer``), each at its mount path's ``/mcp``:
 schedules at ``/mcp``, memory at ``/memory/mcp``, voice at ``/voice/mcp``,
 topics at ``/topics/mcp``, reach at ``/reach/mcp``, pages at ``/pages/mcp``,
-passwords at ``/passwords/mcp`` and subagents at ``/subagents/mcp``.
+passwords at ``/passwords/mcp``, subagents at ``/subagents/mcp`` and phone at ``/phone/mcp``.
 
 It also answers ``GET /healthz`` (the container healthcheck, open: it returns
 a constant) and ``GET /status`` (``ClaubCore.status``, with the instance key).
@@ -81,7 +81,8 @@ TEXT_SELF_DESCRIPTION = (
 
 # The built-in harness MCP servers' names (the built-in features', ``features.default_features``). Claub builds
 # their entries for each process (``harness_mcp_config``); claub.yaml may not define a server of these names.
-HARNESS_SERVERS = ("schedules", "restart", "memory", "voice", "reach", "topics", "pages", "passwords", "subagents")
+HARNESS_SERVERS = ("schedules", "restart", "memory", "voice", "reach", "topics", "pages", "passwords", "subagents",
+                   "phone")
 
 
 class HarnessAuth:

@@ -276,6 +276,14 @@ The deploy environment, never the repo, supplies:
   to; with no device that can be pushed to at all, agents' messages stay in
   Discord.
 
+- `CLAUB_PHONE_CREDENTIALS`: the path, inside the container, of the phone line's JSON file. With it agents get the
+  `phone` tools and can call US and Canadian numbers for the user; without it there are none. Mount it read-only,
+  outside the workspace. Its keys: `openai_api_key` (an API account with billing: GPT-Live talks), `sip_url`
+  (`sips:<trunk>.pstn.twilio.com:5061`), `sip_username` and `sip_password` (a Twilio Elastic SIP trunk with secure
+  trunking on and a credential list on its termination side; call transfer on, to hand a call over), `number` (your
+  Twilio number, `+1…`), `owner` (the name it calls for), and optionally `owner_say` (how to say it), `owner_number`
+  (your own phone, for transfers) and `voice` (a GPT-Live voice).
+
 Web Push (notifications in a browser that has the web app) needs no setup: the
 instance makes its own key at the first start, in `data/webpush/` (private to
 the instance; never copy it into this repository). If you keep your instance

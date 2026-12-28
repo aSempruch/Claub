@@ -13,6 +13,7 @@ import logging
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from claude_assistant.continuations import ContinuationLane
     from claude_assistant.pages import PageHost
     from claude_assistant.passwords import Passwords
+    from claude_assistant.phone_calls import PhoneCalls
     from claude_assistant.scheduler import Scheduler
 
 log = logging.getLogger(__name__)
@@ -202,6 +204,35 @@ def _subagents_server(core: ClaubCore) -> fastmcp.FastMCP:
 
 
 # --- Chosen by the config ---
+
+
+class Phone(Feature):
+    """Phone calls agents make for the user (``phone_calls``), with the credentials file ``CLAUB_PHONE_CREDENTIALS``
+    names; not for a subagent's process, which has no one to pass a question to."""
+
+    name = "phone"
+
+    def __init__(self, credentials: Path) -> None:
+        self._credentials = credentials
+        self.calls: PhoneCalls | None = None  # made at start
+
+    def harness_servers(self) -> list[HarnessServer]:
+        return [HarnessServer("phone", "/phone", subagents=False, create=self._server)]
+
+    def _server(self, core: ClaubCore) -> fastmcp.FastMCP:
+        from claude_assistant.phone_server import create_phone_server  # noqa: PLC0415
+
+        return create_phone_server(self.calls, core.runtime.known, auth=core.runtime.builder.harness_auth)
+
+    async def start(self, core: ClaubCore) -> None:
+        from claude_assistant.phone_calls import Line, PhoneCalls  # noqa: PLC0415
+
+        self.calls = PhoneCalls(core, Line.load(self._credentials))
+        await self.calls.hang_up_leftover()
+
+    async def stop(self) -> None:
+        if self.calls is not None:
+            await self.calls.close()
 
 
 class Schedules(Feature):
@@ -427,7 +458,10 @@ def default_features(config: AssistantConfig) -> list[Feature]:
     """
     # The reminders (reach) climb on their own like schedules fire, so schedules.enabled covers both;
     # without the app there is no phone to reach.
+    from claude_assistant.phone_calls import credentials_path  # noqa: PLC0415
+
     schedules = config.schedules_enabled
+    phone = credentials_path()
     return [
         *([Schedules()] if schedules else []),
         Memory(),
@@ -438,6 +472,8 @@ def default_features(config: AssistantConfig) -> list[Feature]:
         *([Pages()] if config.app_enabled and config.app_url else []),
         PasswordManager(),
         Subagents(),
+        # A secret of the deployment, like the push credentials: the environment names its file.
+        *([Phone(phone)] if phone else []),
         Heartbeat(),
         *([Titles()] if config.titles_enabled else []),
         *([Router()] if config.router_enabled else []),

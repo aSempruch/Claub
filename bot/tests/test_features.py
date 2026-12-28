@@ -146,8 +146,9 @@ def test_default_features_choose_titles_and_the_router_by_config(config, kinds) 
     assert {type(f) for f in default_features(config)} & {Heartbeat, Titles, Router} == kinds
 
 
-def test_the_built_in_servers_are_the_names_claub_yaml_may_not_use() -> None:
+def test_the_built_in_servers_are_the_names_claub_yaml_may_not_use(monkeypatch) -> None:
     every = AssistantConfig(app_enabled=True, app_url="https://claub.example")
+    monkeypatch.setenv("CLAUB_PHONE_CREDENTIALS", "/secrets/phone.json")
     assert sorted(s.name for s in harness_of(default_features(every))) == sorted(HARNESS_SERVERS)
     assert {type(f) for f in default_features(AssistantConfig())} >= {Memory, Voice, Topics, Subagents}
 

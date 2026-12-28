@@ -294,7 +294,7 @@ class AgentRuntime:
         self._idle_convs: dict[str, IdleConversation] = {}
         # A conversation's background entries besides its process's own (``Subagents.entries``: its running
         # subagents), stored with them (``refresh_background``).
-        self.extra_background: Callable[[str], list[dict]] = lambda conv: []
+        self.extra_background: list[Callable[[str], list[dict]]] = []
         # The prepared agents, by topic (``prepare``), and their starts in progress.
         self._prepared: dict[str, _Prepared] = {}
         self._preparing: set[asyncio.Task] = set()
@@ -547,7 +547,7 @@ class AgentRuntime:
     def _store_background(self, conv: str, tasks: list[dict]) -> None:
         """Store *conv*'s background entries: its process's *tasks*, then the others (``extra_background``)."""
         try:
-            self.store.conversations.set_background(conv, tasks + self.extra_background(conv))
+            self.store.conversations.set_background(conv, tasks + [e for entries in self.extra_background for e in entries(conv)])
         except Exception:
             log.exception("Could not store the background tasks of %s", conv)
 

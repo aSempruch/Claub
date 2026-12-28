@@ -24,6 +24,7 @@ tools:
       memory: ["*"]
       topics: ["*"]
       passwords: ["*"]
+      phone: ["*"]
       # Harmless where pages are not mounted (no app.url): the rule names no tool there.
       pages: ["*"]
 

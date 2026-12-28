@@ -78,7 +78,7 @@ ALERT_CONNECT_WAIT_S = 120
 ALERT_MODES = ("all", "app", "off")
 
 # The embedded server's start names the built-in harness servers in this order.
-_LOGGED_ORDER = ("schedules", "voice", "memory", "topics", "subagents", "reach", "pages", "passwords")
+_LOGGED_ORDER = ("schedules", "voice", "memory", "topics", "subagents", "reach", "pages", "passwords", "phone")
 
 
 def alert_mode() -> str:

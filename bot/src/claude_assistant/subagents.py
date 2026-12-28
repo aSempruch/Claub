@@ -110,7 +110,7 @@ class Subagents:
         self._pending: dict[str, list[tuple[str, str]]] = {}
         self._delivering: dict[str, asyncio.Task] = {}
         self._tasks: set[asyncio.Task] = set()
-        core.runtime.extra_background = self.entries
+        core.runtime.extra_background.append(self.entries)
 
     @property
     def _store(self):
@@ -345,13 +345,18 @@ class Subagents:
     async def hand_back(self, agent: str, parent: str, card: dict, status: str, text: str) -> None:
         """Give *parent* a subagent's *text* (``notification``): into its running turn, else in a turn of its own,
         batched with the others waiting."""
+        log.info("Subagent %s hands back %s to %s", card["id"], status, parent)
+        await self.deliver(agent, parent, card_text(card), text)
+
+    async def deliver(self, agent: str, parent: str, label: str, text: str) -> None:
+        """Give *parent* the *text* of something it left running (a subagent, a phone call): into its running turn,
+        else in a turn of its own after a ``wake`` notice saying *label*, batched with the others waiting."""
         try:
             if await self._core.runtime.steer(agent, parent, text, kind="subagent"):
-                log.info("Subagent %s handed back %s into the running turn of %s", card["id"], status, parent)
                 return
         except Exception:
             log.exception("Could not steer a handback into %s", parent)
-        self._pending.setdefault(parent, []).append((card_text(card), text))
+        self._pending.setdefault(parent, []).append((label, text))
         if parent not in self._delivering:
             task = asyncio.create_task(self._deliver(agent, parent))
             self._delivering[parent] = task
@@ -367,16 +372,16 @@ class Subagents:
                 batch = self._pending.pop(parent, [])
                 if not batch:
                     break
-                wake = batch[0][0] if len(batch) == 1 else f"{len(batch)} subagents handed back"
+                wake = batch[0][0] if len(batch) == 1 else f"{len(batch)} background results came back"
                 try:
                     outcome = await self._core.scheduled_turns.turn_in_conversation(
-                        parent, "\n\n".join(text for _, text in batch), what="Subagent handback",
+                        parent, "\n\n".join(text for _, text in batch), what="Background handback",
                         title_source=wake, wake=wake, kind="subagent")
                 except Exception as exc:  # noqa: BLE001 (noted in the conversation by turn_in_conversation)
-                    log.warning("A subagent handback turn in %s failed: %s: %s", parent, type(exc).__name__, exc)
+                    log.warning("A handback turn in %s failed: %s: %s", parent, type(exc).__name__, exc)
                 else:
                     if outcome not in ("replied", "no_post"):
-                        log.warning("A subagent handback to %s was not run: %s", parent, outcome)
+                        log.warning("A handback to %s was not run: %s", parent, outcome)
         finally:
             self._delivering.pop(parent, None)
 

@@ -163,7 +163,7 @@ def test_results_that_come_in_together_are_one_turn(h) -> None:
     _idle(h, parent)
     handbacks = [s for s in _said(h, parent, "subagent") if "<subagent-notification>" in s]
     assert len(handbacks) == 1 and "result 1" in handbacks[0] and "result 2" in handbacks[0]
-    assert any(m["kind"] == "wake" and "2 subagents" in m["text"]
+    assert any(m["kind"] == "wake" and "2 background results" in m["text"]
                for m in h.get(f"/conversations/{parent}/messages").json()["messages"])
 
 

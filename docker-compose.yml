@@ -25,6 +25,8 @@ services:
       # empty is harmless; Discord-only instances ignore them.
       - CLAUB_APP_PORT=${CLAUB_APP_PORT:-9420}
       - CLAUB_FCM_CREDENTIALS=${CLAUB_FCM_CREDENTIALS:-}
+      # The credentials file of the phone line agents call out on (example-claub/README.md); unset: no phone calls.
+      - CLAUB_PHONE_CREDENTIALS=${CLAUB_PHONE_CREDENTIALS:-}
       # One-year Claude subscription token from `claude setup-token`. It takes
       # precedence over the refreshable /login credentials in claude-home;
       # unset or empty falls back to them.

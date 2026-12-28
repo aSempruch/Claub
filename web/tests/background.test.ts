@@ -22,8 +22,8 @@ describe("background tasks", () => {
   });
 
   it("name their kind in a word and their time coarsely", () => {
-    expect(["local_bash", "local_agent", "monitor_mcp", "local_workflow", "dream"].map(taskKind))
-      .toEqual(["command", "agent", "monitor", "workflow", "task"]);
+    expect(["local_bash", "local_agent", "monitor_mcp", "local_workflow", "phone_call", "dream"].map(taskKind))
+      .toEqual(["command", "agent", "monitor", "workflow", "phone call", "task"]);
     expect([42, 60, 3599, 3600, 7260].map(ranFor)).toEqual(["42s", "1m", "59m", "1h 00m", "2h 01m"]);
   });
 
