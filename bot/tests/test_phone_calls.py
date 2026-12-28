@@ -155,14 +155,34 @@ def test_a_question_reaches_the_conversation_and_its_answer_the_call(h) -> None:
     assert "waiting for an answer" in told and "Is Sicilian for $34 fine?" in told and "out of plain" in told
 
     async def answer(conv=cid):
-        h.calls.answer(conv, call, "Yes")
+        return await h.calls.message(conv, call, "Yes")
     with pytest.raises(PhoneError, match="not a call of this conversation"):
         h.run(lambda: answer("another"))
-    h.run(answer)
+    assert h.run(answer) == "answered"
     said = _wait(h, lambda: [e for e in h.api.sent if e["type"] == "session.commentary.append"])[0]
     assert said["content"] == "Alan answered your question (Is Sicilian for $34 fine?): Yes" and said["delegation_id"] is None
-    with pytest.raises(PhoneError, match="not waiting"):
-        h.run(answer)
+    assert h.run(answer) == "told", "a second one is news to the call"
+
+
+def test_the_agent_can_tell_a_running_call_something(h) -> None:
+    cid = _conversation(h)
+    call = _place(h, cid)
+
+    async def tell(text="Also ask about the box"):
+        return await h.calls.message(cid, call, text)
+    with pytest.raises(PhoneError, match="nobody is on the line"):
+        h.run(tell)
+    _event(h, {"type": "transport.answered", "event_id": "a"})
+    _wait(h, lambda: h.calls.list(cid)[0]["status"] == "in progress")
+    assert h.run(tell) == "told"
+    sent = h.api.sent[-1]
+    assert sent["type"] == "session.instructions.append" and "Also ask about the box" in sent["content"]
+    with pytest.raises(PhoneError, match="characters"):
+        h.run(lambda: tell("x" * 1001))
+    _event(h, {"type": "session.closed", "reason": "remote_hangup"})
+    _wait(h, lambda: _told(h, cid))
+    with pytest.raises(PhoneError, match="is over"):
+        h.run(tell)
 
 
 def test_an_unanswered_question_is_given_up(h, monkeypatch) -> None:

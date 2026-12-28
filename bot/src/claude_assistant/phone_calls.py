@@ -49,6 +49,7 @@ SILENT_ANSWER_S = 5
 GOODBYE_S = 4
 # One append of context takes at most 500 tokens.
 APPEND_CHARS = 1500
+MESSAGE_CHARS = 1000  # an agent's message, which goes with a question or an instruction around it
 BACKGROUND_KIND = "phone_call"
 RECENT = 20
 
@@ -422,16 +423,19 @@ class Call:
             self.questions.pop(number, None)
         await self._append("session.commentary.append", said)
 
-    def answer(self, text: str, number: int | None = None) -> None:
-        """Answer the call's question *number* (default the oldest waiting)."""
-        if not self.questions:
-            raise PhoneError("the call is not waiting for an answer (it may have given up after "
-                             f"{ANSWER_WAIT_S // 60} minutes)")
-        future = self.questions.get(number if number is not None else min(self.questions))
-        if future is None:
-            raise PhoneError(f"question {number} is not waiting for an answer")
-        if not future.done():
-            future.set_result(text)
+    async def message(self, text: str) -> str:
+        """Pass the agent's *text* into the call: ``answered`` its oldest waiting question, else ``told`` it."""
+        waiting = [future for _, future in sorted(self.questions.items()) if not future.done()]
+        if waiting:
+            waiting[0].set_result(text)
+            return "answered"
+        if self._send is None or self.status != "in progress":
+            raise PhoneError(f"nobody is on the line ({self.status})")
+        owner = self._line.owner
+        await self._append("session.instructions.append",
+                           f"{owner} just sent you this during the call: {text}\nTake it into account from now on, and "
+                           "bring it up at the next natural moment if it needs saying. Don't interrupt them for it.")
+        return "told"
 
     async def _append(self, kind: str, content: str) -> None:
         await self._send({"type": kind, "delegation_id": None, "content": content[:APPEND_CHARS]})
@@ -508,10 +512,15 @@ class PhoneCalls:
             raise PhoneError(f"{call_id!r} is not a call of this conversation")
         return call
 
-    def answer(self, conv: str, call_id: str, text: str) -> None:
-        if not (text or "").strip():
-            raise PhoneError("answer: say something")
-        self._own(conv, call_id).answer(text.strip())
+    async def message(self, conv: str, call_id: str, text: str) -> str:
+        """Pass *text* into a running call of *conv* (``Call.message``)."""
+        text = (text or "").strip()
+        if not text or len(text) > MESSAGE_CHARS:
+            raise PhoneError(f"message: 1 to {MESSAGE_CHARS} characters")
+        call = self._own(conv, call_id)
+        if call is not self._current:
+            raise PhoneError(f"the call is over ({call.status})")
+        return await call.message(text)
 
     def end(self, conv: str, call_id: str) -> bool:
         """Hang up a call of *conv*; False when it was over already."""
@@ -563,8 +572,8 @@ class PhoneCalls:
         text = (f"<status>waiting for an answer</status>\n<question>{question}</question>\n"
                 f"<transcript>\n{call.transcript}\n</transcript>\n"
                 f"They are holding, for at most {ANSWER_WAIT_S // 60} minutes. If the user already told you the answer, "
-                "give it with answer_call now. Otherwise ask the user in one short sentence as your reply, and "
-                "call answer_call as soon as they answer.")
+                "give it with message_call now. Otherwise ask the user in one short sentence as your reply, and "
+                "call message_call as soon as they answer; later than that it still reaches the call while it lasts.")
         await self._tell(call, f"{call.who} is on the phone: a question", text)
 
     async def _tell(self, call: Call, label: str, text: str) -> None:

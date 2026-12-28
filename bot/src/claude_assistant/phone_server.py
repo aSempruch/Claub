@@ -21,7 +21,7 @@ PLACE_DESCRIPTION = (
     "person's consent: for a private person, ask the user whether they agreed.\n\n"
     "Returns once it is dialing. The call then runs in the background and comes back to you as a <phone-call> "
     "message, when it has a question for the user and when it ends, with the transcript: end your turn, never wait "
-    "or poll. One call at a time. It costs about 6 cents a minute, hold time included.\n"
+    "or poll. Meanwhile message_call tells it anything the user adds. One call at a time. It costs about 6 cents a minute, hold time included.\n"
     "\nArgs:\n"
     "    to: The number, US or Canada, with its area code.\n"
     "    who: Who answers, e.g. \"Tony's Pizza, a pizza place\".\n"
@@ -34,7 +34,7 @@ PLACE_DESCRIPTION = (
 
 
 def create_phone_server(calls: PhoneCalls, known: Container[str], *, auth: HarnessAuth) -> fastmcp.FastMCP:
-    """Serve ``place_call``, ``answer_call``, ``end_call`` and ``list_calls``."""
+    """Serve ``place_call``, ``message_call``, ``end_call`` and ``list_calls``."""
     mcp = fastmcp.FastMCP(name="claub-phone")
 
     async def place_call(
@@ -51,22 +51,23 @@ def create_phone_server(calls: PhoneCalls, known: Container[str], *, auth: Harne
     mcp.tool(place_call, name="place_call", description=PLACE_DESCRIPTION)
 
     @mcp.tool()
-    async def answer_call(
-        call_id: str, answer: str,
+    async def message_call(
+        call_id: str, message: str,
         request: Request = fastmcp.server.dependencies.CurrentRequest(),  # type: ignore[assignment]
     ) -> str:
-        """Answer the question a running call asked. The voice assistant passes it on in its own words.
+        """Tell a running call something: the answer to the question it asked ("answered"), or, at any other time, a
+        new fact or instruction from the user ("told"), such as "also ask when the technician comes". The voice
+        assistant works it in in its own words.
 
         Args:
-            call_id: The call's id, from its <phone-call> message.
-            answer: What the user decided, complete in itself.
+            call_id: The call's id, from place_call or its <phone-call> message.
+            message: What it should know or do, complete in itself.
         """
         try:
             _, conversation = auth.caller(request, known)
-            calls.answer(conversation, call_id, answer)
+            return json.dumps({await calls.message(conversation, call_id, message): True})
         except (ValueError, PhoneError) as exc:
             return f"Error: {exc}"
-        return json.dumps({"passed_on": True})
 
     @mcp.tool()
     async def end_call(
