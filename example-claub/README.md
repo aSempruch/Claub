@@ -280,9 +280,11 @@ The deploy environment, never the repo, supplies:
   `phone` tools and can call US and Canadian numbers for the user; without it there are none. Mount it read-only,
   outside the workspace. Its keys: `openai_api_key` (an API account with billing: GPT-Live talks), `sip_url`
   (`sips:<trunk>.pstn.twilio.com:5061`), `sip_username` and `sip_password` (a Twilio Elastic SIP trunk with secure
-  trunking on and a credential list on its termination side; call transfer on, to hand a call over), `number` (your
-  Twilio number, `+1…`), `owner` (the name it calls for), and optionally `owner_say` (how to say it), `owner_number`
-  (your own phone, for transfers) and `voice` (a GPT-Live voice).
+  trunking on and a credential list on its termination side), `number` (your Twilio number, `+1…`), `owner` (the name
+  it calls for), and optionally `owner_say` (how to say it) and `voice` (a GPT-Live voice). To hand a call to your own
+  phone it also needs `owner_number`, `twilio_account_sid`, `twilio_key_sid` and `twilio_key_secret` (an API key of
+  that account), call transfer turned on for the trunk, and a voice URL on the number whose TwiML starts with a
+  `<Pause length="5"/>`: the moved call waits there until Claub picks it up.
 
 Web Push (notifications in a browser that has the web app) needs no setup: the
 instance makes its own key at the first start, in `data/webpush/` (private to

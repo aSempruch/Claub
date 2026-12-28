@@ -9,13 +9,15 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from claude_assistant import phone_calls
+from claude_assistant import phone_calls, phone_transfer
 from claude_assistant.features import Phone, default_features
-from claude_assistant.phone_calls import Line, LiveApi, PhoneCalls, PhoneError, dialable, transcript
+from claude_assistant.phone_calls import Line, LiveApi, PhoneCalls, PhoneError, as_text, dialable, hide, turns_of
+from claude_assistant.secret_requests import SecretRequests
 from tests.fakes import V2Harness, v2_valid
 
 LINE = {"openai_api_key": "sk-x", "sip_url": "sips:trunk.example.com:5061", "sip_username": "u", "sip_password": "p",
-        "number": "+12125550100", "owner": "Alan", "owner_number": "+12125550199"}
+        "number": "+12125550100", "owner": "Alan", "owner_number": "+12125550199",
+        "twilio_account_sid": "AC1", "twilio_key_sid": "SK1", "twilio_key_secret": "s"}
 TO = "(212) 555-0123"
 
 
@@ -52,6 +54,31 @@ class FakeApi:
         yield events(), send
 
 
+class FakeTwilio(phone_transfer.Twilio):
+    """The phone company: *user* is what the user's phone does (``taken`` or a call's final status), *moves* whether
+    the other side arrives after a REFER."""
+
+    def __init__(self, api: FakeApi) -> None:
+        self._api, self.user, self.moves, self.joined, self.posts = api, "taken", True, set(), []
+
+    async def request(self, method, path, **form):
+        if method == "POST":
+            self.posts.append((path, form))
+            if path == "/Calls/CAthem.json":
+                self.joined.add("CAthem")
+            if path == "/Calls.json" and self.user == "taken":
+                self.joined.add("CAuser")
+            return {"sid": "CAuser"}
+        if path == "/Calls/CAuser.json":
+            return {"status": self.user if self.user in phone_transfer.OVER else "in-progress"}
+        if path == "/Conferences.json":
+            return {"conferences": [{"sid": "CF1"}] if self.joined else []}
+        if path == "/Conferences/CF1/Participants.json":
+            return {"participants": [{"call_sid": sid} for sid in self.joined]}
+        moved = self.moves and any(c[1] == "refer" for c in self._api.controls)
+        return {"calls": [{"sid": "CAthem", "direction": "inbound"}] if moved else []}
+
+
 @pytest.fixture
 def h(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-home"))
@@ -59,6 +86,8 @@ def h(tmp_path, monkeypatch):
     harness = V2Harness(tmp_path, monkeypatch)
     harness.api = FakeApi()
     harness.calls = PhoneCalls(harness.core, Line(**LINE), harness.api)
+    harness.twilio = harness.calls._twilio = FakeTwilio(harness.api)
+    monkeypatch.setattr(phone_transfer, "POLL_S", 0)
     yield harness
     harness.close()
 
@@ -125,7 +154,7 @@ def test_other_numbers_are_refused(given) -> None:
 def test_a_transcript_joins_fragments_into_turns() -> None:
     parts = [("Them", 1000, 1200, "Tony's"), ("Them", 1200, 1400, " Pizza"), ("Assistant", 2000, 2200, "Hi,"),
              ("Them", 2100, 2200, "hold on"), ("Assistant", 2300, 2400, " there"), ("Them", 61000, 61200, " Okay ")]
-    assert transcript(parts) == "[0:01] Them: Tony's Pizza\n[0:02] Assistant: Hi, there\n[0:02] Them: hold on\n[1:01] Them: Okay"
+    assert as_text(turns_of(parts)) == "[0:01] Them: Tony's Pizza\n[0:02] Assistant: Hi, there\n[0:02] Them: hold on\n[1:01] Them: Okay"
 
 
 def test_a_call_runs_in_the_background_and_its_transcript_comes_back(h) -> None:
@@ -133,7 +162,7 @@ def test_a_call_runs_in_the_background_and_its_transcript_comes_back(h) -> None:
     call = _place(h, cid, details="Name: Alan. Up to $30.")
     session, to = h.api.created[0]
     assert to == "+12125550123" and "Order a large plain" in session["instructions"] and "Up to $30" in session["instructions"]
-    assert "transfer" in [t["name"] for t in session["delegation"]["responses"]["tools"]]
+    assert "transfer" not in [t["name"] for t in session["delegation"]["responses"]["tools"]], "the user's say only"
     background = h.store.conversations.get(cid).background
     assert [(b["id"], b["kind"], b["description"]) for b in background] == [(call, "phone_call", "Phone call to Tony's Pizza")]
     assert h.calls._open_file.read_text() == "live_1"
@@ -148,7 +177,7 @@ def test_a_call_runs_in_the_background_and_its_transcript_comes_back(h) -> None:
 
 def test_the_voice_calls_for_the_user_or_as_them() -> None:
     line = Line(**LINE)
-    said = {as_user: phone_calls.session_config(line, who="Tony's", goal="Order", details="", transfer=False,
+    said = {as_user: phone_calls.session_config(line, who="Tony's", goal="Order", details="",
                                                 as_user=as_user)["instructions"] for as_user in (False, True)}
     assert "on behalf of Alan" in said[False] and "on this call you are Alan" not in said[False]
     assert "on this call you are Alan" in said[True] and "on behalf of" not in said[True]
@@ -203,15 +232,96 @@ def test_an_unanswered_question_is_given_up(h, monkeypatch) -> None:
     assert "has not answered" in said["content"]
 
 
-def test_keys_and_a_transfer(h) -> None:
-    cid = _conversation(h)
-    _place(h, cid)
-    _event(h, *_tool("press_keys", keys="1 #x"), *_tool("transfer"))
-    _wait(h, lambda: any(c[1] == "refer" for c in h.api.controls))
+def test_keys(h) -> None:
+    _place(h, _conversation(h))
+    _event(h, *_tool("press_keys", keys="1 #x"))
+    _wait(h, lambda: len(h.api.sent) > 2)
     assert [e["event"] for e in h.api.sent if e["type"] == "transport.dtmf.send"] == ["1", "#"]
-    assert ("live_1", "refer", {"target_uri": "tel:+12125550199"}) in h.api.controls
-    _event(h, {"type": "session.closed", "reason": "remote_hangup"})
-    assert "<transferred>" in _wait(h, lambda: _told(h, cid))[0]
+
+
+def _on_the_line(h) -> tuple[str, str]:
+    cid = _conversation(h)
+    call = _place(h, cid)
+    _event(h, {"type": "transport.answered", "event_id": "a"}, _heard("Is Alan there?", 1000))
+    _wait(h, lambda: h.calls.list(cid)[0]["status"] == "in progress")
+    return cid, call
+
+
+def _transfer(h, cid: str, call: str) -> None:
+    async def go():
+        h.calls.transfer(cid, call)
+    h.run(go)
+
+
+def test_a_transfer_moves_the_other_side_once_the_user_took_it(h) -> None:
+    cid, call = _on_the_line(h)
+    _transfer(h, cid, call)
+    told = _wait(h, lambda: _told(h, cid))[0]
+    assert "<status>transferred</status>" in told and "Alan took the call" in told and "<transferred>" in told
+    assert [(c[1], c[2]) for c in h.api.controls] == [("refer", {"target_uri": "tel:+12125550100"}), ("hangup", None)]
+    path, form = h.twilio.posts[0]
+    assert (path, form["To"]) == ("/Calls.json", "+12125550199") and "Tony's Pizza" in form["Twiml"]
+    assert not any(form.get("Status") for _, form in h.twilio.posts)
+
+
+@pytest.mark.parametrize("user,why", [("no-answer", "did not pick up"), ("completed", "nobody pressed 1")])
+def test_a_transfer_nobody_took_leaves_the_call_as_it_was(h, user, why) -> None:
+    cid, call = _on_the_line(h)
+    h.twilio.user = user
+    _transfer(h, cid, call)
+    told = _wait(h, lambda: _told(h, cid))[0]
+    assert "still on the line" in told and why in told
+    assert not h.api.controls and h.calls.list(cid)[0]["status"] == "in progress"
+    assert "can't take the call" in h.api.sent[-1]["content"]
+
+
+def test_a_transfer_that_lost_the_other_side_is_a_failed_call(h, monkeypatch) -> None:
+    monkeypatch.setattr(phone_transfer, "JOIN_WAIT_S", 0.05)
+    cid, call = _on_the_line(h)
+    h.twilio.moves = False
+    _transfer(h, cid, call)
+    told = _wait(h, lambda: _told(h, cid))[0]
+    assert "<status>failed</status>" in told and "the transfer failed" in told and "<transferred>" not in told
+    assert ("/Calls/CAuser.json", {"Status": "completed"}) in h.twilio.posts, "the user's phone is let go"
+
+
+def test_a_line_without_twilio_keys_transfers_nothing(h) -> None:
+    cid, call = _on_the_line(h)
+    h.calls._current._twilio = None
+    with pytest.raises(PhoneError, match="cannot hand"):
+        _transfer(h, cid, call)
+
+
+@pytest.mark.parametrize("said", ["482059", "4 8 2, 0 5 9", "4-8-2-0-5-9", "four eight two, oh five nine."])
+def test_a_secret_is_hidden_however_it_is_said(said) -> None:
+    assert hide(f"It's {said}", ["482059"]).rstrip(".") == "It's [hidden]"
+    assert hide("Call 14820594 and Blue Fern, B-L-U-E-F-E-R-N", ["482059", "bluefern"]) == "Call 14820594 and [hidden], [hidden]"
+
+
+def test_a_secret_goes_to_the_call_and_nowhere_else(h) -> None:
+    h.core.secrets = SecretRequests(h.store, h.app.show_secret)
+    cid, call = _on_the_line(h)
+
+    async def ask():
+        h.calls.ask_secret(cid, call, "account PIN")
+    h.run(ask)
+    request = _wait(h, lambda: h.core.secrets._waiting and next(iter(h.core.secrets._waiting)))
+
+    async def answer():
+        h.core.secrets.answer(request, "482059")
+    h.run(answer)
+    _wait(h, lambda: any("482059" in e.get("content", "") for e in h.api.sent))
+    _event(h, _heard("4 8 2 0 5 9", 9000, "output"), *_tool("ask", question="They reject 482059, now what?"))
+    asked = _wait(h, lambda: _told(h, cid))[0]
+    assert "482059" not in asked and "They reject [hidden]" in asked and "Assistant: [hidden]" in asked
+    assert "482059" not in json.dumps([h.calls.list(cid), h.calls.view(cid, call)])
+
+
+def test_the_other_side_hears_that_a_question_is_still_being_checked(h, monkeypatch) -> None:
+    monkeypatch.setattr(phone_calls, "HOLD_NOTE_S", 0.05)
+    _place(h, _conversation(h))
+    _event(h, *_tool("ask", question="Which size?"))
+    _wait(h, lambda: any("still checking" in e.get("content", "") for e in h.api.sent))
 
 
 def test_one_call_at_a_time_and_it_can_be_ended(h) -> None:
