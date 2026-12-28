@@ -32,7 +32,8 @@ An agent's message while its conversation is still working, its process
 running a background task or a continuation pending, is not pushed at all:
 it stays unread, and the message once that work is over pushes as usual
 (Alan, 2026-12-11: only "it's done" should notify). An agent that needs him
-meanwhile uses ``reach_user``. Failures and Claub's alerts push regardless.
+meanwhile uses ``reach_user``. The exception is a phone call holding for his
+answer: the question pushes. Failures and Claub's alerts push regardless.
 """
 from __future__ import annotations
 
@@ -322,9 +323,10 @@ class Notifications:
         return where, body, tree.resolved(topic.id)["notify"].value
 
     def _still_working(self, conversation_id: str) -> bool:
-        """Its process runs a background task, or a continuation will wake it: the agent is not done yet."""
+        """Its process runs a background task, or a continuation will wake it: the agent is not done yet. A task
+        that ``waits_for_user`` (a phone call holding for an answer) does not count: its question must reach him."""
         conversation = self.store.conversations.get(conversation_id)
-        return bool(conversation and conversation.background) or self.store.continuations.pending(conversation_id) is not None
+        return any(not t.get("waits_for_user") for t in (conversation.background if conversation else ())) or self.store.continuations.pending(conversation_id) is not None
 
     def _quiet(self, now: float) -> bool:
         hours = self.reach.settings().quiet_hours if self.reach is not None else None

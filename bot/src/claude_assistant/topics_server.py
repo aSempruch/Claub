@@ -5,7 +5,8 @@ naming its conversation (``HarnessAuth.caller``). The calling
 conversation's topic is "this topic". The agent may create child topics of
 it (they inherit its settings and grants, so nothing is gained) and rename
 those children; it cannot move, close or regrant anything. Changes are
-logged as ``agent:<conversation>``.
+logged as ``agent:<conversation>``. It also keeps an ephemeral conversation
+(``keep_conversation``, ``AgentRuntime.keep``).
 """
 from __future__ import annotations
 
@@ -18,8 +19,16 @@ from starlette.requests import Request
 
 from claude_assistant.embedded_mcp import HarnessAuth
 from claude_assistant.store.topics import Topic, TopicError
+from claude_assistant.thread_titles import MAX_TITLE_CHARS
 
 log = logging.getLogger(__name__)
+
+# What ``keep_conversation`` answers: the topic's own instructions are for quick commands (short, spoken replies).
+KEPT = (
+    "Kept: the user is notified of your replies here and can come back to them. Speed no longer matters. For research "
+    "or a comparison, look in several sources and check what the answer depends on; for an errand, get the details "
+    "right and carry it through. The reply is read, not only heard: give it the length and formatting it needs."
+)
 
 
 def _describe(runtime, agent: str, topic: Topic) -> dict:
@@ -104,5 +113,26 @@ def create_topics_server(runtime, agents: Iterable[str], *, auth: HarnessAuth) -
         except (ValueError, TopicError) as exc:
             return f"Error: {exc}"
         return f"Renamed {renamed.id} to {renamed.title!r}"
+
+    @mcp.tool()
+    async def keep_conversation(
+        title: str,
+        request: Request = fastmcp.server.dependencies.CurrentRequest(),  # type: ignore[assignment]
+    ) -> str:
+        """Make this quick conversation an ordinary one: it shows in Recent, its replies notify the user, and it is
+        not deleted. For something they will come back to, not for a command or a quick question. Only where your
+        instructions say conversations are quick ones.
+
+        Args:
+            title: What it is about, in two to four words.
+        """
+        title = " ".join((title or "").split())[:MAX_TITLE_CHARS]
+        if not title:
+            return "Error: title: say what it is about"
+        try:
+            agent, conversation = auth.caller(request, known)
+        except ValueError as exc:
+            return f"Error: {exc}"
+        return KEPT if await runtime.keep(agent, conversation, title) else "It is an ordinary conversation already."
 
     return mcp

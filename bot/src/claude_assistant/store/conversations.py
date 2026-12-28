@@ -141,6 +141,8 @@ class Conversation:
     # Schema 21: ephemeral (protocol 2.32): its topic's ``ephemeral`` setting was on when it was made; the apps
     # leave it out of Recent and ``expired`` finds it a day after it went quiet, unless ``set_ephemeral`` kept it.
     ephemeral: bool = False
+    # Schema 27: it was kept (``set_ephemeral`` false), so its topic's ``quiet`` does not apply to it.
+    kept: bool = False
     # Schema 23 (protocol 2.37): the user's messages its running turn has not taken in yet (``set_waiting``).
     waiting: int = 0
     # Schema 24 (protocol 2.38): the effort its calls run on, beside ``voice_model_override``; None: medium.
@@ -170,6 +172,7 @@ def _conversation(row: sqlite3.Row) -> Conversation:
         start_dir=row["start_dir"], voice_model_override=row["voice_model_override"],
         background=_json_list(row["background"]), pinned_links=_json_list(row["pinned_links"]),
         model=row["model"], effort_override=row["effort_override"], ephemeral=bool(row["ephemeral"]),
+        kept=bool(row["kept"]),
         waiting=int(row["waiting"]), voice_effort_override=row["voice_effort_override"],
         parent_id=row["parent_id"],
     )
@@ -251,8 +254,10 @@ class Conversations:
         return bool(row is not None and row["on_"])
 
     def set_ephemeral(self, conversation_id: str, ephemeral: bool) -> None:
-        """Make the conversation ephemeral, or keep it (false: an ordinary one from now on)."""
-        self._db.execute("UPDATE conversations SET ephemeral=? WHERE id=?", (int(ephemeral), conversation_id))
+        """Make the conversation ephemeral, or keep it (false: an ordinary one from now on, whose replies count
+        even in a ``quiet`` topic)."""
+        self._db.execute("UPDATE conversations SET ephemeral=?, kept=? WHERE id=?",
+                         (int(ephemeral), int(not ephemeral), conversation_id))
 
     def expired(self, now: float | None = None, idle_s: float = EPHEMERAL_S) -> list[Conversation]:
         """Ephemeral conversations quiet for *idle_s*, with nothing still going on in them: no turn or background
@@ -752,7 +757,7 @@ class Conversations:
         return {c.id: (facts[c.id], derive(
             origin=c.origin, run=c.state, closed=c.closed_by is not None,
             last_activity_at=c.last_activity_at or c.updated_at, facts=facts[c.id], now=now,
-            background=bool(c.background), quiet=c.origin == "subagent" or c.topic_id in quiet))
+            background=bool(c.background), quiet=c.origin == "subagent" or (c.topic_id in quiet and not c.kept)))
             for c in conversations if c.id in facts}
 
     def quiet_topics(self) -> frozenset[str]:

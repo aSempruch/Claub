@@ -504,7 +504,8 @@ class State:
                 "pending": {"kind": pending[1], "at": pending[0]} if pending else None}
 
     def quiet(self, c: dict) -> bool:
-        return c["origin"] == "subagent" or self.resolve(c["topic_id"]).get("quiet", {}).get("value") is True
+        return c["origin"] == "subagent" or (
+            self.resolve(c["topic_id"]).get("quiet", {}).get("value") is True and not c.get("kept"))
 
     def derive(self, c: dict) -> dict:
         f = self.facts(c)
@@ -1891,6 +1892,7 @@ async def patch_conversation(request: web.Request) -> web.Response:
             conv[key] = val
     if "ephemeral" in body:
         conv["ephemeral"] = want(body, "ephemeral", bool)
+        conv["kept"] = not conv["ephemeral"]
     if "pinned_links" in body:
         conv["pinned_links"] = pinned_links(conv, want(body, "pinned_links", list), s.now())
     s.stamp_conv(conv)

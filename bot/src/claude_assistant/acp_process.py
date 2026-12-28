@@ -799,6 +799,10 @@ class AcpAgentProcess:
                      self.backend, self.agent_name, elapsed, len(result.text))
             return result
 
+    async def set_effort(self, effort: str) -> bool:
+        """False: a new effort restarts it at the next turn."""
+        return False
+
     async def interrupt(self) -> bool:
         """Send ACP ``session/cancel`` to abort the in-flight turn while keeping the process alive."""
         if not self._lock.locked() or not self.is_alive or self._client is None or self._session_id is None:

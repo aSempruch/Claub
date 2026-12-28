@@ -300,9 +300,9 @@ export interface Conversation {
   voice_effort_override?: string | null;
   /** The effort level it runs on (`low`, `medium`, `high`, `xhigh`, `max`), ahead of its topic's `effort`; null: the topic's. Added in 2.23 (an older server leaves it out). */
   effort_override?: string | null;
-  /** Made in a topic whose `ephemeral` setting was on: clients leave it out of Recent, and the server deletes it, with its transcripts, a day after it went quiet (once nothing runs, waits or is pinned in it), announced as a deletion in the feed. `PATCH /conversations/{id}` with `ephemeral: false` keeps it. Added in 2.32 (an older server leaves it out: not ephemeral). Until 2.43 its unread replies also counted for nothing; that is `quiet` now, a separate setting. */
+  /** Made in a topic whose `ephemeral` setting was on: clients leave it out of Recent, and the server deletes it, with its transcripts, a day after it went quiet (once nothing runs, waits or is pinned in it), announced as a deletion in the feed. `PATCH /conversations/{id}` with `ephemeral: false` keeps it, and so may its agent. Added in 2.32 (an older server leaves it out: not ephemeral). Until 2.43 its unread replies also counted for nothing; that is `quiet` now, a separate setting. */
   ephemeral?: boolean;
-  /** In a topic whose `quiet` setting is on (or a subagent's): its unread replies count for nothing, so its `attention` is `none` unless a reminder or a failure needs Alan (no badge, no push), and clients leave it out of Recent; its topic still lists it. Unlike `ephemeral` it is kept, and it follows the topic's setting as it changes. Added in 2.43 (an older server leaves it out: not quiet). */
+  /** In a topic whose `quiet` setting is on (or a subagent's): its unread replies count for nothing, so its `attention` is `none` unless a reminder or a failure needs Alan (no badge, no push), and clients leave it out of Recent; its topic still lists it. Unlike `ephemeral` it is kept, and it follows the topic's setting as it changes, except that a conversation that was ephemeral and then kept is never quiet. Added in 2.43 (an older server leaves it out: not quiet). */
   quiet?: boolean;
   context_pct: number | null;
   /** The model its last turn ran on, as the API names it (e.g. `claude-opus-5-5`); null before its first turn. Added in 2.17 (an older server leaves it out). */
@@ -1158,7 +1158,7 @@ export interface PatchConversationRequest {
   voice_effort_override?: string | null;
   /** The effort level it runs on (`low`, `medium`, `high`, `xhigh`, `max`); null clears it (the topic's `effort` applies). Added in 2.23. */
   effort_override?: string | null;
-  /** false keeps an ephemeral conversation (an ordinary one from now on); true makes it ephemeral. Added in 2.32. */
+  /** false keeps an ephemeral conversation (an ordinary one from now on, not `quiet` even in a quiet topic); true makes it ephemeral. Added in 2.32. */
   ephemeral?: boolean;
   /** Its pinned links from now on, in this order (the user unpins or reorders them; at most 8, each url http(s), each title at most 80 characters). Added in 2.13. */
   pinned_links?: PinnedLinkInput[];

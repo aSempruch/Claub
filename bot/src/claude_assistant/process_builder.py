@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from claude_assistant import browser
+from claude_assistant.agent_process import KEEP_INSTRUCTIONS
 from claude_assistant.call_transcript import RECAP_HEADING, RECAP_INTRO, call_transcript
 from claude_assistant.claude_process import AgentProcess, ConfigurationError, generated_config
 from claude_assistant.config import AssistantConfig, resolve_voice_model
@@ -322,9 +323,11 @@ class ProcessBuilder:
         elif voice:
             open_pages = self.pages.open_now(agent) if self.pages is not None else ""
             call_context = "\n\n".join(p for p in (call_transcript(self.store.messages, conv, agent), open_pages) if p)
+        settings = self._settings_for(agent, conv)
+        if not voice and self._ephemeral(conv, settings):
+            call_context = "\n\n".join(p for p in (KEEP_INSTRUCTIONS, call_context) if p)
         if self.process_factory is not None:
             return self.process_factory(agent, conv, voice=voice, debug=debug, call_context=call_context)
-        settings = self._settings_for(agent, conv)
         workspace = self.layout.workspace_dir
         # From the top-level topic down: the root is only the container, with no files.
         chain = settings.chain[1:] if settings else ()
@@ -354,6 +357,14 @@ class ProcessBuilder:
         if port is not None:
             self._remote_ports[port] = process
         return process
+
+    def _ephemeral(self, conv: str, settings: ResolvedSettings | None) -> bool:
+        """Whether *conv* is ephemeral, or will be once made (a prepared process has no conversation yet); a
+        subagent's always is, and is not asked."""
+        conversation = self.store.conversations.get(conv)
+        if conversation is None:
+            return bool(settings and settings.ephemeral)
+        return conversation.ephemeral and conversation.parent_id is None
 
     def _take_remote_port(self) -> int:
         """The lowest remote port no remote process holds, reserved for one being built."""

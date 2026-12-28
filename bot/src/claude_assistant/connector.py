@@ -148,6 +148,9 @@ class Connector(Protocol):
 
     async def has_conversation(self, agent: str, conversation_id: str) -> bool: ...
 
+    def retitle_kept(self, agent: str | None, conversation_id: str) -> None:
+        """An ephemeral conversation was kept: give it a real title if it still has none (only the app has them)."""
+
     async def notify(self, agent: str, text: str, *, failure: bool = True) -> None:
         """Tell the user *text* about *agent*'s work outside any conversation: a failure (a scheduled task failed),
         or with ``failure=False`` just news (a schedule was created)."""

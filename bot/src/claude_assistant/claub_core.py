@@ -209,6 +209,14 @@ class ClaubCore:
                 return connector
         raise KeyError(conversation_id)
 
+    def keep_conversation(self, agent: str, conversation_id: str) -> None:
+        """Make an ephemeral conversation an ordinary one, as the app's Keep does; any other is left as it is."""
+        conversation = self.runtime.store.conversations.get(conversation_id)
+        if conversation is None or not conversation.ephemeral or conversation.parent_id is not None:
+            return
+        self.runtime.store.conversations.set_ephemeral(conversation_id, False)
+        self.owner(conversation_id).retitle_kept(agent, conversation_id)
+
     def owns(self, connector: Connector, conversation_id: str) -> bool:
         """Whether *connector* hosts *conversation_id*."""
         return self.runtime.store.conversations.external_id(conversation_id, connector.name) is not None

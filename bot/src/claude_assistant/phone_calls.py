@@ -298,7 +298,7 @@ class Call:
 
     def __init__(self, api: LiveApi, line: Line, *, agent: str, conv: str, to: str, who: str, goal: str,
                  details: str, minutes: int, as_user: bool = False,
-                 on_question: Callable[[Call, int, str], Awaitable[None]],
+                 on_question: Callable[[Call, int, str], Awaitable[None]], on_settled: Callable[[Call], None],
                  on_kept: Callable[[Call, str], Awaitable[None]], twilio: Twilio | None = None) -> None:
         self.id = secrets.token_hex(4)
         self.agent, self.conv, self.to, self.who, self.goal, self.details = agent, conv, to, who, goal, details
@@ -314,6 +314,7 @@ class Call:
         self.questions: dict[int, asyncio.Future[str]] = {}
         self._asked = 0
         self._api, self._line, self._on_question, self._on_kept = api, line, on_question, on_kept
+        self._on_settled = on_settled
         self._twilio = twilio
         self._hidden: list[str] = []  # secrets the user gave this call, kept out of what is shown and told
         self._parts: list[tuple[str, int, int, str]] = []
@@ -501,6 +502,7 @@ class Call:
                     "to anything new.")
         finally:
             self.questions.pop(number, None)
+            self._on_settled(self)
         await self._append("session.commentary.append", said)
 
     def _waiting(self) -> list[asyncio.Future[str]]:
@@ -639,7 +641,7 @@ class PhoneCalls:
             raise PhoneError(f"the line is in use (a call to {self._current.who})")
         call = self._current = Call(self._api, self._line, agent=agent, conv=conv, to=number, who=who, goal=goal,
                                     details=(details or "").strip(), minutes=max_minutes, as_user=as_user,
-                                    on_question=self._question, on_kept=self._kept, twilio=self._twilio)
+                                    on_question=self._question, on_settled=self._settled, on_kept=self._kept, twilio=self._twilio)
         try:
             await call.dial()
         except BaseException as exc:
@@ -653,6 +655,7 @@ class PhoneCalls:
         self._following = asyncio.create_task(self._follow(call))
         log.info("Conversation %s (%s) placed phone call %s", conv, agent, call.id)
         self._core.runtime.refresh_background(conv)
+        self._core.keep_conversation(agent, conv)  # a call is never a quick command
         await self._note(call, f"Calling {who} ({number})")
         return {"call_id": call.id, "status": call.status, "calling": number, "from": self._line.number}
 
@@ -704,7 +707,9 @@ class PhoneCalls:
         if call is None or call.conv != conv or call.session is None:
             return []
         return [{"id": call.id, "description": f"Phone call to {call.who}", "kind": BACKGROUND_KIND,
-                 "started_at": call.started_at, "detail": call.goal[:4000]}]
+                 "started_at": call.started_at, "detail": call.goal[:4000],
+                 # The agent's reply that passes the question on is pushed though the call runs (``notifications``).
+                 **({"waits_for_user": True} if call._waiting() else {})}]
 
     def view(self, conv: str, call_id: str) -> dict | None:
         """The running call as its watchers see it (``AgentRuntime.extra_views``)."""
@@ -739,6 +744,7 @@ class PhoneCalls:
         await self._tell(call, f"Call to {call.who} · {call.status}", text)
 
     async def _question(self, call: Call, number: int, question: str) -> None:
+        self._core.runtime.refresh_background(call.conv)
         text = (f"<status>waiting for an answer</status>\n<question>{question}</question>\n"
                 f"<transcript>\n{call.transcript}\n</transcript>\n"
                 f"They are holding, for at most {ANSWER_WAIT_S // 60} minutes. If the user already told you the answer, "
@@ -749,6 +755,10 @@ class PhoneCalls:
                 "without it (a security answer, another way to verify, a callback). Only when they will not go on without "
                 "the user, ask the user whether to take the call, and transfer_call once they say yes.")
         await self._tell(call, f"{call.who} is on the phone: a question", text)
+
+    def _settled(self, call: Call) -> None:
+        """A question was answered or given up: the call no longer waits for the user."""
+        self._core.runtime.refresh_background(call.conv)
 
     async def _kept(self, call: Call, problem: str) -> None:
         text = (f"<status>still on the line</status>\n<transfer-failed>{problem}</transfer-failed>\n"

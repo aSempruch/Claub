@@ -99,6 +99,10 @@ class ScriptedProcess:
     def discard_private_files(self) -> None:
         pass
 
+    async def set_effort(self, effort: str) -> bool:
+        """False: a new effort restarts it at the next turn."""
+        return False
+
     async def interrupt(self) -> bool:
         if self._interrupted is None:
             return False

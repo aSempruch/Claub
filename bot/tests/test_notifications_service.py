@@ -353,6 +353,18 @@ def test_a_reply_while_the_agent_still_works_in_the_background_is_unread_but_not
     assert [d["body"] for d in fcm(h, "tok-phone")] == ["Deployed and verified."]
 
 
+def test_a_reply_pushes_while_a_phone_call_holds_for_the_users_answer(h) -> None:
+    """The call waits five minutes for him: the agent's reply that asks him cannot wait for the call to end."""
+    devices(h, tab=False)
+    cid = conversation(h)
+    call = {"id": "p1", "description": "Phone call to Tony's", "kind": "phone_call"}
+    h.store.conversations.set_background(cid, [call])
+    say(h, cid, "Calling them now.")
+    h.store.conversations.set_background(cid, [{**call, "waits_for_user": True}])
+    say(h, cid, "They only have Sicilian, is that fine?")
+    assert [d["body"] for d in fcm(h, "tok-phone")] == ["They only have Sicilian, is that fine?"]
+
+
 def test_a_failure_still_pushes_while_background_work_runs(h) -> None:
     devices(h, tab=False)
     cid = conversation(h)

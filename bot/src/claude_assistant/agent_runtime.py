@@ -28,6 +28,7 @@ from claude_assistant.claude_process import (
     OwnTurnFailed, ResumeFailed, TurnTimedOut,
 )
 from claude_assistant.config import (
+    VALID_EFFORT_LEVELS,
     AssistantConfig,
     HeartbeatConfig,
     resolve_heartbeat,
@@ -48,6 +49,9 @@ from claude_assistant.subscription_usage import UsageTracker
 from claude_assistant.turn_events import OnEvent, TurnResult
 
 log = logging.getLogger(__name__)
+
+# The least effort of a conversation its agent kept (``AgentRuntime.keep``): its topic's suits quick commands.
+KEPT_EFFORT = "high"
 
 # Posted in a conversation whose process died outside a turn.
 AGENT_DIED = "Agent `{name}` stopped unexpectedly in this conversation. Send a message here to restart it."
@@ -1743,6 +1747,30 @@ class AgentRuntime:
             return None
         self.health.ok(f"archive_write:{agent}")
         return message.id
+
+    async def keep(self, agent: str, conv: str, title: str) -> bool:
+        """The agent found its ephemeral conversation *conv* to be more than a quick command: an ordinary one from
+        now on, named *title* unless the user named it, thinking at least at ``KEPT_EFFORT`` (from the running turn
+        on where the backend can) unless it has an effort of its own. False when it is not ephemeral."""
+        conversation = self.store.conversations.get(conv)
+        if conversation is None or not conversation.ephemeral or conversation.parent_id is not None:
+            return False
+        self.store.conversations.set_ephemeral(conv, False)
+        if conversation.title_provisional or conversation.title is None:
+            self.set_title(agent, conv, title)
+        await self._think_harder(agent, conv)
+        return True
+
+    async def _think_harder(self, agent: str, conv: str) -> None:
+        levels, effort = VALID_EFFORT_LEVELS, self.models.effective_effort(agent, conv)
+        if (self.models.conversation_effort(conv) or effort not in levels
+                or levels.index(effort) >= levels.index(KEPT_EFFORT)):
+            return
+        self.models.set_conversation_effort(conv, KEPT_EFFORT)
+        slot = self._slots.get(conv)
+        if (slot is not None and slot.process is not None and slot.fingerprint is not None
+                and await slot.process.set_effort(KEPT_EFFORT)):
+            slot.fingerprint = slot.fingerprint._replace(effort=KEPT_EFFORT)  # so the next turn does not restart it
 
     def set_title(self, agent: str, conv: str, title: str, *, provisional: bool = False) -> None:
         """Title conversation *conv*; a failure never costs the caller."""

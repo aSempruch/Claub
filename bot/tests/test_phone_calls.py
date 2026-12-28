@@ -203,6 +203,29 @@ def test_a_question_reaches_the_conversation_and_its_answer_the_call(h) -> None:
     assert h.run(answer) == "told", "a second one is news to the call"
 
 
+def test_a_call_keeps_its_quick_conversation_and_says_when_it_waits_for_the_user(h) -> None:
+    topic = h.topic()
+    r = h.client.patch(f"/app/v2/topics/{topic}", headers=h.headers, json={"settings": {"ephemeral": True, "quiet": True}})
+    assert r.status_code == 200, r.text
+    cid = _conversation(h)
+    assert h.get(f"/conversations/{cid}").json()["ephemeral"] is True
+    call = _place(h, cid)
+    c = h.get(f"/conversations/{cid}").json()
+    assert (c["ephemeral"], c["quiet"]) == (False, False)
+    _wait(h, lambda: not h.store.conversations.get(cid).title_provisional)  # titled, as Keep does
+
+    def waits() -> list:
+        return [t.get("waits_for_user") for t in h.store.conversations.get(cid).background]
+    assert waits() == [None]
+    _event(h, {"type": "transport.answered", "event_id": "a"}, *_tool("ask", question="Is Sicilian fine?"))
+    _wait(h, lambda: waits() == [True])
+
+    async def answer():
+        return await h.calls.message(cid, call, "Yes")
+    h.run(answer)
+    _wait(h, lambda: waits() == [None])
+
+
 def test_the_agent_can_tell_a_running_call_something(h) -> None:
     cid = _conversation(h)
     call = _place(h, cid)

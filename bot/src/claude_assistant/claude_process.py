@@ -1705,6 +1705,25 @@ class AgentProcess:
     def is_alive(self) -> bool:
         return self._process is not None and self._process.returncode is None
 
+    async def set_effort(self, effort: str) -> bool:
+        """Run on *effort* from the next model call on, the running turn's included, without a restart. False when
+        the CLI could not be told."""
+        if not self.is_alive or not self._process.stdin:
+            return False
+        request = {
+            "type": "control_request",
+            "request_id": f"effort-{random.getrandbits(48):x}",
+            "request": {"subtype": "apply_flag_settings", "settings": {"effortLevel": effort}},
+        }
+        try:
+            self._process.stdin.write(json.dumps(request).encode() + b"\n")
+            await self._process.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            return False
+        self.effort = effort
+        log.info("Effort set to %s (agent=%s)", effort, self.agent_name)
+        return True
+
     async def interrupt(self) -> bool:
         """Ask the CLI to end the in-flight turn, keeping the process and session.
 

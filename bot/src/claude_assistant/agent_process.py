@@ -183,6 +183,18 @@ SECRET_INSTRUCTIONS = (
 )
 
 
+# Told a conversation of a topic whose ``ephemeral`` setting is on, while it is ephemeral (``ProcessBuilder``). Measured
+# 2026-12-28 on Sonnet at low effort (AGENTS.md, "Ephemeral conversations"): change the wording only with a new measurement.
+KEEP_INSTRUCTIONS = (
+    "Conversations in this topic are quick ones: your replies do not notify the user, the conversation stays out of "
+    "their Recent list, and it is deleted a day later. That is right for commands and quick questions: do those as "
+    "usual and give this no thought. When a request is something they will come back to (an errand with steps or a "
+    "wait, like a phone call, a booking, a cancellation or an order; research or a comparison to read; working "
+    "something out together), call keep_conversation (topics tools) with a short title along with your first step, so "
+    "it becomes an ordinary conversation. Once is enough, and don't mention it."
+)
+
+
 def base_instructions(
     workspace: Path, cwd: Path, *, tools: str | None, keep_whole: bool = False,
     machine: str | None = None, secrets: bool = False, hidden: Sequence[Path] = (),
@@ -317,4 +329,5 @@ class AgentProcessProtocol(Protocol):
     async def read_own_turn(self, on_event: OnEvent | None = None) -> TurnResult | None: ...
     async def interrupt(self) -> bool: ...
     async def steer(self, content: str) -> bool: ...
+    async def set_effort(self, effort: str) -> bool: ...
     def discard_private_files(self) -> None: ...

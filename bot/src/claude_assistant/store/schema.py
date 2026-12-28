@@ -371,8 +371,9 @@ _V19_CONVERSATION_COLUMNS = (*_V15_CONVERSATION_COLUMNS, "effort_override")
 _V21_CONVERSATION_COLUMNS = (*_V19_CONVERSATION_COLUMNS, "ephemeral")
 _V23_CONVERSATION_COLUMNS = (*_V21_CONVERSATION_COLUMNS, "waiting")
 _V24_CONVERSATION_COLUMNS = (*_V23_CONVERSATION_COLUMNS, "voice_effort_override")
+_V27_CONVERSATION_COLUMNS = (*_V24_CONVERSATION_COLUMNS, "kept")
 WIRE_COLUMNS: dict[str, tuple[str, ...]] = {
-    **_V3_WIRE_COLUMNS, "conversations": _V24_CONVERSATION_COLUMNS, "topics": _V14_TOPIC_COLUMNS}
+    **_V3_WIRE_COLUMNS, "conversations": _V27_CONVERSATION_COLUMNS, "topics": _V14_TOPIC_COLUMNS}
 # Feed kind and key column of each stamped table.
 _STAMPED = {"topics": ("topic", "id"), "conversations": ("conversation", "id"), "reminders": ("reminder", "id"),
             "schedules": ("schedule", "id"), "settings": ("settings", "key")}
@@ -672,7 +673,13 @@ _V25 = ("UPDATE topics SET settings = json_set(settings, '$.quiet', json('true')
 # start, or only its ``due_at``. The rows from before wait for the start, as they all did.
 _V26 = "ALTER TABLE continuations ADD COLUMN after_restart INTEGER NOT NULL DEFAULT 1;"
 
+# 27 (2026-12-28): a kept conversation (``Conversations.set_ephemeral`` false) is an ordinary one in a quiet topic too:
+# its replies count, notify and show in Recent. Clients see it as ``quiet``, so the update trigger watches it.
+_V27 = ("ALTER TABLE conversations ADD COLUMN kept INTEGER NOT NULL DEFAULT 0;\n"
+        "DROP TRIGGER v3_conversations_update;\n"
+        + _update_trigger("conversations", _V27_CONVERSATION_COLUMNS))
+
 MIGRATIONS: tuple[str, ...] = (
     _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19, _V20, _V21, _V22, _V23,
-    _V24, _V25, _V26,
+    _V24, _V25, _V26, _V27,
 )

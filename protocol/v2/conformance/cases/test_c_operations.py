@@ -146,6 +146,16 @@ def test_a_conversation_made_in_an_ephemeral_topic_is_ephemeral_until_kept(clien
     assert kept["ephemeral"] is False
 
 
+def test_a_kept_conversation_is_not_quiet_in_a_quiet_topic(client: Client) -> None:
+    """``PATCH ephemeral: false`` makes an ordinary conversation, whose replies count whatever its topic's ``quiet``."""
+    topic = open_topic(client.sync())["id"]
+    child = client.post("/topics", {"parent_id": topic, "title": "Quiet quick ones"}, expect=201).body["id"]
+    client.patch(f"/topics/{child}", {"settings": {"ephemeral": True, "quiet": True}}, expect=200)
+    started = client.start("call the plumber", child)["conversation"]
+    assert started["quiet"] is True
+    assert client.patch(f"/conversations/{started['id']}", {"ephemeral": False}, expect=200).body["quiet"] is False
+
+
 def test_a_conversation_effort_override(client: Client) -> None:
     """2.23: ``effort_override`` on ``POST /conversations`` and ``PATCH /conversations/{id}``."""
     topic = open_topic(client.sync())["id"]
