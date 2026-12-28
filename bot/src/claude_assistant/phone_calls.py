@@ -97,7 +97,7 @@ Delegation policy:
 Backend tools:
 - Keypad: press phone keys.
 - Hang up: end the call.
-- Ask {owner}: send a question while the call goes on, also when they insist on speaking to {owner}.
+- Ask {owner}: send a question while the call goes on. When they want to speak to {owner}, first ask what else would do, such as verifying the account another way; ask {owner} only if they still insist.
 Delegate to the backend when a menu needs a key, you need {owner}'s decision, or goodbyes are said.
 Do not delegate for conversation you can handle from the facts above.
 Do not guess a result while waiting."""
@@ -125,7 +125,7 @@ AS_USER = {
 }
 
 TOOL_PROMPT = """You operate the phone for a voice assistant that is on a call for {owner}. Read the conversation, call the one tool it needs, then reply in a few words. Goal of the call: {goal}
-press_keys: only for automated menus. hang_up: only once goodbyes are said, at a wrong number or voicemail, or when they asked to stop. ask: a decision or fact is missing, or they insist on speaking to {owner}; one specific question. Never repeat a call already made. If no tool is needed, answer briefly from the conversation; never invent facts."""
+press_keys: only for automated menus. hang_up: only once goodbyes are said, at a wrong number or voicemail, or when they asked to stop. ask: a decision or fact is missing, or they still insist on speaking to {owner} after being asked what else would do; one specific question. Never repeat a call already made. If no tool is needed, answer briefly from the conversation; never invent facts."""
 
 
 class PhoneError(Exception):
@@ -745,7 +745,9 @@ class PhoneCalls:
                 "give it with message_call now. Otherwise ask the user in one short sentence as your reply, and "
                 "call message_call as soon as they answer; later than that it still reaches the call while it lasts. "
                 "For a PIN, a password or a security answer use ask_call_secret instead, so it is not typed into the "
-                "chat. If they want the user in person, transfer_call once the user says yes.")
+                "chat. Transferring is the last resort: when they want the user in person, first look for a way to finish "
+                "without it (a security answer, another way to verify, a callback). Only when they will not go on without "
+                "the user, ask the user whether to take the call, and transfer_call once they say yes.")
         await self._tell(call, f"{call.who} is on the phone: a question", text)
 
     async def _kept(self, call: Call, problem: str) -> None:

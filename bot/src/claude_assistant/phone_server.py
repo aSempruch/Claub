@@ -100,7 +100,9 @@ def create_phone_server(calls: PhoneCalls, known: Container[str], *, auth: Harne
         call_id: str,
         request: Request = fastmcp.server.dependencies.CurrentRequest(),  # type: ignore[assignment]
     ) -> str:
-        """Hand a running call to the user's own phone. Only when the user said, for this call, that they will take it.
+        """Hand a running call to the user's own phone. The last resort: only when the other side will not go on without
+        the user and nothing else gets it done (a fact, a PIN through ask_call_secret, a callback), and the user said, for
+        this call, that they will take it. Never plan a call around it or tell the voice to hand over.
         Their phone rings and they press 1; the other side is moved only then. Returns at once: a <phone-call> message
         says that they took it, or that they did not and the voice assistant goes on.
 
