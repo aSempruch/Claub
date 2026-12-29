@@ -109,7 +109,7 @@ class ClaubCore:
         self.config = config
         self.runtime = runtime
         # What this instance runs (``features``), chosen at startup; each owns its servers, routes and loops.
-        check_names(features, runtime.builder.connections(""))
+        check_names(features, runtime.builder.connections())
         self.features = list(features)
         runtime.builder.harness = harness_of(self.features)
         # The harness MCP entries each process gets point here.

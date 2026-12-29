@@ -181,10 +181,11 @@ def granted(
                    narrowed=frozenset(narrowed))
 
 
-def without_stdio(given: Granted) -> tuple[Granted, list[str]]:
-    """*given* without its stdio servers, for a remote process: their commands and paths are the bot's machine's.
+def without_stdio(given: Granted, *, machine_servers: Mapping[str, dict]) -> tuple[Granted, list[str]]:
+    """Remove stdio servers whose commands run on the bot's host from a remote process's grants.
     Returns what is left and the names left out."""
-    skipped = sorted(name for name, server in given.servers.items() if server.get("type", "stdio") == "stdio")
+    skipped = sorted(name for name, server in given.servers.items()
+                     if name not in machine_servers and server.get("type", "stdio") == "stdio")
     if not skipped:
         return given, []
 

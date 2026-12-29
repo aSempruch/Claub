@@ -142,8 +142,7 @@ class AppV2:
         process last listed (``Topics.known_tools``) where the parent allows ``*``, else the parent's own."""
         if topic.parent_id is None:
             return {}
-        agent = self.agent(topic.id)
-        everything = self.core.runtime.builder.server_names(agent) if agent else []
+        everything = self.core.runtime.builder.server_names(self.store.topics.machine_of(topic.id))
         known = self.store.topics.known_tools()
         parent = tree.topics.get(topic.parent_id)
         inherited = tree.resolved(parent.id)["grants"].value if parent and parent.parent_id is not None else None
