@@ -24,6 +24,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
+from claude_assistant.store.crypto import PrivacyGuard, PrivateCipher
 from claude_assistant.store.schema import BASE_VERSION, MIGRATIONS, SCHEMA
 
 log = logging.getLogger(__name__)
@@ -42,12 +43,16 @@ class SchemaTooOld(RuntimeError):
 class Database:
     """The connection, guarded by a lock; statements run in autocommit unless in ``transaction()``."""
 
-    def __init__(self, path: Path, migrations: Sequence[str] = MIGRATIONS, *, migrate: bool = True) -> None:
+    def __init__(
+        self, path: Path, migrations: Sequence[str] = MIGRATIONS, *, migrate: bool = True,
+        cipher: PrivateCipher | None = None,
+    ) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._depth = 0
         self._on_commit: Callable[[], None] | None = None
+        self.privacy = PrivacyGuard(self, cipher=cipher)
         self._conn = sqlite3.connect(self.path, isolation_level=None, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         try:
@@ -224,6 +229,13 @@ class Database:
         row = self.one("SELECT seq FROM sqlite_sequence WHERE name='changes'")
         return int(row[0]) if row else 0
 
+    def vacuum(self) -> None:
+        """Rewrite the database file and truncate the WAL so freed plaintext pages do not linger on disk."""
+        with self._lock:
+            self._conn.execute("VACUUM")
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
     def close(self) -> None:
         with self._lock:
+            self.privacy.close()
             self._conn.close()

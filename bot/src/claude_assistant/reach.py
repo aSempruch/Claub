@@ -437,9 +437,11 @@ class ReachStore:
             return Step.NAG
 
     def _row(self, r: Reminder) -> tuple:
+        topic_id = self._topic_of(r)
+        priv = self._db.privacy.is_private_topic(topic_id)
         return (
-            r.id, self._topic_of(r), r.conversation_id, r.text, int(r.reminder), r.step.label, r.top_step.label,
-            r.state, r.snoozed_until, r.next_escalation_at, r.created_at, r.updated_at,
+            r.id, topic_id, r.conversation_id, self._db.privacy.encrypt(priv, r.text), int(r.reminder), r.step.label,
+            r.top_step.label, r.state, r.snoozed_until, r.next_escalation_at, r.created_at, r.updated_at,
             json.dumps([o.to_json() for o in r.outcomes]), r.call_attempts,
             r.last_delivered_step.label if r.last_delivered_step is not None else None,
         )
@@ -448,7 +450,7 @@ class ReachStore:
         last = row["last_delivered_step"]
         return Reminder(
             id=row["id"], agent=self._agent(row["topic_id"]), conversation_id=row["conversation_id"],
-            text=row["text"], reminder=bool(row["reminder"]), step=Step.parse(row["step"]),
+            text=self._db.privacy.decrypt(row["text"]), reminder=bool(row["reminder"]), step=Step.parse(row["step"]),
             top_step=Step.parse(row["top_step"]), state=row["state"], snoozed_until=row["snoozed_until"],
             next_escalation_at=row["next_escalation_at"], created_at=row["created_at"], updated_at=row["updated_at"],
             outcomes=[Outcome.from_json(o) for o in json.loads(row["outcomes"])],

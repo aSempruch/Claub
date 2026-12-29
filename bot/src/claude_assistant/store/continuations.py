@@ -36,8 +36,12 @@ class Continuation:
     after_restart: bool
 
 
-def _continuation(row: sqlite3.Row) -> Continuation:
-    return Continuation(**{key: row[key] for key in row.keys()} | {"after_restart": bool(row["after_restart"])})
+def _continuation(row: sqlite3.Row, privacy=None) -> Continuation:
+    data = {key: row[key] for key in row.keys()}
+    if privacy is not None:
+        data["message"] = privacy.decrypt(data["message"])
+    data["after_restart"] = bool(row["after_restart"])
+    return Continuation(**data)
 
 
 class Continuations:
@@ -46,12 +50,12 @@ class Continuations:
 
     def get(self, continuation_id: int) -> Continuation | None:
         row = self._db.one("SELECT * FROM continuations WHERE id=?", (continuation_id,))
-        return _continuation(row) if row else None
+        return _continuation(row, self._db.privacy) if row else None
 
     def pending(self, conversation_id: str) -> Continuation | None:
         row = self._db.one("SELECT * FROM continuations WHERE conversation_id=? AND state='pending'",
                            (conversation_id,))
-        return _continuation(row) if row else None
+        return _continuation(row, self._db.privacy) if row else None
 
     def pending_many(self, conversation_ids: list[str] | tuple[str, ...]) -> dict[str, Continuation]:
         """The pending continuation of each of *conversation_ids* that has one, by conversation."""
@@ -62,7 +66,7 @@ class Continuations:
             marks = ",".join("?" * len(chunk))
             for row in self._db.all(f"SELECT * FROM continuations WHERE state='pending' AND conversation_id IN ({marks})",
                                     tuple(chunk)):
-                out[row["conversation_id"]] = _continuation(row)
+                out[row["conversation_id"]] = _continuation(row, self._db.privacy)
         return out
 
     def set(self, conversation_id: str, message: str, *, due_at: float, after_restart: bool = False,
@@ -71,9 +75,11 @@ class Continuations:
         now = time.time() if now is None else now
         with self._db.transaction():
             replaced = self.cancel(conversation_id)
+            priv = self._db.privacy.is_private_conversation(conversation_id)
+            stored_msg = self._db.privacy.encrypt(priv, message)
             cursor = self._db.execute(
                 "INSERT INTO continuations(conversation_id, message, created_at, due_at, after_restart)"
-                " VALUES (?, ?, ?, ?, ?)", (conversation_id, message, now, due_at, int(after_restart)))
+                " VALUES (?, ?, ?, ?, ?)", (conversation_id, stored_msg, now, due_at, int(after_restart)))
             created = self.get(int(cursor.lastrowid))
         assert created is not None
         return created, replaced
@@ -96,14 +102,14 @@ class Continuations:
 
     def awaiting_restart(self, started_at: float) -> list[Continuation]:
         """Pending continuations that wait for a restart and were set before *started_at* (this process's start), oldest first."""
-        return [_continuation(r) for r in self._db.all(
+        return [_continuation(r, self._db.privacy) for r in self._db.all(
             "SELECT * FROM continuations WHERE state='pending' AND after_restart AND created_at < ?"
             " ORDER BY created_at, id",
             (started_at,))]
 
     def due(self, now: float) -> list[Continuation]:
         """Pending continuations whose ``due_at`` has come, soonest first."""
-        return [_continuation(r) for r in self._db.all(
+        return [_continuation(r, self._db.privacy) for r in self._db.all(
             "SELECT * FROM continuations WHERE state='pending' AND due_at <= ? ORDER BY due_at, id", (now,))]
 
     def next_due(self) -> float | None:

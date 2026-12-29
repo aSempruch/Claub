@@ -349,9 +349,10 @@ def resolve_sourced(
     return out
 
 
-def _topic(row: sqlite3.Row) -> Topic:
+def _topic(row: sqlite3.Row, privacy=None) -> Topic:
+    title = privacy.decrypt(row["title"]) if privacy is not None else row["title"]
     return Topic(
-        id=row["id"], parent_id=row["parent_id"], agent=row["agent"], title=row["title"],
+        id=row["id"], parent_id=row["parent_id"], agent=row["agent"], title=title,
         state=row["state"], locked=bool(row["locked"]), position=row["position"],
         settings=json.loads(row["settings"]), created_at=row["created_at"], updated_at=row["updated_at"],
         folder=row["folder"], closed_by=row["closed_by"], closed_at=row["closed_at"], seq=row["seq"],
@@ -394,15 +395,18 @@ class Topics:
     def _root_row(self) -> sqlite3.Row | None:
         return self._db.one("SELECT * FROM topics WHERE parent_id IS NULL")
 
+    def _row_topic(self, row: sqlite3.Row) -> Topic:
+        return _topic(row, self._db.privacy)
+
     def root(self) -> Topic:
         row = self._root_row()
         if row is None:
             raise LookupError("the topic tree has no root yet (ensure_root)")
-        return _topic(row)
+        return self._row_topic(row)
 
     def get(self, topic_id: str) -> Topic | None:
         row = self._db.one("SELECT * FROM topics WHERE id=?", (topic_id,))
-        return _topic(row) if row else None
+        return self._row_topic(row) if row else None
 
     def _get(self, topic_id: str) -> Topic:
         topic = self.get(topic_id)
@@ -412,7 +416,7 @@ class Topics:
 
     def by_agent(self, agent: str) -> Topic | None:
         row = self._db.one("SELECT * FROM topics WHERE agent=?", (agent,))
-        return _topic(row) if row else None
+        return self._row_topic(row) if row else None
 
     def id_of(self, agent: str) -> str:
         """The topic id of *agent*; KeyError for an agent without a topic."""
@@ -433,7 +437,7 @@ class Topics:
         return row["agent"] if row else None
 
     def all(self) -> list[Topic]:
-        return [_topic(r) for r in self._db.all("SELECT * FROM topics ORDER BY parent_id IS NOT NULL, position, id")]
+        return [self._row_topic(r) for r in self._db.all("SELECT * FROM topics ORDER BY parent_id IS NOT NULL, position, id")]
 
     def chain(self, topic_id: str) -> list[Topic]:
         """The topics from the root down to *topic_id*; KeyError for an unknown topic."""
@@ -448,7 +452,7 @@ class Topics:
         return chain[::-1]
 
     def children(self, topic_id: str) -> list[Topic]:
-        return [_topic(r) for r in self._db.all(
+        return [self._row_topic(r) for r in self._db.all(
             "SELECT * FROM topics WHERE parent_id=? ORDER BY position, id", (topic_id,))]
 
     def subtree(self, topic_id: str) -> list[str]:
@@ -466,9 +470,12 @@ class Topics:
         for column in ("id", "agent", "folder"):
             row = self._db.one(f"SELECT * FROM topics WHERE {column}=?", (ref,))
             if row is not None:
-                return _topic(row)
+                return self._row_topic(row)
+        if self._db.privacy.private_machines:
+            matches = [t for t in self.all() if t.title == ref]
+            return matches[0] if len(matches) == 1 else None
         rows = self._db.all("SELECT * FROM topics WHERE title=?", (ref,))
-        return _topic(rows[0]) if len(rows) == 1 else None
+        return self._row_topic(rows[0]) if len(rows) == 1 else None
 
     # --- Connector links (a Discord channel names a top-level topic) ---
 
@@ -499,7 +506,7 @@ class Topics:
             " WHERE l.connector=? AND l.external_id=?",
             (connector, str(external_id)),
         )
-        return _topic(row) if row else None
+        return self._row_topic(row) if row else None
 
     def external_id(self, topic_id: str, connector: str) -> str | None:
         """What *connector* calls the topic (a Discord channel id), or None."""
@@ -549,7 +556,7 @@ class Topics:
     def machine_topic(self, name: str) -> Topic | None:
         """The top-level topic of machine *name*, if it has one."""
         row = self._db.one("SELECT * FROM topics WHERE machine=?", (name,))
-        return _topic(row) if row is not None else None
+        return self._row_topic(row) if row is not None else None
 
     def ensure_machine(self, name: str, title: str, *, actor: str = "claub") -> Topic:
         """Machine *name*'s top-level topic, made (like ``create_top_level``, label from *name*) when it has none."""
@@ -559,6 +566,7 @@ class Topics:
         with self._db.transaction():
             topic = self.create_top_level(title, actor=actor, label=name, copy_grants=False)
             self._db.execute("UPDATE topics SET machine=? WHERE id=?", (name, topic.id))
+            self._db.privacy.invalidate_topics()
             self._log(topic.id, actor, "set", "machine", None, name)
             return self._get(topic.id)
 
@@ -757,11 +765,14 @@ class Topics:
                 raise TopicError("a topic below the root is a top-level topic (create_top_level)")
             topic_id = new_id("t", now)
             folder = f"{slug(title)}-{topic_id[-6:].lower()}"
+            priv = self._db.privacy.is_private_topic(parent_id)
+            stored_title = self._db.privacy.encrypt(priv, title)
             self._db.execute(
                 "INSERT INTO topics(id, parent_id, title, position, folder, created_at, updated_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (topic_id, parent_id, title, self._next_position(parent_id), folder, now, now),
+                (topic_id, parent_id, stored_title, self._next_position(parent_id), folder, now, now),
             )
+            self._db.privacy.invalidate_topics()
             self._log(topic_id, actor, "create", None, None, {"title": title, "parent": parent_id, "folder": folder})
             return self._get(topic_id)
 
@@ -850,6 +861,7 @@ class Topics:
                 label = None
             self._db.execute("UPDATE topics SET parent_id=?, agent=?, updated_at=? WHERE id=?",
                              (parent_id, label, now, topic_id))
+            self._db.privacy.invalidate_topics()
             for i, sid in enumerate(siblings):
                 self._db.execute("UPDATE topics SET position=? WHERE id=? AND position IS NOT ?", (i, sid, i))
             if old_parent != parent_id:
@@ -876,7 +888,9 @@ class Topics:
         with self._db.transaction():
             topic = self._get(topic_id)
             if topic.title != title:
-                self._db.execute("UPDATE topics SET title=?, updated_at=? WHERE id=?", (title, time.time(), topic_id))
+                priv = self._db.privacy.is_private_child_topic(topic_id)
+                stored_title = self._db.privacy.encrypt(priv, title)
+                self._db.execute("UPDATE topics SET title=?, updated_at=? WHERE id=?", (stored_title, time.time(), topic_id))
                 self._log(topic_id, actor, "rename", None, topic.title, title)
                 self._touch_conversations_below(topic_id)
             return self._get(topic_id)
@@ -965,17 +979,21 @@ class Topics:
     def _log(self, topic_id: str, actor: str, action: str, key: str | None, before: Any, after: Any) -> None:
         if action not in ACTIONS:
             raise ValueError(f"unknown topic log action {action!r}")
+        priv = self._db.privacy.is_private_topic(topic_id)
         self._db.execute(
             "INSERT INTO topic_log(topic_id, at, actor, action, key, before, after) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (topic_id, time.time(), actor, action, key, _json(before), _json(after)),
+            (topic_id, time.time(), actor, action, key,
+             self._db.privacy.encrypt(priv, _json(before)),
+             self._db.privacy.encrypt(priv, _json(after))),
         )
 
     def log(self, topic_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
         """The newest changes, to one topic or all, newest first."""
         where, args = ("WHERE topic_id=?", [topic_id]) if topic_id else ("", [])
         rows = self._db.all(f"SELECT * FROM topic_log {where} ORDER BY id DESC LIMIT ?", (*args, limit))
+        p = self._db.privacy
         return [{
             "topic_id": r["topic_id"], "at": r["at"], "actor": r["actor"], "action": r["action"], "key": r["key"],
-            "before": json.loads(r["before"]) if r["before"] is not None else None,
-            "after": json.loads(r["after"]) if r["after"] is not None else None,
+            "before": json.loads(p.decrypt(r["before"])) if r["before"] is not None else None,
+            "after": json.loads(p.decrypt(r["after"])) if r["after"] is not None else None,
         } for r in rows]

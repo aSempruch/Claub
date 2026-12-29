@@ -159,9 +159,10 @@ class Conversation:
         return self.closed_at if self.trashed else None
 
 
-def _conversation(row: sqlite3.Row) -> Conversation:
+def _conversation(row: sqlite3.Row, privacy=None) -> Conversation:
+    dec = privacy.decrypt if privacy is not None else (lambda v: v)
     return Conversation(
-        id=row["id"], topic_id=row["topic_id"], origin=row["origin"], title=row["title"],
+        id=row["id"], topic_id=row["topic_id"], origin=row["origin"], title=dec(row["title"]),
         title_provisional=bool(row["title_provisional"]), state=row["state"], pinned=bool(row["pinned"]),
         hidden=bool(row["hidden"]), model_override=row["model_override"], generation=row["generation"],
         context_pct=row["context_pct"], last_turn_at=row["last_turn_at"],
@@ -170,7 +171,7 @@ def _conversation(row: sqlite3.Row) -> Conversation:
         seq=row["seq"], read_through=row["read_through"], live=bool(row["live"]),
         last_activity_at=row["last_activity_at"] if row["last_activity_at"] is not None else row["updated_at"],
         start_dir=row["start_dir"], voice_model_override=row["voice_model_override"],
-        background=_json_list(row["background"]), pinned_links=_json_list(row["pinned_links"]),
+        background=_json_list(dec(row["background"])), pinned_links=_json_list(dec(row["pinned_links"])),
         model=row["model"], effort_override=row["effort_override"], ephemeral=bool(row["ephemeral"]),
         kept=bool(row["kept"]),
         waiting=int(row["waiting"]), voice_effort_override=row["voice_effort_override"],
@@ -230,11 +231,13 @@ class Conversations:
         now = time.time()
         conversation_id = conversation_id or new_id("c", now)
         with self._db.transaction():
+            priv = self._db.privacy.is_private_topic(topic_id)
+            stored_title = self._db.privacy.encrypt(priv, title)
             self._db.execute(
                 "INSERT INTO conversations(id, topic_id, origin, title, title_provisional, hidden,"
                 " created_at, updated_at, last_activity_at, live, start_dir, ephemeral, parent_id)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
-                (conversation_id, topic_id, origin, title, int(title_provisional and title is not None),
+                (conversation_id, topic_id, origin, stored_title, int(title_provisional and title is not None),
                  int(origin in HIDDEN_ORIGINS), now, now, now, start_dir,
                  int(origin == "subagent" or self._ephemeral_topic(topic_id)), parent_id),
             )
@@ -275,7 +278,10 @@ class Conversations:
             " AND (p.state != 'idle' OR p.background IS NOT NULL))"
             + (f" AND c.id NOT IN ({_marks(pinned)})" if pinned else ""),
             [now - idle_s, *pinned])
-        return [_conversation(r) for r in rows]
+        return [self._row_conv(r) for r in rows]
+
+    def _row_conv(self, row: sqlite3.Row) -> Conversation:
+        return _conversation(row, self._db.privacy)
 
     def delete(self, conversation_id: str) -> list[tuple[str, str | None, str]]:
         """Delete the conversation and everything recorded of it (messages, turns, sessions, links, its finished
@@ -286,6 +292,7 @@ class Conversations:
             row = self._db.one("SELECT topic_id FROM conversations WHERE id=?", (conversation_id,))
             if row is None:
                 raise KeyError(conversation_id)
+            was_private = self._db.privacy.is_private_topic(row["topic_id"])
             # Its subagents go with it (their rows by the foreign key), their transcripts too.
             family = [conversation_id, *(r["id"] for r in self._db.all(
                 "SELECT id FROM conversations WHERE parent_id=?", (conversation_id,)))]
@@ -295,15 +302,17 @@ class Conversations:
             self._db.execute("DELETE FROM conversations WHERE parent_id=?", (conversation_id,))
             self._db.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
             restamp_topics(self._db, [row["topic_id"]])
+            if was_private:
+                self._db.privacy.search_index.invalidate_messages()
             return sessions
 
     def get(self, conversation_id: str) -> Conversation | None:
         row = self._db.one("SELECT * FROM conversations WHERE id=?", (conversation_id,))
-        return _conversation(row) if row else None
+        return self._row_conv(row) if row else None
 
     def children(self, conversation_id: str) -> list[Conversation]:
         """The subagents of *conversation_id*, oldest first."""
-        return [_conversation(r) for r in self._db.all(
+        return [self._row_conv(r) for r in self._db.all(
             "SELECT * FROM conversations WHERE parent_id=? ORDER BY created_at, id", (conversation_id,))]
 
     def get_many(self, ids: Iterable[str]) -> dict[str, Conversation]:
@@ -311,7 +320,7 @@ class Conversations:
         out: dict[str, Conversation] = {}
         for chunk in _chunks(list(dict.fromkeys(ids))):
             for row in self._db.all(f"SELECT * FROM conversations WHERE id IN ({_marks(chunk)})", chunk):
-                out[row["id"]] = _conversation(row)
+                out[row["id"]] = self._row_conv(row)
         return out
 
     def _get(self, conversation_id: str) -> Conversation:
@@ -326,7 +335,7 @@ class Conversations:
             " WHERE l.connector=? AND l.external_id=?",
             (connector, str(external_id)),
         )
-        return _conversation(row) if row else None
+        return self._row_conv(row) if row else None
 
     def get_or_create_by_link(
         self, connector: str, external_id: str, *, topic_id: str, origin: str,
@@ -414,14 +423,16 @@ class Conversations:
             args.append(before)
         sql += " ORDER BY c.updated_at DESC, c.rowid DESC LIMIT ?"
         args.append(limit)
-        return [(_conversation(r), r["external_id"]) for r in self._db.all(sql, args)]
+        return [(self._row_conv(r), r["external_id"]) for r in self._db.all(sql, args)]
 
     def set_title(self, conversation_id: str, title: str, *, provisional: bool = False) -> None:
         """Title the conversation. A provisional title never replaces a final one."""
         guard = " AND (title IS NULL OR title_provisional=1)" if provisional else ""
+        priv = self._db.privacy.is_private_conversation(conversation_id)
+        stored_title = self._db.privacy.encrypt(priv, title)
         self._db.execute(
             f"UPDATE conversations SET title=?, title_provisional=? WHERE id=?{guard}",
-            (title, int(provisional), conversation_id),
+            (stored_title, int(provisional), conversation_id),
         )
 
     def touch(self, conversation_id: str, *, context_pct: float | None = None, model: str | None = None,
@@ -486,6 +497,13 @@ class Conversations:
     def set_background(self, conversation_id: str, tasks: list[dict]) -> None:
         """Its process's live background tasks now (none: ``[]``); a change is announced in the feed."""
         stored = json.dumps(tasks, separators=(",", ":")) if tasks else None
+        if self._db.privacy.is_private_conversation(conversation_id):
+            row = self._db.one("SELECT background FROM conversations WHERE id=?", (conversation_id,))
+            if row is not None and self._db.privacy.decrypt(row["background"]) == stored:
+                return
+            self._db.execute("UPDATE conversations SET background=? WHERE id=?",
+                             (self._db.privacy.encrypt(True, stored), conversation_id))
+            return
         self._db.execute("UPDATE conversations SET background=? WHERE id=? AND background IS NOT ?",
                          (stored, conversation_id, stored))
 
@@ -539,6 +557,13 @@ class Conversations:
 
     def _set_pinned_links(self, conversation_id: str, links: list[dict]) -> tuple[dict, ...]:
         stored = json.dumps(links, separators=(",", ":"), ensure_ascii=False) if links else None
+        if self._db.privacy.is_private_conversation(conversation_id):
+            row = self._db.one("SELECT pinned_links FROM conversations WHERE id=?", (conversation_id,))
+            if row is not None and self._db.privacy.decrypt(row["pinned_links"]) == stored:
+                return tuple(links)
+            self._db.execute("UPDATE conversations SET pinned_links=? WHERE id=?",
+                             (self._db.privacy.encrypt(True, stored), conversation_id))
+            return tuple(links)
         self._db.execute("UPDATE conversations SET pinned_links=? WHERE id=? AND pinned_links IS NOT ?",
                          (stored, conversation_id, stored))
         return tuple(links)
@@ -546,7 +571,7 @@ class Conversations:
     def with_background(self) -> list[tuple[str, tuple[dict, ...]]]:
         """Every conversation with stored background tasks and the tasks, oldest conversation first. At start (before
         ``reset_states``) these are the ones a stop ended."""
-        return [(row["id"], _json_list(row["background"])) for row in self._db.all(
+        return [(row["id"], _json_list(self._db.privacy.decrypt(row["background"]))) for row in self._db.all(
             "SELECT id, background FROM conversations WHERE background IS NOT NULL ORDER BY created_at, id")]
 
     def reset_states(self) -> int:
@@ -602,6 +627,34 @@ class Conversations:
                 restamp_topics(self._db, [before["topic_id"], topic_id])
             self._db.execute("UPDATE reminders SET topic_id=? WHERE conversation_id=? AND topic_id != ?",
                              (topic_id, conversation_id, topic_id))
+            if before is not None:
+                old_priv = self._db.privacy.is_private_topic(before["topic_id"])
+                new_priv = self._db.privacy.is_private_topic(topic_id)
+                if old_priv != new_priv:
+                    self._rewrite_privacy(conversation_id, new_priv)
+
+    def _rewrite_privacy(self, conversation_id: str, private: bool) -> None:
+        p = self._db.privacy
+
+        def _rewrite(rows, table: str, pk: str, cols: tuple[str, ...]) -> None:
+            for r in rows:
+                vals = [p.encrypt(private, p.decrypt(r[c])) for c in cols]
+                if any(vals[i] != r[cols[i]] for i in range(len(cols))):
+                    sets = ", ".join(f"{c}=?" for c in cols)
+                    self._db.execute(f"UPDATE {table} SET {sets} WHERE {pk}=?", (*vals, r[pk]))
+
+        _rewrite(self._db.all("SELECT id, title, background, pinned_links FROM conversations WHERE id=?",
+                              (conversation_id,)), "conversations", "id", ("title", "background", "pinned_links"))
+        _rewrite(self._db.all(
+            "SELECT id, shown, said, summary, activity, secret, subagent FROM messages WHERE conversation_id=?",
+            (conversation_id,)), "messages", "id", ("shown", "said", "summary", "activity", "secret", "subagent"))
+        _rewrite(self._db.all("SELECT id, error FROM turns WHERE conversation_id=?", (conversation_id,)),
+                 "turns", "id", ("error",))
+        _rewrite(self._db.all("SELECT id, message FROM continuations WHERE conversation_id=?", (conversation_id,)),
+                 "continuations", "id", ("message",))
+        _rewrite(self._db.all("SELECT id, text FROM reminders WHERE conversation_id=?", (conversation_id,)),
+                 "reminders", "id", ("text",))
+        p.search_index.invalidate_messages()
 
     def trash(self, conversation_id: str) -> bool:
         """Move the conversation to the trash (it leaves the lists, ``closed_at`` says since when); whether it was open.
@@ -652,7 +705,7 @@ class Conversations:
         the 24-hour rule (spec section 6). Run by the 10-minute sweep.
         """
         now = time.time() if now is None else now
-        announced = [_conversation(r) for r in self._db.all(f"SELECT c.* FROM conversations c WHERE {_SHOWN} AND c.live=1")]
+        announced = [self._row_conv(r) for r in self._db.all(f"SELECT c.* FROM conversations c WHERE {_SHOWN} AND c.live=1")]
         seen = {c.id for c in announced}
         candidates = announced + [c for c in self._candidates(now) if c.id not in seen]
         derived = self.derived(candidates, now)
@@ -686,7 +739,7 @@ class Conversations:
     def shown(self, conversation_id: str) -> Conversation | None:
         """The conversation, when v2 shows it: it has an ``app`` link and is not hidden."""
         row = self._db.one(f"SELECT c.* FROM conversations c WHERE c.id=? AND {_SHOWN}", (conversation_id,))
-        return _conversation(row) if row else None
+        return self._row_conv(row) if row else None
 
     def shown_many(self, ids: Iterable[str]) -> dict[str, Conversation]:
         """The conversations among *ids* that v2 shows (``shown`` for many), by id."""
@@ -694,7 +747,7 @@ class Conversations:
         for chunk in _chunks(list(dict.fromkeys(ids))):
             for row in self._db.all(f"SELECT c.* FROM conversations c WHERE c.id IN ({_marks(chunk)}) AND {_SHOWN}",
                                     chunk):
-                out[row["id"]] = _conversation(row)
+                out[row["id"]] = self._row_conv(row)
         return out
 
     def facts(self, ids: Sequence[str]) -> dict[str, Facts]:
@@ -804,7 +857,7 @@ class Conversations:
         """Shown, open conversations in open topics that could be live at *now* (``derive`` decides)."""
         maybe, args = self._maybe_live(now)
         rows = self._db.all(f"SELECT c.* FROM conversations c WHERE {_SHOWN} AND {maybe}", args)
-        return [_conversation(r) for r in rows]
+        return [self._row_conv(r) for r in rows]
 
     def live(self, now: float | None = None) -> list[tuple[Conversation, Facts, Derived]]:
         """Every live conversation v2 shows, with its facts and derived fields."""
@@ -820,7 +873,7 @@ class Conversations:
         """The pinned conversations v2 shows (live or not)."""
         ids = pinned_ids(self._db, "conversation")
         rows = self._db.all(f"SELECT c.* FROM conversations c WHERE c.id IN ({_marks(ids)}) AND {_SHOWN}", ids)
-        return [_conversation(r) for r in rows]
+        return [self._row_conv(r) for r in rows]
 
     def for_topic(
         self, topic_ids: Sequence[str] | None, *, scope: str = "live", q: str | None = None,
@@ -840,7 +893,10 @@ class Conversations:
             where.append(f"c.topic_id IN ({_marks(topic_ids)})")
             args += list(topic_ids)
         where.append(_TRASHED if scope == "trash" else f"NOT {_TRASHED}")
-        if q:
+        priv_ids = self._db.privacy.private_topic_ids()
+        has_private = bool(priv_ids) and (topic_ids is None or any(tid in priv_ids for tid in topic_ids))
+        q_lower = q.lower() if q else None
+        if q and not has_private:
             where.append("instr(lower(coalesce(c.title, '')), lower(?)) > 0")
             args.append(q)
         if scope == "live":  # most of what is not live stays out of the batches; ``derive`` still decides
@@ -861,9 +917,11 @@ class Conversations:
                 f" ORDER BY {activity} DESC, c.id DESC LIMIT ?", (*batch_args, max(limit + 1, 50)))
             if not rows:
                 break
-            batch = [_conversation(r) for r in rows]
+            batch = [self._row_conv(r) for r in rows]
             derived = self.derived(batch, now)
             for c in batch:
+                if q_lower is not None and has_private and q_lower not in (c.title or "").lower():
+                    continue
                 facts, d = derived[c.id]
                 if scope != "live" or d.live:
                     page.append((c, facts, d))

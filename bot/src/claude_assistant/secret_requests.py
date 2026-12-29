@@ -168,15 +168,12 @@ class SecretRequests:
 
     def _close(self, message_id: int, state: str) -> Message | None:
         """Set a pending request's *state*; None when it was no longer pending."""
-        row = self.store.db.one("SELECT secret FROM messages WHERE id=?", (message_id,))
-        if row is None or row["secret"] is None:
+        message = self.store.messages.get(message_id)
+        if message is None or message.secret is None:
             return None
-        request = json.loads(row["secret"])
+        request = json.loads(message.secret)
         request["state"] = state
         return self.store.messages.set_secret(message_id, json.dumps(request))
 
     def _stored_state(self, request_id: str) -> str | None:
-        row = self.store.db.one(
-            "SELECT json_extract(secret, '$.state') AS state FROM messages"
-            " WHERE notice='secret' AND json_extract(secret, '$.id')=?", (request_id,))
-        return row["state"] if row is not None else None
+        return self.store.messages.secret_state(request_id)

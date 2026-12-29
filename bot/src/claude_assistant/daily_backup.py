@@ -20,6 +20,7 @@ from claude_assistant.config import AssistantConfig
 from claude_assistant.health import Health
 from claude_assistant.instance_repo import commit_notes
 from claude_assistant.layout import Layout
+from claude_assistant.machines import is_private
 
 log = logging.getLogger(__name__)
 
@@ -125,8 +126,11 @@ class DailyBackup:
             log.exception("Could not prune %s", layout.tmp_path)
         if self.config.nightly_commit is not True or not (layout.home / ".git").is_dir():
             return
+        private = [name for name in self.config.machines if is_private(self.config.machines, name)]
         try:
-            await asyncio.to_thread(commit_notes, layout.home, layout, datetime.now().astimezone())
+            await asyncio.to_thread(
+                commit_notes, layout.home, layout, datetime.now().astimezone(), private_machines=private,
+            )
         except Exception as exc:
             log.exception("The nightly commit of %s failed", layout.home)
             self.health.fail("repo_commit", f"{type(exc).__name__}: {exc}")

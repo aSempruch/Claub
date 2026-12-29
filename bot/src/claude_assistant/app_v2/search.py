@@ -92,8 +92,8 @@ class SearchRoutes:
               conversation_id: str | None) -> list[dict]:
         hits: list[dict] = []
         if "note" in kinds and conversation_id is None:
-            notes = self.store.notes.search(None, expression, limit=4 * SEARCH_NOTES, rank=rank)
-            for n in [n for n in notes if allowed is None or n.topic_id in allowed][:SEARCH_NOTES]:
+            notes = self.store.notes.search(None, expression, limit=SEARCH_NOTES, rank=rank, topic_ids=allowed)
+            for n in notes:
                 hits.append({"kind": "note", "topic_id": n.topic_id, "conversation_id": None, "message_id": None,
                              "title": None, "role": None, "at": None, "path": n.path, "heading": n.heading,
                              "snippet": n.snippet})

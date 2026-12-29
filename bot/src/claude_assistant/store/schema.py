@@ -683,7 +683,50 @@ _V27 = ("ALTER TABLE conversations ADD COLUMN kept INTEGER NOT NULL DEFAULT 0;\n
 # waits and on every other message: the apps hold it at the end of the turn until then (``Messages.taken``).
 _V28 = "ALTER TABLE messages ADD COLUMN taken_at REAL;"
 
+# 29 (2026-12-29): private machines' messages and notes are encrypted at rest (``enc:v1:…``, ``store/crypto.py``), so
+# the on-disk FTS5 triggers skip encrypted rows instead of indexing ciphertext (private search uses an in-memory FTS5
+# index). Updating a plaintext row to ciphertext deletes its old entry from the on-disk FTS table automatically.
+_V29 = """
+DROP TRIGGER IF EXISTS messages_ai;
+DROP TRIGGER IF EXISTS messages_ad;
+DROP TRIGGER IF EXISTS messages_au;
+CREATE TRIGGER messages_ai AFTER INSERT ON messages
+WHEN new.said IS NOT NULL AND new.said NOT LIKE 'enc:v1:%' BEGIN
+    INSERT INTO messages_fts(rowid, said) VALUES (new.id, new.said);
+END;
+CREATE TRIGGER messages_ad AFTER DELETE ON messages
+WHEN old.said IS NOT NULL AND old.said NOT LIKE 'enc:v1:%' BEGIN
+    INSERT INTO messages_fts(messages_fts, rowid, said) VALUES ('delete', old.id, old.said);
+END;
+CREATE TRIGGER messages_au AFTER UPDATE OF said ON messages BEGIN
+    INSERT INTO messages_fts(messages_fts, rowid, said)
+        SELECT 'delete', old.id, old.said WHERE old.said IS NOT NULL AND old.said NOT LIKE 'enc:v1:%';
+    INSERT INTO messages_fts(rowid, said)
+        SELECT new.id, new.said WHERE new.said IS NOT NULL AND new.said NOT LIKE 'enc:v1:%';
+END;
+
+DROP TRIGGER IF EXISTS notes_ai;
+DROP TRIGGER IF EXISTS notes_ad;
+DROP TRIGGER IF EXISTS notes_au;
+CREATE TRIGGER notes_ai AFTER INSERT ON notes
+WHEN new.heading NOT LIKE 'enc:v1:%' AND new.text NOT LIKE 'enc:v1:%' BEGIN
+    INSERT INTO notes_fts(rowid, heading, text) VALUES (new.id, new.heading, new.text);
+END;
+CREATE TRIGGER notes_ad AFTER DELETE ON notes
+WHEN old.heading NOT LIKE 'enc:v1:%' AND old.text NOT LIKE 'enc:v1:%' BEGIN
+    INSERT INTO notes_fts(notes_fts, rowid, heading, text) VALUES ('delete', old.id, old.heading, old.text);
+END;
+CREATE TRIGGER notes_au AFTER UPDATE OF heading, text ON notes BEGIN
+    INSERT INTO notes_fts(notes_fts, rowid, heading, text)
+        SELECT 'delete', old.id, old.heading, old.text
+        WHERE old.heading NOT LIKE 'enc:v1:%' AND old.text NOT LIKE 'enc:v1:%';
+    INSERT INTO notes_fts(rowid, heading, text)
+        SELECT new.id, new.heading, new.text
+        WHERE new.heading NOT LIKE 'enc:v1:%' AND new.text NOT LIKE 'enc:v1:%';
+END;
+"""
+
 MIGRATIONS: tuple[str, ...] = (
     _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19, _V20, _V21, _V22, _V23,
-    _V24, _V25, _V26, _V27, _V28,
+    _V24, _V25, _V26, _V27, _V28, _V29,
 )

@@ -70,21 +70,23 @@ class Firing:
     conversation_id: str | None
 
 
-def _schedule(r: sqlite3.Row) -> Schedule:
+def _schedule(r: sqlite3.Row, privacy=None) -> Schedule:
+    dec = privacy.decrypt if privacy is not None else (lambda v: v)
     return Schedule(
         id=r["id"], topic_id=r["topic_id"], conversation_id=r["conversation_id"], kind=r["kind"], cron=r["cron"],
-        fire_at=r["fire_at"], next_fire_at=r["next_fire_at"], skip_chance=r["skip_chance"], prompt=r["prompt"],
+        fire_at=r["fire_at"], next_fire_at=r["next_fire_at"], skip_chance=r["skip_chance"], prompt=dec(r["prompt"]),
         state=r["state"], created_by=r["created_by"], created_at=r["created_at"], updated_at=r["updated_at"],
         paused_by=r["paused_by"], seq=r["seq"], resumes=bool(r["resumes"]),
     )
 
 
-def _firing(r: sqlite3.Row) -> Firing:
+def _firing(r: sqlite3.Row, privacy=None) -> Firing:
+    dec = privacy.decrypt if privacy is not None else (lambda v: v)
     return Firing(
         id=r["id"], lane=r["lane"], schedule_id=r["schedule_id"], topic_id=r["topic_id"], cron=r["cron"],
-        prompt=r["prompt"], one_shot=None if r["one_shot"] is None else bool(r["one_shot"]), reason=r["reason"],
-        planned_at=r["planned_at"], started_at=r["started_at"], ended_at=r["ended_at"], outcome=r["outcome"],
-        conversation_id=r["conversation_id"],
+        prompt=dec(r["prompt"]), one_shot=None if r["one_shot"] is None else bool(r["one_shot"]),
+        reason=dec(r["reason"]), planned_at=r["planned_at"], started_at=r["started_at"], ended_at=r["ended_at"],
+        outcome=r["outcome"], conversation_id=r["conversation_id"],
     )
 
 
@@ -110,24 +112,26 @@ class Schedules:
             raise ValueError("only a one-shot with a conversation resumes it")
         with self._db.transaction():
             schedule_id = schedule_id or self.new_id()
+            priv = self._db.privacy.is_private_topic(topic_id)
+            stored_prompt = self._db.privacy.encrypt(priv, prompt)
             self._db.execute(
                 "INSERT INTO schedules(id, topic_id, conversation_id, kind, cron, fire_at, next_fire_at, skip_chance,"
                 " prompt, state, created_by, created_at, updated_at, resumes)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (schedule_id, topic_id, conversation_id, kind, cron, fire_at, next_fire_at, skip_chance, prompt,
-                 state, created_by, now, now, int(resumes)),
+                (schedule_id, topic_id, conversation_id, kind, cron, fire_at, next_fire_at, skip_chance,
+                 stored_prompt, state, created_by, now, now, int(resumes)),
             )
             return self.get(schedule_id)
 
     def resuming(self, conversation_id: str) -> list[Schedule]:
         """The active or paused one-shots that resume *conversation_id* (``resumes``)."""
-        return [_schedule(r) for r in self._db.all(
+        return [_schedule(r, self._db.privacy) for r in self._db.all(
             "SELECT * FROM schedules WHERE conversation_id=? AND resumes=1 AND state IN ('active', 'paused')",
             (conversation_id,))]
 
     def get(self, schedule_id: str) -> Schedule | None:
         row = self._db.one("SELECT * FROM schedules WHERE id=?", (schedule_id,))
-        return _schedule(row) if row else None
+        return _schedule(row, self._db.privacy) if row else None
 
     def list(self, *, topic_id: str | None = None, states: Sequence[str] = ("active",),
              topic_ids: Sequence[str] | None = None) -> list[Schedule]:
@@ -140,7 +144,7 @@ class Schedules:
         if topic_ids is not None:
             sql += f" AND topic_id IN ({','.join('?' * len(topic_ids)) or 'NULL'})"
             args.extend(topic_ids)
-        return [_schedule(r) for r in self._db.all(sql + " ORDER BY created_at, rowid", args)]
+        return [_schedule(r, self._db.privacy) for r in self._db.all(sql + " ORDER BY created_at, rowid", args)]
 
     def delete(self, schedule_id: str) -> bool:
         return self._db.execute("DELETE FROM schedules WHERE id=?", (schedule_id,)).rowcount == 1
@@ -173,7 +177,7 @@ class Schedules:
 
     def due(self, now: float) -> list[Schedule]:
         """Active, armed schedules whose ``next_fire_at`` has come, soonest first."""
-        return [_schedule(r) for r in self._db.all(
+        return [_schedule(r, self._db.privacy) for r in self._db.all(
             "SELECT * FROM schedules WHERE state='active' AND next_fire_at IS NOT NULL AND next_fire_at <= ?"
             " ORDER BY next_fire_at", (now,),
         )]
@@ -205,7 +209,7 @@ class Firings:
         rows = self._db.all(
             f"SELECT f.* FROM firings f JOIN (SELECT schedule_id, max(id) AS id FROM firings WHERE lane='schedule'"
             f" AND schedule_id IN ({','.join('?' * len(ids))}) GROUP BY schedule_id) last ON last.id = f.id", ids)
-        return {r["schedule_id"]: _firing(r) for r in rows}
+        return {r["schedule_id"]: _firing(r, self._db.privacy) for r in rows}
 
     def start(
         self, *, lane: str, topic_id: str, schedule_id: str | None = None, cron: str | None = None,
@@ -216,10 +220,12 @@ class Firings:
         """Write a firing as it starts; one already over (a skip) passes its *outcome* and *ended_at*."""
         if lane not in LANES:
             raise ValueError(f"unknown lane {lane!r}")
+        priv = self._db.privacy.is_private_topic(topic_id)
         cursor = self._db.execute(
             "INSERT INTO firings(lane, schedule_id, topic_id, cron, prompt, one_shot, reason, planned_at,"
             " started_at, ended_at, outcome, conversation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (lane, schedule_id, topic_id, cron, prompt, None if one_shot is None else int(one_shot), reason,
+            (lane, schedule_id, topic_id, cron, self._db.privacy.encrypt(priv, prompt),
+             None if one_shot is None else int(one_shot), self._db.privacy.encrypt(priv, reason),
              planned_at, time.time() if started_at is None else started_at, ended_at, outcome, conversation_id),
         )
         return int(cursor.lastrowid)
@@ -241,14 +247,14 @@ class Firings:
         with self._db.transaction():
             rows = self._db.all("SELECT * FROM firings WHERE outcome='running' ORDER BY id")
             self._db.execute("UPDATE firings SET outcome='interrupted', ended_at=? WHERE outcome='running'", (now,))
-        return [_firing(r) for r in rows]
+        return [_firing(r, self._db.privacy) for r in rows]
 
     def set_conversation(self, firing_id: int, conversation_id: str) -> None:
         self._db.execute("UPDATE firings SET conversation_id=? WHERE id=?", (conversation_id, firing_id))
 
     def get(self, firing_id: int) -> Firing | None:
         row = self._db.one("SELECT * FROM firings WHERE id=?", (firing_id,))
-        return _firing(row) if row else None
+        return _firing(row, self._db.privacy) if row else None
 
     def since(self, started_after: float, *, topic_id: str | None = None, agent: str | None = None) -> list[Firing]:
         """Firings that started after *started_after*, oldest first: in *topic_id*, or of *agent* (its labelled
@@ -262,7 +268,7 @@ class Firings:
                    " UNION ALL SELECT t.id FROM topics t JOIN mine ON t.parent_id = mine.id WHERE t.agent IS NULL) "
                    + sql + " AND topic_id IN (SELECT id FROM mine)")
             args.insert(0, agent)
-        return [_firing(r) for r in self._db.all(sql + " ORDER BY started_at, id", args)]
+        return [_firing(r, self._db.privacy) for r in self._db.all(sql + " ORDER BY started_at, id", args)]
 
     def prune(self, before: float) -> int:
         """Forget firings that started before *before* (the retention window)."""

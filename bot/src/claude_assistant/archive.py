@@ -168,12 +168,12 @@ class ConversationArchive:
         rows = self._db.all(_CONVERSATIONS + filters + (f" {order}" if order else ""), (*params, *order_params))
         return [self._conversation(r) for r in rows]
 
-    @staticmethod
-    def _conversation(r: sqlite3.Row) -> Conversation:
+    def _conversation(self, r: sqlite3.Row) -> Conversation:
+        p = self._db.privacy
         return Conversation(
-            id=r["id"], kind=r["origin"], title=r["title"], started_at=r["started_at"], updated_at=r["updated_at"],
-            message_count=r["message_count"], preview=r["preview"] or "", thread_id=r["thread_id"],
-            topic_id=r["topic_id"], topic=r["topic_title"],
+            id=r["id"], kind=r["origin"], title=p.decrypt(r["title"]), started_at=r["started_at"],
+            updated_at=r["updated_at"], message_count=r["message_count"], preview=p.decrypt(r["preview"]) or "",
+            thread_id=r["thread_id"], topic_id=r["topic_id"], topic=p.decrypt(r["topic_title"]),
         )
 
     def conversation(self, conversation: str) -> Conversation | None:
@@ -284,10 +284,7 @@ class ConversationArchive:
     # --- Notes ---
 
     def _notes(self, expression: str) -> list[NoteHit]:
-        if self.scope is not None and len(self.scope) == 1:
-            return self._store.notes.search(self.scope[0], expression, rank=self.rank)
-        hits = self._store.notes.search(None, expression, limit=3 * 4, rank=self.rank)
-        return [h for h in hits if self.scope is None or h.topic_id in self.scope][:3]
+        return self._store.notes.search(None, expression, limit=3, rank=self.rank, topic_ids=self.scope)
 
     def sync_notes(self, workspace: Path) -> None:
         """Re-index the workspace's ``memory/**/*.md`` files that changed, as this archive's topic's notes."""

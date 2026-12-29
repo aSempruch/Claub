@@ -122,15 +122,21 @@ class Messages:
         with self._db.transaction():
             if self._db.one("SELECT 1 FROM conversations WHERE id=?", (conversation_id,)) is None:
                 raise KeyError(f"unknown conversation {conversation_id!r}")
+            p = self._db.privacy
+            priv = p.is_private_conversation(conversation_id)
             seq = self._db.next_seq("message", conversation_id, at=at)
             cursor = self._db.execute(
                 "INSERT INTO messages(seq, conversation_id, turn_id, role, kind, shown, said, reminder_id, at,"
                 " client_id, source, notice, activity, summary, secret, subagent)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (seq, conversation_id, turn_id, role, kind, shown, said, reminder_id, at, client_id, source, notice,
-                 activity, summary, secret, subagent),
+                (seq, conversation_id, turn_id, role, kind,
+                 p.encrypt(priv, shown), p.encrypt(priv, said), reminder_id, at, client_id, source, notice,
+                 p.encrypt(priv, activity), p.encrypt(priv, summary), p.encrypt(priv, secret),
+                 p.encrypt(priv, subagent)),
             )
             message_id = int(cursor.lastrowid)
+            if priv and said is not None:
+                p.search_index.add_message(message_id, said)
             self._claim(message_id, attachments)
             self._db.execute(
                 "UPDATE conversations SET updated_at=max(updated_at, ?) WHERE id=?", (at, conversation_id),
@@ -148,10 +154,12 @@ class Messages:
             row = self._db.one("SELECT conversation_id FROM messages WHERE id=?", (message_id,))
             if row is None:
                 raise KeyError(f"unknown message {message_id!r}")
+            p = self._db.privacy
+            priv = p.is_private_conversation(row["conversation_id"])
             seq = self._db.next_seq("message", row["conversation_id"], at=now)
             self._db.execute(
                 "UPDATE messages SET shown=?, summary=?, seq=?, reminder_id=COALESCE(?, reminder_id) WHERE id=?",
-                (shown, summary, seq, reminder_id, message_id),
+                (p.encrypt(priv, shown), p.encrypt(priv, summary), seq, reminder_id, message_id),
             )
             self._claim(message_id, attachments)
             self._db.execute(
@@ -169,18 +177,46 @@ class Messages:
                                (message_id,))
             if row is None:
                 raise KeyError(f"unknown secret notice {message_id!r}")
-            if unless_closed and (row["secret"] is None or json.loads(row["secret"]).get("state") != "pending"):
+            p = self._db.privacy
+            existing = p.decrypt(row["secret"])
+            if unless_closed and (existing is None or json.loads(existing).get("state") != "pending"):
                 return None
+            priv = p.is_private_conversation(row["conversation_id"])
             seq = self._db.next_seq("message", row["conversation_id"])
-            self._db.execute("UPDATE messages SET secret=?, seq=? WHERE id=?", (secret, seq, message_id))
+            self._db.execute("UPDATE messages SET secret=?, seq=? WHERE id=?",
+                             (p.encrypt(priv, secret), seq, message_id))
             return self._get(message_id)
+
+    def secret_state(self, request_id: str) -> str | None:
+        """The stored state of secret request *request_id*, or None when unknown."""
+        rows = self._db.all("SELECT secret FROM messages WHERE notice='secret' AND secret IS NOT NULL")
+        p = self._db.privacy
+        for row in rows:
+            raw = p.decrypt(row["secret"])
+            if raw is None:
+                continue
+            try:
+                data = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(data, dict) and data.get("id") == request_id:
+                return data.get("state")
+        return None
 
     def subagent_card(self, conversation_id: str, subagent_id: str) -> Message | None:
         """The ``subagent`` notice of *conversation_id* carrying subagent *subagent_id*'s card."""
         rows = self._db.all(
-            "SELECT * FROM messages WHERE conversation_id=? AND notice='subagent' AND json_extract(subagent, '$.id')=?"
-            " ORDER BY id DESC LIMIT 1", (conversation_id, subagent_id))
-        return self._with_attachments(rows)[0] if rows else None
+            "SELECT * FROM messages WHERE conversation_id=? AND notice='subagent' AND subagent IS NOT NULL"
+            " ORDER BY id DESC", (conversation_id,))
+        for message in self._with_attachments(rows):
+            if message.subagent is None:
+                continue
+            try:
+                if json.loads(message.subagent).get("id") == subagent_id:
+                    return message
+            except ValueError:
+                continue
+        return None
 
     def subagent_cards(self, conversation_id: str | None = None, *, status: str | None = None) -> list[Message]:
         """The ``subagent`` notices of *conversation_id* (every conversation's when None), oldest first; only those
@@ -189,11 +225,20 @@ class Messages:
         if conversation_id is not None:
             where.append("conversation_id=?")
             args.append(conversation_id)
-        if status is not None:
-            where.append("json_extract(subagent, '$.status')=?")
-            args.append(status)
-        return self._with_attachments(self._db.all(f"SELECT * FROM messages WHERE {' AND '.join(where)} ORDER BY id",
-                                                   args))
+        messages = self._with_attachments(self._db.all(f"SELECT * FROM messages WHERE {' AND '.join(where)} ORDER BY id",
+                                                       args))
+        if status is None:
+            return messages
+        out: list[Message] = []
+        for message in messages:
+            if message.subagent is None:
+                continue
+            try:
+                if json.loads(message.subagent).get("status") == status:
+                    out.append(message)
+            except ValueError:
+                continue
+        return out
 
     def set_subagent(self, message_id: int, card: str, shown: str) -> Message:
         """Replace a ``subagent`` notice's card (JSON) and text; it gets a new ``seq``, in one transaction."""
@@ -201,15 +246,27 @@ class Messages:
             row = self._db.one("SELECT conversation_id FROM messages WHERE id=? AND notice='subagent'", (message_id,))
             if row is None:
                 raise KeyError(f"unknown subagent notice {message_id!r}")
+            p = self._db.privacy
+            priv = p.is_private_conversation(row["conversation_id"])
             seq = self._db.next_seq("message", row["conversation_id"])
             self._db.execute("UPDATE messages SET subagent=?, shown=?, seq=? WHERE id=?",
-                             (card, shown, seq, message_id))
+                             (p.encrypt(priv, card), p.encrypt(priv, shown), seq, message_id))
             return self._get(message_id)
 
     def pending_secrets(self) -> list[Message]:
         """Every ``secret`` notice whose request is still ``pending``."""
-        return self._with_attachments(self._db.all(
-            "SELECT * FROM messages WHERE notice='secret' AND json_extract(secret, '$.state')='pending' ORDER BY id"))
+        messages = self._with_attachments(self._db.all(
+            "SELECT * FROM messages WHERE notice='secret' AND secret IS NOT NULL ORDER BY id"))
+        out: list[Message] = []
+        for message in messages:
+            if message.secret is None:
+                continue
+            try:
+                if json.loads(message.secret).get("state") == "pending":
+                    out.append(message)
+            except ValueError:
+                continue
+        return out
 
     def admit(self, message_id: int, *, turn_id: int | None, disposition: str, steered: bool) -> Message:
         """Record what a client's send did: the turn that answers it, ``started``/``queued``/``steered``.
@@ -286,14 +343,16 @@ class Messages:
                 f"SELECT * FROM attachments WHERE message_id IN ({marks}) ORDER BY rowid", [r["id"] for r in rows],
             ):
                 by_message.setdefault(a["message_id"], []).append(_attachment(a))
+        p = self._db.privacy
         return [
             Message(
                 id=r["id"], seq=r["seq"], conversation_id=r["conversation_id"], turn_id=r["turn_id"], role=r["role"],
-                kind=r["kind"], shown=r["shown"], said=r["said"], reminder_id=r["reminder_id"], at=r["at"],
-                attachments=tuple(by_message.get(r["id"], ())),
+                kind=r["kind"], shown=p.decrypt(r["shown"]), said=p.decrypt(r["said"]), reminder_id=r["reminder_id"],
+                at=r["at"], attachments=tuple(by_message.get(r["id"], ())),
                 client_id=r["client_id"], disposition=r["disposition"], steered=bool(r["steered"]),
-                source=r["source"], notice=r["notice"], activity=r["activity"], summary=r["summary"],
-                secret=r["secret"], subagent=r["subagent"], taken_at=r["taken_at"],
+                source=r["source"], notice=r["notice"], activity=p.decrypt(r["activity"]),
+                summary=p.decrypt(r["summary"]), secret=p.decrypt(r["secret"]), subagent=p.decrypt(r["subagent"]),
+                taken_at=r["taken_at"],
             )
             for r in rows
         ]
@@ -435,14 +494,49 @@ class Messages:
         demoted = ",".join("?" * len(demote_origins)) or "NULL"
         ranked = rank_order("c.topic_id", rank)
         rows = self._db.all(
-            "SELECT m.*, snippet(messages_fts, 0, '«', '»', ' … ', 24) AS snippet "
+            "SELECT m.*, c.topic_id AS _topic_id, t.state AS _topic_state, c.origin AS _origin,"
+            " snippet(messages_fts, 0, '«', '»', ' … ', 24) AS snippet, bm25(messages_fts) AS _score "
             "FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid "
             "JOIN conversations c ON c.id = m.conversation_id JOIN topics t ON t.id = c.topic_id "
             f"WHERE {' AND '.join(where)} "
             f"ORDER BY {ranked}, t.state = 'closed', c.origin IN ({demoted}), bm25(messages_fts) LIMIT ?",
             (*params, *rank, *demote_origins, scan),
         )
-        return [MessageHit(m, r["snippet"]) for m, r in zip(self._with_attachments(rows), rows)]
+        p = self._db.privacy
+        priv_ids = p.private_topic_ids()
+        want_private = bool(priv_ids) and (topic_ids is None or any(tid in priv_ids for tid in topic_ids))
+        if not want_private:
+            return [MessageHit(m, r["snippet"]) for m, r in zip(self._with_attachments(rows), rows)]
+        with self._db._lock:
+            p.search_index.ensure_messages(self._db, p)
+            priv_matches = p.search_index.search_messages(expression, max(scan * 4, 200))
+        if not priv_matches:
+            return [MessageHit(m, r["snippet"]) for m, r in zip(self._with_attachments(rows), rows)]
+        priv_by_id = {mid: (snip, score) for mid, snip, score in priv_matches}
+        priv_where, priv_params = [f"m.id IN ({','.join('?' * len(priv_by_id))})"], list(priv_by_id)
+        # Skip the first clause ("messages_fts MATCH ?") and keep all remaining filters.
+        priv_where.extend(where[1:])
+        priv_params.extend(params[1:])
+        priv_rows = self._db.all(
+            "SELECT m.*, c.topic_id AS _topic_id, t.state AS _topic_state, c.origin AS _origin "
+            "FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN topics t ON t.id = c.topic_id "
+            f"WHERE {' AND '.join(priv_where)}",
+            priv_params,
+        )
+        rank_pos = {tid: i for i, tid in enumerate(rank)}
+        demote_set = set(demote_origins)
+        combined: list[tuple[tuple[int, bool, bool, float], MessageHit]] = []
+        for m, r in zip(self._with_attachments(rows), rows):
+            key = (rank_pos.get(r["_topic_id"], len(rank)), r["_topic_state"] == "closed",
+                   r["_origin"] in demote_set, float(r["_score"]))
+            combined.append((key, MessageHit(m, r["snippet"])))
+        for m, r in zip(self._with_attachments(priv_rows), priv_rows):
+            snip, score = priv_by_id[m.id]
+            key = (rank_pos.get(r["_topic_id"], len(rank)), r["_topic_state"] == "closed",
+                   r["_origin"] in demote_set, score)
+            combined.append((key, MessageHit(m, snip)))
+        combined.sort(key=lambda item: item[0])
+        return [hit for _, hit in combined[:scan]]
 
 
 def rank_order(column: str, rank: Sequence[str]) -> str:
@@ -484,12 +578,23 @@ class Turns:
     def end(self, turn_id: int, state: str, error: str | None = None) -> None:
         if state not in ("replied", "failed", "dropped"):
             raise ValueError(f"not an end state: {state!r}")
+        stored_error = error
+        if error is not None and self._db.privacy.private_machines:
+            row = self._db.one("SELECT conversation_id FROM turns WHERE id=?", (turn_id,))
+            if row is not None and self._db.privacy.is_private_conversation(row["conversation_id"]):
+                stored_error = self._db.privacy.encrypt(True, error)
         self._db.execute(
-            "UPDATE turns SET state=?, ended_at=?, error=? WHERE id=?", (state, time.time(), error, turn_id),
+            "UPDATE turns SET state=?, ended_at=?, error=? WHERE id=?", (state, time.time(), stored_error, turn_id),
         )
 
-    def get(self, turn_id: int) -> sqlite3.Row | None:
-        return self._db.one("SELECT * FROM turns WHERE id=?", (turn_id,))
+    def _turn(self, row: sqlite3.Row) -> dict:
+        data = {k: row[k] for k in row.keys()}
+        data["error"] = self._db.privacy.decrypt(data["error"])
+        return data
+
+    def get(self, turn_id: int) -> dict | None:
+        row = self._db.one("SELECT * FROM turns WHERE id=?", (turn_id,))
+        return self._turn(row) if row is not None else None
 
     def replied_in_generation(self, conversation_id: str) -> bool:
         """Whether a turn of the conversation (not a command such as /compact) replied since its last /clear."""
@@ -499,5 +604,6 @@ class Turns:
             (conversation_id,),
         ) is not None
 
-    def for_conversation(self, conversation_id: str) -> list[sqlite3.Row]:
-        return self._db.all("SELECT * FROM turns WHERE conversation_id=? ORDER BY id", (conversation_id,))
+    def for_conversation(self, conversation_id: str) -> list[dict]:
+        return [self._turn(r) for r in self._db.all("SELECT * FROM turns WHERE conversation_id=? ORDER BY id",
+                                                    (conversation_id,))]

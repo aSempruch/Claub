@@ -125,3 +125,67 @@ def test_tmp_entries_older_than_seven_days_go(tmp_path):
         os.utime(path, (week, week))
     assert prune_tmp(tmp) == 2
     assert sorted(p.name for p in tmp.iterdir()) == ["busy", "new.txt"]
+
+
+def test_private_machine_commits_to_its_own_repo_and_stays_out_of_shared_repo(home_and_layout):
+    import asyncio
+
+    from claude_assistant.config import AssistantConfig
+    from claude_assistant.daily_backup import DailyBackup
+    from claude_assistant.health import Health
+
+    home, layout = home_and_layout
+    pub = home / "machines" / "public" / "topics" / "public-111111"
+    priv = home / "machines" / "vault" / "topics" / "vault-222222"
+    _w(pub / "memory" / "note.md", "public note\n")
+    _w(priv / "TOPIC.md", "private rules\n")
+    _w(priv / "memory" / "secret.md", "top secret\n")
+    _w(priv / "scratch.txt", "not committed\n")
+
+    cfg = AssistantConfig(
+        nightly_commit=True,
+        machines={
+            "public": {"host": "public", "title": "Public"},
+            "vault": {"host": "vault", "title": "Vault", "private": True},
+        },
+    )
+    backup = DailyBackup(layout=layout, config=cfg, health=Health(), backup_dir=None)
+    asyncio.run(backup.commit_instance())
+    assert backup.health.snapshot()["repo_commit"]["ok"] is True
+
+    shared_files = _files(home)
+    assert "machines/public/topics/public-111111/memory/note.md" in shared_files
+    assert not any("vault" in f for f in shared_files)
+
+    vault_dir = home / "machines" / "vault"
+    assert (vault_dir / ".git").is_dir()
+    assert sorted(_files(vault_dir)) == [
+        "topics/vault-222222/TOPIC.md",
+        "topics/vault-222222/memory/secret.md",
+    ]
+    # Updating only the private machine makes a new commit there without touching the shared repo.
+    before_shared = subprocess.run(["git", "-C", str(home), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    before_vault = subprocess.run(["git", "-C", str(vault_dir), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    _w(priv / "memory" / "secret.md", "updated secret\n")
+    head = commit_notes(home, layout, NOW, private_machines=("vault",))
+    after_shared = subprocess.run(["git", "-C", str(home), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    after_vault = subprocess.run(["git", "-C", str(vault_dir), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    assert after_shared == before_shared
+    assert after_vault != before_vault
+    assert head == after_vault
+
+
+def test_private_machine_repo_with_dangerous_config_or_symlink_git_is_refused(home_and_layout):
+    home, layout = home_and_layout
+    vault_dir = home / "machines" / "vault"
+    _w(vault_dir / "topics" / "vault-222222" / "memory" / "a.md", "x\n")
+    assert commit_notes(home, layout, NOW, private_machines=("vault",))
+    subprocess.run(["git", "-C", str(vault_dir), "config", "core.fsmonitor", "/bin/evil"], check=True)
+    with pytest.raises(RepoRefused, match="core.fsmonitor"):
+        commit_notes(home, layout, NOW, private_machines=("vault",))
+
+    bad_dir = home / "machines" / "sym"
+    _w(bad_dir / "topics" / "sym-333333" / "memory" / "a.md", "x\n")
+    (bad_dir / ".git").symlink_to(home / ".git")
+    with pytest.raises(RepoRefused, match="not a real directory"):
+        commit_notes(home, layout, NOW, private_machines=("sym",))

@@ -6,7 +6,14 @@ notes have a history. Only what an agent reads as memory or instructions is
 added, by pathspec: ``config/``, and in each topic folder ``TOPIC.md``,
 ``memory/``, ``.claude-skills/``, ``.claude-agents/`` and
 ``_original/``. Nested repositories and work files stay out, as they
-are today. Git runs the way the git MCP runs it (``mcps/git/helpers.py``:
+are today.
+
+Private machines (``claub.yaml`` ``machines.<name>.private: true``) are
+excluded from the shared ``/claub/.git`` history so their notes never land
+outside their own folder; instead each private machine gets its own isolated
+repository at ``machines/<name>/.git`` committed on the same schedule.
+
+Git runs the way the git MCP runs it (``mcps/git/helpers.py``:
 ``-c`` overrides, no pager, a clean environment), and a repository whose own
 config names a program is refused. Nothing is pushed.
 """
@@ -14,6 +21,7 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 from types import ModuleType
@@ -43,41 +51,46 @@ def git_helpers() -> ModuleType:
     return _helpers
 
 
-def pathspecs(home: Path, layout) -> list[str]:
-    """The paths under *home* the commit adds, those that exist, relative to *home*."""
-    found = ["config"] if (home / "config").is_dir() else []
-    for folder in sorted(f for topics in layout.topics_dirs() for f in topics.glob("*/")):
-        if folder.is_symlink():
+def _topic_specs(base: Path, topics_dirs: Iterable[Path]) -> list[str]:
+    found: list[str] = []
+    for topics in topics_dirs:
+        if topics.is_symlink() or not topics.is_dir():
             continue
-        for name in TOPIC_PATHS:
-            path = folder / name
-            if path.exists() and not path.is_symlink():
-                found.append(path.relative_to(home).as_posix())
+        for folder in sorted(topics.glob("*/")):
+            if folder.is_symlink():
+                continue
+            for name in TOPIC_PATHS:
+                path = folder / name
+                if path.exists() and not path.is_symlink():
+                    found.append(path.relative_to(base).as_posix())
     return found
 
 
-def commit_notes(home: Path, layout, now: datetime) -> str | None:
-    """Commit the notes and instructions of the instance at *home*; the new commit's id, or None.
+def pathspecs(home: Path, layout, *, skip_machines: Iterable[str] = ()) -> list[str]:
+    """The paths under *home* the shared commit adds, skipping *skip_machines*'s topic trees."""
+    skip = {layout.machine_dir(name) / "topics" for name in skip_machines}
+    found = ["config"] if (home / "config").is_dir() else []
+    dirs = [d for d in layout.topics_dirs() if d not in skip]
+    return found + _topic_specs(home, dirs)
 
-    None: *home* is not a repository (no real ``.git`` directory), or nothing
-    changed. ``RepoRefused`` when its config names a program or git fails.
-    """
-    git_dir = home / ".git"
-    if git_dir.is_symlink() or not git_dir.is_dir():
-        return None
-    helpers = git_helpers()
-    # The helpers find the instance root from a workspace path (``instance_root``).
-    workspace = str(layout.workspace_dir)
-    repo = str(home)
-    refusal = helpers.check_repo(repo, workspace)
-    if refusal:
-        raise RepoRefused(refusal)
-    specs = pathspecs(home, layout)
+
+def machine_pathspecs(machine_dir: Path) -> list[str]:
+    """The paths under *machine_dir* its own isolated commit adds, relative to *machine_dir*."""
+    return _topic_specs(machine_dir, (machine_dir / "topics",))
+
+
+def _commit_repo(
+    repo: Path, workspace: Path, specs: list[str], now: datetime, *, allowed_git_dir: str | None = None,
+) -> str | None:
     if not specs:
         return None
+    helpers = git_helpers()
+    refusal = helpers.check_repo(str(repo), str(workspace), allowed_git_dir=allowed_git_dir)
+    if refusal:
+        raise RepoRefused(refusal)
 
     def git(*args: str):
-        result = helpers.run_git(repo, workspace, list(args))
+        result = helpers.run_git(str(repo), str(workspace), list(args))
         if result.returncode not in (0, 1):
             raise RepoRefused(f"git {args[0]} failed: {(result.stderr or result.stdout).strip()[:500]}")
         return result
@@ -92,5 +105,44 @@ def commit_notes(home: Path, layout, now: datetime) -> str | None:
     if committed.returncode != 0:
         raise RepoRefused(f"git commit failed: {(committed.stderr or committed.stdout).strip()[:500]}")
     head = git("rev-parse", "HEAD").stdout.strip()
-    log.info("Committed the instance's notes as %s", head[:12])
+    log.info("Committed notes in %s as %s", repo, head[:12])
+    return head
+
+
+def commit_machine_notes(machine_dir: Path, workspace: Path, now: datetime) -> str | None:
+    """Commit a private machine's notes into its own ``<machine_dir>/.git`` (initialising it if absent)."""
+    if machine_dir.is_symlink() or not machine_dir.is_dir():
+        return None
+    git_dir = machine_dir / ".git"
+    if git_dir.is_symlink() or (git_dir.exists() and not git_dir.is_dir()):
+        raise RepoRefused(f"Refused: {git_dir} is not a real directory")
+    specs = machine_pathspecs(machine_dir)
+    if not specs:
+        return None
+    if not git_dir.exists():
+        result = git_helpers().run_git(str(machine_dir), str(workspace), ["init", "-q"])
+        if result.returncode != 0:
+            raise RepoRefused(f"git init failed in {machine_dir}: {(result.stderr or result.stdout).strip()[:500]}")
+    return _commit_repo(machine_dir, workspace, specs, now, allowed_git_dir=str(git_dir))
+
+
+def commit_notes(
+    home: Path, layout, now: datetime, *, private_machines: Iterable[str] = (),
+) -> str | None:
+    """Commit the notes and instructions of the instance at *home* (skipping *private_machines*, each of which
+    commits into its own ``machines/<name>/.git``). Returns the instance commit's id, or a private commit's if only
+    those changed, or None.
+
+    None: *home* is not a repository (no real ``.git`` directory), or nothing changed.
+    ``RepoRefused`` when a repository's config names a program or git fails.
+    """
+    git_dir = home / ".git"
+    if git_dir.is_symlink() or not git_dir.is_dir():
+        return None
+    private = tuple(sorted(set(private_machines)))
+    head = _commit_repo(home, layout.workspace_dir, pathspecs(home, layout, skip_machines=private), now)
+    for name in private:
+        priv_head = commit_machine_notes(layout.machine_dir(name), layout.workspace_dir, now)
+        if head is None and priv_head is not None:
+            head = priv_head
     return head

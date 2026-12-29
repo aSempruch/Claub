@@ -33,11 +33,13 @@ from claude_assistant.firing_history import FiringHistory
 from claude_assistant.instance_lock import Locked, hold
 from claude_assistant.integrity import check_databases, claub_databases
 from claude_assistant.layout import Layout, StartupRefused
-from claude_assistant.machines import ensure_machines, reset_run_dir
+from claude_assistant.machines import ensure_machines, is_private, reset_run_dir
 from claude_assistant.notifications import build_senders
 from claude_assistant.reach import ReachStore
 from claude_assistant.schedule_store import ScheduleStore
-from claude_assistant.store import DB_NAME, SchemaTooNew, SchemaTooOld, Store
+from claude_assistant.store import (
+    CryptoError, DB_NAME, SchemaTooNew, SchemaTooOld, Store, load_cipher_from_env,
+)
 
 # The bot's own log lines have always been under this name.
 log = logging.getLogger("claude_assistant")
@@ -72,12 +74,12 @@ def _resolve_paths() -> tuple[Path, Path]:
     return claub_home, _runtime_config_dir(claub_home / "config")
 
 
-def open_instance(home: Path) -> tuple[Store, Layout]:
+def open_instance(home: Path, *, cipher=None) -> tuple[Store, Layout]:
     """Open (creating and migrating) ``data/claub.sqlite3`` and the instance's layout; ``StartupRefused`` when it cannot."""
     path = home / "data" / DB_NAME
     try:
-        store = Store.open(path)
-    except (sqlite3.Error, SchemaTooNew, SchemaTooOld, OSError) as exc:
+        store = Store.open(path, cipher=cipher)
+    except (sqlite3.Error, SchemaTooNew, SchemaTooOld, CryptoError, ValueError, OSError) as exc:
         raise StartupRefused(
             f"cannot open {path}: {type(exc).__name__}: {exc}. Restore it from a backup (AGENTS.md, Backups)."
         ) from exc
@@ -151,8 +153,20 @@ def build(features: Callable[[AssistantConfig], list[Feature]] = default_feature
             log.info("Integrity check of %s: ok", path.name)
         else:
             log.error("Integrity check of %s failed: %s", path.name, result)
+    private_machines = [name for name in config.machines if is_private(config.machines, name)]
     try:
-        store, layout = open_instance(claub_home)
+        cipher = load_cipher_from_env()
+    except (OSError, ValueError, CryptoError) as exc:
+        log.error("Not starting: CLAUB_PRIVATE_KEY could not be loaded: %s", exc)
+        sys.exit(2)
+    if private_machines and cipher is None:
+        log.error(
+            "Not starting: private machine(s) configured (%s) but CLAUB_PRIVATE_KEY is not set",
+            ", ".join(sorted(private_machines)),
+        )
+        sys.exit(2)
+    try:
+        store, layout = open_instance(claub_home, cipher=cipher)
     except StartupRefused as exc:
         log.error("Not starting: %s", exc)
         sys.exit(2)
@@ -163,6 +177,11 @@ def build(features: Callable[[AssistantConfig], list[Feature]] = default_feature
     )
     # Each machine's top-level topic and folders; a machine topic's folder still in the workspace moves out.
     ensure_machines(store, layout, config.machines)
+    if private_machines or cipher is not None:
+        store.configure_privacy(private_machines, cipher)
+        encrypted_rows = store.migrate_private_data()
+        if encrypted_rows:
+            log.info("Encrypted %d existing private record(s) and vacuumed %s", encrypted_rows, store.path.name)
     # Their run folders, which an earlier run may have left private files (secrets) in, start empty.
     for name in config.machines:
         reset_run_dir(config_dir, name)

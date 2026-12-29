@@ -123,18 +123,23 @@ def _inside(path: str, root: str) -> bool:
     return path == root or path.startswith(root.rstrip("/") + "/")
 
 
-def _is_instance_repo(git_dir: str, workspace: str) -> bool:
-    """True when *git_dir* is the instance repository's own ``.git`` directory."""
-    expected = os.path.join(instance_root(workspace), ".git")
+def _is_expected_dir(git_dir: str, expected: str) -> bool:
     if os.path.islink(expected) or not os.path.isdir(expected):
         return False
     return os.path.realpath(git_dir) == os.path.realpath(expected)
 
 
-def check_repo(repo: str, workspace: str) -> str | None:
+def _is_instance_repo(git_dir: str, workspace: str) -> bool:
+    """True when *git_dir* is the instance repository's own ``.git`` directory."""
+    return _is_expected_dir(git_dir, os.path.join(instance_root(workspace), ".git"))
+
+
+def check_repo(repo: str, workspace: str, *, allowed_git_dir: str | None = None) -> str | None:
     """Why git must not run in *repo*, or None when it may.
 
-    Outside a repository (``init``) there is nothing to check.
+    Outside a repository (``init``) there is nothing to check. When
+    *allowed_git_dir* is given (used only by ``instance_repo`` for a private
+    machine's own ``.git``), *git_dir* must be that real directory.
     """
     # Without includes: an include.path is itself refused, and nothing it
     # names is read.
@@ -157,6 +162,10 @@ def check_repo(repo: str, workspace: str) -> str | None:
             return None
         return f"Refused: could not inspect the repository: {found.stderr.strip()}"
     git_dir = found.stdout.strip()
+    if allowed_git_dir is not None:
+        if not _is_expected_dir(git_dir, allowed_git_dir):
+            return f"Refused: the repository's git dir {git_dir} does not match {allowed_git_dir}"
+        return None
     if not _inside(git_dir, workspace) and not _is_instance_repo(git_dir, workspace):
         return f"Refused: the repository's git dir {git_dir} is outside the workspace"
     return None

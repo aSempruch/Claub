@@ -89,6 +89,8 @@ class Notes:
                 texts[rel] = (workspace / rel).read_text(errors="replace")
             except OSError:
                 continue
+        p = self._db.privacy
+        priv = p.is_private_topic(topic_id)
         with self._db.transaction():
             for rel in gone + changed:
                 self._db.execute("DELETE FROM notes WHERE topic_id=? AND path=?", (topic_id, rel))
@@ -97,15 +99,18 @@ class Notes:
                 for heading, body in sections(text):
                     self._db.execute(
                         "INSERT INTO notes(topic_id, path, heading, text) VALUES (?, ?, ?, ?)",
-                        (topic_id, rel, heading, body),
+                        (topic_id, rel, p.encrypt(priv, heading), p.encrypt(priv, body)),
                     )
                 self._db.execute(
                     "INSERT INTO note_files(topic_id, path, mtime_ns, size) VALUES (?, ?, ?, ?)",
                     (topic_id, rel, *seen[rel]),
                 )
+        if priv:
+            p.search_index.invalidate_notes()
 
     def search(
         self, topic_id: str | None, expression: str, limit: int = 3, *, rank: Sequence[str] = (),
+        topic_ids: Sequence[str] | None = None,
     ) -> list[NoteHit]:
         """Sections of the topic's notes (or every topic's) matching the FTS5 *expression*.
 
@@ -114,18 +119,56 @@ class Notes:
         """
         from claude_assistant.store.messages import rank_order  # noqa: PLC0415
 
-        where, params = ["notes_fts MATCH ?"], [expression]
         if topic_id is not None:
-            where.append("n.topic_id = ?")
-            params.append(topic_id)
+            topic_ids = [topic_id]
+        where, params = ["notes_fts MATCH ?"], [expression]
+        if topic_ids is not None:
+            where.append(f"n.topic_id IN ({','.join('?' * len(topic_ids)) or 'NULL'})")
+            params.extend(topic_ids)
         rows = self._db.all(
-            "SELECT n.path, n.heading, n.topic_id, n.text, t.title, snippet(notes_fts, 1, '«', '»', ' … ', 24) AS snippet "
+            "SELECT n.path, n.heading, n.topic_id, n.text, t.title, t.state AS _topic_state,"
+            " snippet(notes_fts, 1, '«', '»', ' … ', 24) AS snippet, bm25(notes_fts, 2.0, 1.0) AS _score "
             "FROM notes_fts JOIN notes n ON n.id = notes_fts.rowid JOIN topics t ON t.id = n.topic_id "
             f"WHERE {' AND '.join(where)} "
             f"ORDER BY {rank_order('n.topic_id', rank)}, t.state = 'closed', bm25(notes_fts, 2.0, 1.0) LIMIT ?",
             (*params, *rank, limit),
         )
-        return [NoteHit(r["path"], r["heading"], r["snippet"], r["topic_id"], r["title"], r["text"]) for r in rows]
+        p = self._db.privacy
+        priv_ids = p.private_topic_ids()
+        want_private = bool(priv_ids) and (topic_ids is None or any(tid in priv_ids for tid in topic_ids))
+        if not want_private:
+            return [NoteHit(r["path"], p.decrypt(r["heading"]), r["snippet"], r["topic_id"],
+                            p.decrypt(r["title"]), p.decrypt(r["text"])) for r in rows]
+        with self._db._lock:
+            p.search_index.ensure_notes(self._db, p)
+            priv_matches = p.search_index.search_notes(expression, max(limit * 4, 50))
+        if not priv_matches:
+            return [NoteHit(r["path"], p.decrypt(r["heading"]), r["snippet"], r["topic_id"],
+                            p.decrypt(r["title"]), p.decrypt(r["text"])) for r in rows]
+        priv_by_id = {nid: (snip, score) for nid, snip, score in priv_matches}
+        priv_where, priv_params = [f"n.id IN ({','.join('?' * len(priv_by_id))})"], list(priv_by_id)
+        if topic_ids is not None:
+            priv_where.append(f"n.topic_id IN ({','.join('?' * len(topic_ids)) or 'NULL'})")
+            priv_params.extend(topic_ids)
+        priv_rows = self._db.all(
+            "SELECT n.id, n.path, n.heading, n.topic_id, n.text, t.title, t.state AS _topic_state "
+            "FROM notes n JOIN topics t ON t.id = n.topic_id "
+            f"WHERE {' AND '.join(priv_where)}",
+            priv_params,
+        )
+        rank_pos = {tid: i for i, tid in enumerate(rank)}
+        combined: list[tuple[tuple[int, bool, float], NoteHit]] = []
+        for r in rows:
+            key = (rank_pos.get(r["topic_id"], len(rank)), r["_topic_state"] == "closed", float(r["_score"]))
+            combined.append((key, NoteHit(r["path"], p.decrypt(r["heading"]), r["snippet"], r["topic_id"],
+                                          p.decrypt(r["title"]), p.decrypt(r["text"]))))
+        for r in priv_rows:
+            snip, score = priv_by_id[r["id"]]
+            key = (rank_pos.get(r["topic_id"], len(rank)), r["_topic_state"] == "closed", score)
+            combined.append((key, NoteHit(r["path"], p.decrypt(r["heading"]), snip, r["topic_id"],
+                                          p.decrypt(r["title"]), p.decrypt(r["text"]))))
+        combined.sort(key=lambda item: item[0])
+        return [hit for _, hit in combined[:limit]]
 
     def paths(self, topic_id: str) -> list[str]:
         return [r["path"] for r in self._db.all(
