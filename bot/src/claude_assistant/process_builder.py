@@ -234,11 +234,11 @@ class ProcessBuilder:
         # is being built). A port is free again once its process no longer holds it (``holds_remote_port``).
         self._remote_ports: dict[int, AgentProcess | None] = {}
 
-    def server_names(self, agent: str) -> list[str]:
-        """The connections a topic can be granted: the instance's, then the user's own the CLI reported
+    def server_names(self, machine: str | None) -> list[str]:
+        """The connections a topic can be granted: the instance's and machine's, then the user's own the CLI reported
         (``Topics.reported``; none on generated config, where ``--strict-mcp-config`` loads no others)."""
-        defined = list(self.connections(agent))
-        return defined + sorted(self.reported_servers(defined))
+        defined = self.connections(machine)
+        return list(defined) + sorted(self.reported_servers(defined))
 
     def reported_servers(self, defined: Iterable[str]) -> frozenset[str]:
         """The user's own servers: those reported, but any of the instance's and the harness's."""
@@ -409,8 +409,7 @@ class ProcessBuilder:
             remote = Remote(host, self.layout.ssh_config, port, self.mcp_port)
             # Its private files and skills go to its machine's own run folder, all the machine sees of Claub's.
             config_dir = self._machine_run_dir(settings.machine)
-            # The bot's stdio servers run commands and paths of this machine: a remote process has none of them.
-            given, skipped = without_stdio(given)
+            given, skipped = without_stdio(given, machine_servers=self.machine_servers(settings.machine))
             if skipped:
                 log.info("Remote %s for %s (%s): not passing its stdio servers %s", host, agent, conv,
                          ", ".join(skipped))
@@ -459,15 +458,20 @@ class ProcessBuilder:
             **identity,
         )
 
-    def connections(self, agent: str) -> dict[str, dict]:
-        """The MCP servers a topic can be granted: the instance's."""
+    def machine_servers(self, machine: str | None) -> dict[str, dict]:
+        return self.config.machines.get(machine, {}).get("mcp_servers", {})
+
+    def connections(self, machine: str | None = None) -> dict[str, dict]:
+        """The configured servers for a topic, including any overrides on its machine."""
+        scoped = self.machine_servers(machine)
         if self.mcp_config is None:
-            return {}
+            return dict(scoped)
         try:
-            return dict(json.loads(self.mcp_config.read_text()).get("mcpServers", {}))
+            instance = json.loads(self.mcp_config.read_text()).get("mcpServers", {})
         except (OSError, ValueError):
             log.exception("Could not read the MCP config %s", self.mcp_config)
-            return {}
+            return dict(scoped)
+        return {**instance, **scoped}
 
     def granted(self, agent: str, settings: ResolvedSettings | None, identity: dict) -> Granted:
         """What the topic's grants give a process of *agent*, with its servers' references filled in."""
@@ -478,7 +482,7 @@ class ProcessBuilder:
             browser.PROFILE_ENV: browser.profile_for(agent, settings),
             **(identity.get("layout_env") or {}),
         }
-        definitions = self.connections(agent)
+        definitions = self.connections(settings.machine if settings else None)
         return granted(definitions, settings.grants if settings else None, reference_env(ids), ids,
                        known=self.store.topics.known_tools(), reported=self.reported_servers(definitions))
 

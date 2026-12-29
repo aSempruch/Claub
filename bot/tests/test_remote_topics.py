@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from claude_assistant.acp_process import acp_mcp_servers
 from claude_assistant.claude_process import AgentProcess, ConfigurationError
 from claude_assistant.remote import REMOTE_PORTS, Remote, remote_command, ssh_env
 from claude_assistant import browser
@@ -292,6 +293,42 @@ def test_a_remote_process_gets_no_stdio_server(tmp_path, caplog):
     assert 'local' not in remote.mcp_servers_allowed
     assert any('not passing its stdio servers local' in r.getMessage() for r in caplog.records)
     for process in (local, remote):
+        process.discard_private_files()
+
+
+def test_machine_servers_are_opt_in_and_follow_the_backend(tmp_path):
+    runtime, conv, *_ = _instance(tmp_path, HOST, mcp_servers=STDIO, machines={
+        'box': {'host': 'playground', 'mcp_servers': {
+            'example': {'transport': 'stdio', 'command': '/usr/local/bin/example-mcp',
+                        'env': {'ENDPOINT': '${CLAUB_SECRET_URL}'}},
+        }},
+        'other': {'host': 'other'},
+    })
+    machine_config = runtime.config.machines.copy()
+    _remote(runtime)
+    runtime.config.machines.update(machine_config)
+    assert 'example' in runtime.builder.server_names('box')
+    assert 'example' not in runtime.builder.server_names('other')
+    assert 'example' not in runtime.builder.server_names(None)
+
+    claude = runtime.builder.build_process('research', conv)
+    claude._spawn(None)
+    config = json.loads(claude._private_files['granted'].read_text())
+    server, = config['mcpServers'].values()
+    assert server['command'] == '/usr/local/bin/example-mcp'
+    assert server['env']['ENDPOINT'] == f'http://127.0.0.1:{claude.remote.port}/secret/{conv}'
+
+    runtime.store.conversations.set_model_override(conv, 'gpt-6-luna')
+    codex = runtime.builder.build_process('research', conv)
+    server, = acp_mcp_servers(codex.granted_mcp, None)
+    assert codex.backend == 'codex'
+    assert server['name'] == 'example' and server['command'] == '/usr/local/bin/example-mcp'
+    assert {'name': 'ENDPOINT', 'value': f'http://127.0.0.1:{codex.remote.port}/secret/{conv}'} in server['env']
+
+    _local(runtime)
+    local = runtime.builder.build_process('research', conv)
+    assert set(local.granted_mcp['mcpServers']) == {'local'}
+    for process in (claude, codex, local):
         process.discard_private_files()
 
 

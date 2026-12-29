@@ -56,20 +56,22 @@ _HOST = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*\Z')
 
 
 def _machines(value):
-    """``machines``: name -> {host, title, private}. A machine's topics run their conversations' CLI on *host*.
+    """A machine's topics run their conversations' CLI and optional MCP commands on *host*.
 
     A ``private`` machine's conversations run only on the instance's local models (``local_models``) and stay off
     every cloud model and third party (``machines.is_private``)."""
     out = {}
     for name, spec in _object(value, 'machines').items():
         _name(name, 'machines')
-        spec = _object(spec, f'machines.{name}', {'host', 'title', 'private'})
+        spec = _object(spec, f'machines.{name}', {'host', 'title', 'private', 'mcp_servers'})
         host = _string(spec.get('host'), f'machines.{name}.host')
         if not _HOST.fullmatch(host):
             raise ValueError(f"machines.{name}.host: an SSH host alias (letters, digits, '.', '-' and '_')")
         machine = {'host': host, 'title': _string(spec.get('title', name), f'machines.{name}.title')}
         if 'private' in spec:
             machine['private'] = _boolean(spec['private'], f'machines.{name}.private')
+        if 'mcp_servers' in spec:
+            machine['mcp_servers'] = _servers(spec['mcp_servers'], f'machines.{name}.mcp_servers')['mcpServers']
         out[name] = machine
     return out
 
