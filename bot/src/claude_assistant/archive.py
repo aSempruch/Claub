@@ -294,11 +294,15 @@ class ConversationArchive:
 class ArchiveRegistry:
     """Archive views: one agent's topics (heartbeat, tidy-ups), or every topic ranked for a conversation."""
 
-    def __init__(self, store: Store, private_machines: Callable[[], Iterable[str]] = tuple) -> None:
+    def __init__(
+        self, store: Store, private_machines: Callable[[], Iterable[str]] = tuple,
+        isolated_machines: Callable[[], Iterable[str]] = tuple,
+    ) -> None:
         self.store = store
-        # The names of the private machines (``machines.is_private``): their topics are hidden from every other
-        # topic's conversations, while theirs see everything.
+        # Private machines (``machines.is_private``): hidden from every other topic (including other private
+        # machines). Isolated machines (``machines.is_isolated``): see only their own machine's subtree.
         self.private_machines = private_machines
+        self.isolated_machines = isolated_machines
 
     def get(self, agent: str) -> ConversationArchive:
         """The agent's top-level topic and the topics below it."""
@@ -308,25 +312,31 @@ class ArchiveRegistry:
         return ConversationArchive(self.store, topic_id, scope=self.store.topics.subtree(topic_id))
 
     def for_conversation(self, agent: str, conversation: str | None) -> ConversationArchive:
-        """Every topic of the instance (but the private machines' unless it is in one), ranked for *conversation*: its
-        topic, then its ancestors, then the rest.
-
-        A conversation the store does not know (the debug CLI's) ranks from the agent's top-level topic.
-        """
+        """Every topic *conversation* may search, ranked for *conversation*: its topic, then its ancestors, then the
+        rest. A conversation the store does not know (the debug CLI's) ranks from the agent's top-level topic."""
         found = self.store.conversations.get(conversation) if conversation else None
         topic_id = found.topic_id if found else self.store.topics.id_of(agent)
         rank = [t.id for t in reversed(self.store.topics.chain(topic_id))]
         return ConversationArchive(self.store, topic_id, scope=self._visible_from(topic_id), rank=rank)
 
     def _visible_from(self, topic_id: str) -> list[str] | None:
-        """The topics *topic_id*'s conversations may search and read: all of them (None) from a private machine's
-        topic or when there is none, else every topic outside the private machines' trees."""
+        """The topics *topic_id*'s conversations may search and read: only its own machine's subtree when it is on an
+        isolated machine; otherwise every non-private topic plus *topic_id*'s own private machine's subtree (never
+        another private machine's)."""
+        for name in self.isolated_machines():
+            top = self.store.topics.machine_topic(name)
+            if top is not None:
+                subtree = self.store.topics.subtree(top.id)
+                if topic_id in subtree:
+                    return subtree
         hidden: set[str] = set()
         for name in self.private_machines():
             top = self.store.topics.machine_topic(name)
             if top is not None:
-                hidden.update(self.store.topics.subtree(top.id))
-        if not hidden or topic_id in hidden:
+                subtree = self.store.topics.subtree(top.id)
+                if topic_id not in subtree:
+                    hidden.update(subtree)
+        if not hidden:
             return None
         return [t.id for t in self.store.topics.all() if t.id not in hidden]
 

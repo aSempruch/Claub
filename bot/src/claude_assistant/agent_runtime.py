@@ -37,7 +37,7 @@ from claude_assistant.embeds import EMBED_SOURCE, Embeds
 from claude_assistant.health import Health
 from claude_assistant.idle_compaction import IDLE_S, LATEST_S, MIN_CONTEXT_PCT, Compacted, IdleConversation
 from claude_assistant.layout import Layout
-from claude_assistant.machines import is_private
+from claude_assistant.machines import is_isolated, is_private
 from claude_assistant.model_choice import ModelChoice
 from claude_assistant.process_builder import Fingerprint, ProcessBuilder
 from claude_assistant.providers import FALLBACK, backend_of, refusal
@@ -232,7 +232,10 @@ class AgentRuntime:
         self.store.topics.machines = config.machines
         # Every conversation, searchable by its agent through the memory MCP.
         self.archives = ArchiveRegistry(
-            store, lambda: [name for name in self.config.machines if is_private(self.config.machines, name)])
+            store,
+            lambda: [name for name in self.config.machines if is_private(self.config.machines, name)],
+            lambda: [name for name in self.config.machines if is_isolated(self.config.machines, name)],
+        )
         # ``labels()`` as a live container, for the servers and loops that check a caller's name.
         self.known = Labels(self.labels)
 

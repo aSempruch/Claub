@@ -29,6 +29,12 @@ def is_private(machines: dict[str, dict], machine: str | None) -> bool:
     return bool(machine and (machines.get(machine) or {}).get("private"))
 
 
+def is_isolated(machines: dict[str, dict], machine: str | None) -> bool:
+    """Whether *machine* is self-contained (``claub.yaml`` ``machines.<name>.isolated``): its conversations see only
+    their own machine's subtree in memory search, not other machines or regular agents."""
+    return bool(machine and (machines.get(machine) or {}).get("isolated"))
+
+
 def private_refusal(machines: dict[str, dict], machine: str | None, backend: str, model: str | None) -> str | None:
     """Why a conversation of *machine* cannot run *model* on *backend* (None: it can)."""
     if not is_private(machines, machine) or backend in PRIVATE_BACKENDS:

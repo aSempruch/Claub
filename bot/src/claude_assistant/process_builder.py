@@ -275,12 +275,10 @@ class ProcessBuilder:
         return path
 
     def hidden_roots(self, machine: str | None) -> list[Path]:
-        """The folders a process of *machine* (None: an agent's) never reads: every private machine's
-        (``machines.is_private``), unless it is one of them, whose processes see everything."""
-        if is_private(self.config.machines, machine):
-            return []
+        """The folders a process of *machine* (None: an agent's) never reads: every other private machine's
+        (``machines.is_private``)."""
         return [self.layout.machine_dir(name) for name in self.config.machines
-                if is_private(self.config.machines, name)]
+                if is_private(self.config.machines, name) and name != machine]
 
     def machine_host(self, settings: ResolvedSettings | None) -> str | None:
         """The SSH host a topic with *settings* runs on: its machine's (``claub.yaml`` ``machines``), None for an

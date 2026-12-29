@@ -191,6 +191,43 @@ def test_memory_hides_a_private_machine_from_every_other_topic(store: Store, tmp
     assert {h.conversation.id for h in inside.search("blood").hits} == {mine, theirs}
 
 
+def test_private_machines_are_isolated_from_each_other_and_isolated_sees_only_itself(store: Store, tmp_path: Path) -> None:
+    from claude_assistant.machines import is_isolated
+
+    machines = {
+        "local": {"host": "local", "title": "Local", "private": True},
+        "local-ab": {"host": "local-ab", "title": "Local AB", "private": True, "isolated": True},
+    }
+    layout = make_topics(store, tmp_path, ("main",))
+    ensure_machines(store, layout, machines)
+    local = store.topics.machine_topic("local")
+    ab = store.topics.machine_topic("local-ab")
+    c_main = store.conversations.create(store.topics.id_of("main"), "chat").id
+    c_local = store.conversations.create(local.id, "chat").id
+    c_ab = store.conversations.create(ab.id, "chat").id
+    for cid in (c_main, c_local, c_ab):
+        store.messages.record(cid, "user", "chat", said="sharedkeywordzebra")
+
+    registry = ArchiveRegistry(
+        store,
+        lambda: [n for n in machines if is_private(machines, n)],
+        lambda: [n for n in machines if is_isolated(machines, n)],
+    )
+    assert {h.conversation.id for h in registry.for_conversation("main", c_main).search("sharedkeywordzebra").hits} == {c_main}
+    assert {h.conversation.id for h in registry.for_conversation("local", c_local).search("sharedkeywordzebra").hits} == {c_local, c_main}
+    assert {h.conversation.id for h in registry.for_conversation("local-ab", c_ab).search("sharedkeywordzebra").hits} == {c_ab}
+
+
+def test_hidden_roots_hides_other_private_machines(moved) -> None:  # noqa: F811
+    runtime, _, _ = _private_runtime(moved)
+    runtime.config.machines["local-ab"] = {"host": "local-ab", "title": "Local AB", "private": True, "isolated": True}
+    assert runtime.builder.hidden_roots("local") == [runtime.layout.machine_dir("local-ab")]
+    assert runtime.builder.hidden_roots("local-ab") == [runtime.layout.machine_dir("local")]
+    assert set(runtime.builder.hidden_roots("playground")) == {
+        runtime.layout.machine_dir("local"), runtime.layout.machine_dir("local-ab"),
+    }
+
+
 # --- Titles and pushes ---
 
 @pytest.fixture
