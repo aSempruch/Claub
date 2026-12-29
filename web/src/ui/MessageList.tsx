@@ -111,6 +111,9 @@ export function askedAbove(scroller: HTMLElement): HTMLElement | null {
   return null;
 }
 
+/** Within 40 px of the end counts as at it. */
+const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+
 export function MessageList(props: { app: App; id: string; conv: Conversation | undefined; hasPending: boolean }) {
   const { app, id, conv, hasPending } = props;
   const scroller = useRef<HTMLDivElement>(null);
@@ -127,13 +130,28 @@ export function MessageList(props: { app: App; id: string; conv: Conversation | 
     const el = scroller.current;
     if (!el) return;
     if (lastId.current !== id || app.wantBottom) {
+      if (app.wantBottom) app.opening = null; // a message was sent: its answer is what comes next
       lastId.current = id;
       app.wantBottom = false;
       stick.current = true;
     }
+    // Opened on a reply that waited unread: from its start. One that fits in the view is at the end all the same.
+    const start = app.startReply();
+    const row = start && app.rowEl("conv", start);
+    if (row) {
+      app.stopGlide();
+      el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - 8;
+      stick.current = atEnd(el);
+      app.convHeld = !stick.current;
+    }
     if (stick.current && follow()) el.scrollTop = el.scrollHeight;
     checkStart();
   });
+  useEffect(() => {
+    const shown = () => app.pageShown(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", shown);
+    return () => document.removeEventListener("visibilitychange", shown);
+  }, [app]);
   // Growth that comes without a redraw (an image loading, a step unfolding) keeps the end in view too.
   useEffect(() => {
     const el = scroller.current, inner = thread.current;
@@ -156,11 +174,11 @@ export function MessageList(props: { app: App; id: string; conv: Conversation | 
     <div class="scroller messages" data-scroller ref={scroller} role="listbox" aria-label="Messages"
       onScroll={(e) => {
         const el = e.currentTarget;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        stick.current = atEnd(el);
         if (stick.current) app.convHeld = false; // back at the end: follow it again
         checkStart();
       }}
-      onWheel={() => app.stopGlide()} onTouchStart={() => app.stopGlide()}>
+      onWheel={() => { app.stopGlide(); app.opening = null; }} onTouchStart={() => { app.stopGlide(); app.opening = null; }}>
       <div class="thread" ref={thread}>
         {rows.length === 0 && !(conv && conv.run !== "idle") && !hasPending && <div class="empty">{id.startsWith("draft:") ? "Write the first message." : conv ? "No messages here yet." : "Loading…"}</div>}
         {shownRows.map((row) => <MessageRow key={row.key} app={app} row={row} n={n} />)}

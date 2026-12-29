@@ -295,6 +295,10 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   (a `ResizeObserver` on the thread); scrolled up, it stays put until Alan scrolls back down or
   sends a message (`App.wantBottom`). The running turn shows only at the thread's end, not as a chip
   in the title (Alan, 2026-11-28). Test: `e2e/more.spec.ts` "at the end, the thread follows…".
+- **Opened on a reply that waited unread, the thread starts at its first line** (Alan, 2026-12-29), also when the
+  hidden page comes back; a running turn or a read conversation opens at the end, and a reply that finishes on
+  screen never moves the view. `src/model/opening.ts`, `App.startReply`. Tests: `tests/opening.test.ts`,
+  `e2e/phone.spec.ts` "a reply that waited unread…". The Android app does the same.
 - **Up to the start of a reply** (Alan, 2026-12-07: on the phone he scrolled back hunting for his
   own message above a long reply). When the message of Alan's that the reply at the top of the view
   answers is above the view or cut off by its top edge, an up-arrow button (`to-start`) sits in the

@@ -635,3 +635,41 @@ test("a call that rings has Decline beside Answer", async ({ page }) => {
   await noSideways(page);
   await control.post(`/_test/call/${call.id}/end`);
 });
+
+// Alan, 2026-12-29: a new reply opened at its end, and he always had to scroll back to where it starts.
+test("a reply that waited unread is opened at its start; once read, at the end", async ({ page }) => {
+  const s = await seedSmall();
+  const long = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of a long answer.`).join("\n\n");
+  await open(page);
+  await control.say(s.plan.id, "Tell me everything", long, { read: false });
+  const box = page.locator('[data-pane="conv"] [data-scroller]');
+  const fromTop = async () => {
+    const [b, r] = [(await box.boundingBox())!, (await row(page, "conv", "Line 1 of a long answer.").first().boundingBox())!];
+    return Math.round(r.y - b.y);
+  };
+  const gap = () => box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  const go = () => page.locator('[data-pane="home"] .row', { hasText: "Plan the week" }).first().tap();
+  await go();
+  await expect.poll(fromTop).toBe(8);
+  await page.waitForTimeout(500); // the read mark and its redraws leave it there
+  expect(await fromTop()).toBe(8);
+  await page.getByRole("button", { name: "Back" }).tap();
+  await go();
+  await expect.poll(gap).toBeLessThan(2);
+
+  // One that comes while the end is on screen is followed as before.
+  await control.say(s.plan.id, "And again", long.replaceAll("long", "second"), { read: false });
+  await expect(row(page, "conv", "Line 40 of a second answer.")).toHaveCount(1);
+  await expect.poll(gap).toBeLessThan(2);
+
+  // One that came while the page was hidden is started at when it comes back (a tapped notification on a phone).
+  const hide = (hidden: boolean) => page.evaluate((h) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  await hide(true);
+  await control.say(s.plan.id, "Once more", long.replaceAll("long", "third"), { read: false });
+  await expect(row(page, "conv", "Line 40 of a third answer.")).toHaveCount(1);
+  await hide(false);
+  await expect.poll(async () => Math.round((await row(page, "conv", "Line 1 of a third answer.").first().boundingBox())!.y - (await box.boundingBox())!.y)).toBe(8);
+});

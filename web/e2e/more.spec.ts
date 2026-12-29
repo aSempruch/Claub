@@ -229,14 +229,15 @@ test("messages keep their size: the time is always shown, the cursor and the mou
   const s = await seedSmall();
   for (const width of [1440, 412]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(`/#/c/${s.plan.id}`);
-    await page.reload();
+    // A fresh load per width, from a blank page: a reload right after `goto` cut the first load off half way.
+    await page.goto("about:blank");
+    await open(page, `/#/c/${s.plan.id}`);
     const messages = page.locator('[data-pane="conv"] .row.msg');
     await expect(messages).toHaveCount(2);
     const sizes = () => messages.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
     await expect(messages.locator(".when")).toHaveCount(2);
     for (const w of await messages.locator(".when").all()) await expect(w).toBeVisible();
-    // Settled first: the reload's layout can still be landing.
+    // Settled first: the load's layout can still be landing.
     let before = await sizes();
     await expect.poll(async () => { const now = await sizes(); const same = JSON.stringify(now) === JSON.stringify(before); before = now; return same; }).toBe(true);
     await messages.first().hover();

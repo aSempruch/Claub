@@ -4,6 +4,7 @@
 import type { Attachment, Conversation, Message, ModelOption, PathSegment, PinKind, Topic } from "@protocol";
 import { VOICE_EFFORT, headerModel, modelProvider } from "../model/modelinfo.ts";
 import { LinkTitles } from "../model/links.ts";
+import { replyToStartAt, type Opening } from "../model/opening.ts";
 import { startsRun } from "../model/runs.ts";
 import { heldMessages, inlineSteers } from "../model/steps.ts";
 import { BrowserCallAudio } from "../call/audio.ts";
@@ -160,6 +161,10 @@ export class App {
   scroll: { pane: Pane; block: "nearest" | "center" | "start" | "end"; key?: string } | null = null;
   /** The conversation was scrolled to a message (a search hit, a jump): it stops following its end until Alan scrolls back down or sends. */
   convHeld = false;
+  /** The open conversation as it came on screen, until the view has settled on where it starts (`startReply`). */
+  opening: Opening | null = null;
+  /** The reply the view was last started at, and when: opening the same conversation right after keeps it there. */
+  private started: { convId: string; at: number } | null = null;
   /** Home should bring its cursor row into view when it is next drawn, though another pane has the keys. */
   scrollHome: "nearest" | "center" | null = null;
   /** Where a smooth scroll of the conversation is heading, while one runs. */
@@ -599,8 +604,13 @@ export class App {
 
   /** Opens a conversation in the conversation pane and gives it the keys. */
   openConversation(id: string, opts: { messageId?: string; jump?: boolean; focus?: boolean } = {}): void {
+    // A tapped notification brings the page back, which starts it at the reply, and then opens the conversation on screen.
+    const again = !opts.messageId && this.convId === id && (this.wide || this.pane === "conv") && this.started?.convId === id && this.store.serverNow() - this.started.at < 5;
     this.convId = id;
-    this.convHeld = false;
+    if (!again) {
+      this.convHeld = false;
+      this.opening = opts.messageId ? null : this.openingOf(id);
+    }
     if (this.pane !== "conv") this.convBack = this.pane;
     if (opts.focus !== false) this.pane = "conv";
     this.right = "conv";
@@ -654,6 +664,31 @@ export class App {
     if (this.pane !== "home") this.scrollHome = "nearest";
   }
 
+  private openingOf(id: string): Opening {
+    return { convId: id, at: this.store.serverNow(), readThrough: this.store.conversations.get(id)?.read_through ?? null };
+  }
+
+  /** The page was hidden or came back: what finished meanwhile waited unread, as if the conversation were opened now. */
+  pageShown(visible: boolean): void {
+    if (!this.convId || this.convId.includes(":")) return;
+    // The read mark is taken as the page hides, before coming back moves it.
+    if (!visible) this.opening = { ...this.openingOf(this.convId), at: Infinity };
+    else if (this.opening?.convId === this.convId) this.opening.at = this.store.serverNow();
+    this.redraw();
+  }
+
+  /** The row to start the open conversation at, once: the reply that waited unread when it was opened. */
+  startReply(): string | null {
+    const o = this.opening;
+    const conv = o && o.convId === this.convId ? this.store.conversations.get(o.convId) : undefined;
+    if (!o || !conv || this.seek || document.visibilityState !== "visible") return null;
+    const id = replyToStartAt(this.store.messages.get(o.convId) ?? [], conv, o);
+    if (!id) return null;
+    this.opening = null;
+    this.started = { convId: o.convId, at: this.store.serverNow() };
+    return `m:${id}`;
+  }
+
   /** A new conversation in a topic: the pane shows an empty one with the message box ready. */
   draftConversation(topicId: string): void {
     this.convId = `draft:${topicId}`;
@@ -690,6 +725,8 @@ export class App {
   private restore(place: Place): void {
     this.topicId = place.topicId;
     this.convId = place.convId;
+    this.convHeld = false;
+    this.opening = place.convId && !place.convId.includes(":") ? this.openingOf(place.convId) : null;
     this.pane = place.pane === "conv" && !place.convId ? "home" : place.pane;
     this.right = this.pane === "topic" ? "topic" : "conv";
     if (place.convId && !place.convId.includes(":")) {
