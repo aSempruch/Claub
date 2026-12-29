@@ -307,6 +307,8 @@ def test_machine_servers_are_opt_in_and_follow_the_backend(tmp_path):
     machine_config = runtime.config.machines.copy()
     _remote(runtime)
     runtime.config.machines.update(machine_config)
+    topics = runtime.store.topics
+    topics.set_setting(topics.id_of('research'), 'grants', {'local': ['*']}, actor='test')
     assert 'example' in runtime.builder.server_names('box')
     assert 'example' not in runtime.builder.server_names('other')
     assert 'example' not in runtime.builder.server_names(None)
@@ -325,10 +327,17 @@ def test_machine_servers_are_opt_in_and_follow_the_backend(tmp_path):
     assert server['name'] == 'example' and server['command'] == '/usr/local/bin/example-mcp'
     assert {'name': 'ENDPOINT', 'value': f'http://127.0.0.1:{codex.remote.port}/secret/{conv}'} in server['env']
 
+    child = runtime.settings_for('research', conv).topic.id
+    assert topics.resolve_sourced(child)['grants'].value['example'] == ['*']
+    assert topics.revoke(child, 'example', actor='test')['example'] == []
+    revoked = runtime.builder.build_process('research', conv)
+    assert revoked.granted_mcp is None
+    topics.set_setting(child, 'grants', None, actor='test')
+
     _local(runtime)
     local = runtime.builder.build_process('research', conv)
     assert set(local.granted_mcp['mcpServers']) == {'local'}
-    for process in (claude, codex, local):
+    for process in (claude, codex, revoked, local):
         process.discard_private_files()
 
 

@@ -39,6 +39,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from claude_assistant.store import DB_NAME, SchemaTooNew, SchemaTooOld, Store
 from claude_assistant.store.topics import SETTING_KEYS, BadSetting, Topic
 from claude_assistant.store.topics import check_setting as store_check_setting
@@ -253,6 +255,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     try:
+        source = args.data_dir.parent / "config" / "claub.yaml"
+        if source.is_file():
+            store.topics.machines = (yaml.safe_load(source.read_text()) or {}).get("machines") or {}
         for line in run(store, args):
             print(line)
     except (ValueError, KeyError, LookupError) as exc:

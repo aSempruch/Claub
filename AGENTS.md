@@ -267,7 +267,7 @@ A model name picks the CLI: `providers/` holds one module per CLI (`claude.py`, 
 
 ### Machines
 
-**Machine MCP connections.** Opt in under `machines.<name>.mcp_servers` in `claub.yaml`. Entries use the same syntax as instance `mcp_servers` and can override those of the same name for this machine. A stdio command here runs on the machine over the backend's normal MCP connection. Each backend receives the entry from Claub, and the machine's existing topic grants determine which entries are passed. For example:
+**Machine MCP connections.** Opt in under `machines.<name>.mcp_servers` in `claub.yaml`. Entries use the same syntax as instance `mcp_servers` and can override those of the same name for this machine. A stdio command here runs on the machine over the backend's normal MCP connection. Claub supplies each backend with these entries by default throughout the machine. A topic can revoke the connection with an explicit empty tool list.
 
 ```yaml
 machines:

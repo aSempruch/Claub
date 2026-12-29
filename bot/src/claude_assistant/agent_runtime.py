@@ -229,6 +229,7 @@ class AgentRuntime:
         self.layout = layout
         # Topics, conversations and their sessions.
         self.store = store
+        self.store.topics.machines = config.machines
         # Every conversation, searchable by its agent through the memory MCP.
         self.archives = ArchiveRegistry(
             store, lambda: [name for name in self.config.machines if is_private(self.config.machines, name)])

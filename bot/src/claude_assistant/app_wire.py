@@ -32,7 +32,7 @@ from claude_assistant.store.derive import Derived, Facts
 from claude_assistant.store.feed import FeedRow
 from claude_assistant.store.messages import Message
 from claude_assistant.store.schedules import Firing, Schedule
-from claude_assistant.store.topics import PALETTE, Sourced, Topic, resolve_sourced
+from claude_assistant.store.topics import PALETTE, Sourced, Topic, machine_mcp_names, resolve_sourced
 from claude_assistant.subagents import card_json
 
 API = "/app/v2"
@@ -125,7 +125,7 @@ class Tree:
     def resolved(self, topic_id: str) -> dict[str, Sourced]:
         if topic_id not in self._resolved:
             chain = self.chain(topic_id)
-            resolved = resolve_sourced(chain, self.defaults, self.reported)
+            resolved = resolve_sourced(chain, self.defaults, self.reported | machine_mcp_names(chain, self.machines))
             voice = resolved["voice"]
             if not voice.value.get("model"):
                 # What its calls run on when nothing names their model, so a client can show it.

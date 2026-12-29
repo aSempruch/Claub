@@ -272,12 +272,18 @@ def narrow_tools(parent: list[str], child: list[str]) -> list[str]:
     return [tool for tool in child if tool in parent]
 
 
+def machine_mcp_names(chain: Iterable[Topic], machines: dict[str, dict]) -> frozenset[str]:
+    """The MCP servers enabled by default on this topic's machine."""
+    machine = next((topic.machine for topic in chain if topic.machine), None)
+    return frozenset(machines.get(machine, {}).get("mcp_servers", {}))
+
+
 def narrow_grants(
     parent: dict[str, list[str]] | None, child: dict[str, list[str]], reported: Iterable[str] = (),
 ) -> dict[str, list[str]]:
     """What a child's grants come to under its parent's: only servers both name with a tool both allow.
 
-    A *reported* server (one of the user's own) is allowed unless narrowed,
+    A default server (reported from the user's config or enabled on the machine) is allowed unless narrowed,
     so a topic that does not name it names it ``["*"]``, and its ``[]``
     (none of it) is kept rather than dropped.
     """
@@ -360,6 +366,7 @@ def _json(value: Any) -> str | None:
 class Topics:
     def __init__(self, db: Database) -> None:
         self._db = db
+        self.machines: dict[str, dict] = {}
 
     def ensure_root(self) -> None:
         """Make the root if there is none."""
@@ -637,7 +644,7 @@ class Topics:
         narrow the connections its agent can have, not the root's.
         """
         chain = self.chain(topic_id)
-        reported = self.reported()
+        reported = self.reported() | machine_mcp_names(chain, self.machines)
         values: dict[str, Any] = {key: {} for key in _MERGED}
         grants: dict[str, list[str]] | None = None
         for depth, topic in enumerate(chain):
@@ -670,7 +677,8 @@ class Topics:
 
     def resolve_sourced(self, topic_id: str, defaults: dict[str, Any] | None = None) -> dict[str, Sourced]:
         """Every setting of the topic after inheritance, with the topic it comes from (protocol v2's ``resolved``)."""
-        return resolve_sourced(self.chain(topic_id), defaults or {}, self.reported())
+        chain = self.chain(topic_id)
+        return resolve_sourced(chain, defaults or {}, self.reported() | machine_mcp_names(chain, self.machines))
 
     def ensure_colors(self, *, actor: str = "claub") -> list[str]:
         """Give every top-level topic without a ``color`` the next palette name no sibling uses; returns those coloured.
@@ -728,7 +736,7 @@ class Topics:
                 inherited = {name: ["*"] for name in available}
             own = dict(inherited)
         own = {name: tools for name, tools in own.items() if name != server}
-        if server in self.reported():
+        if server in self.reported() | machine_mcp_names(self.chain(topic_id), self.machines):
             own[server] = []
         self.set_setting(topic_id, "grants", own, actor=actor)
         return own
