@@ -85,6 +85,7 @@ class CodexProcess(AcpAgentProcess):
     """Persistent ``codex-acp`` process for one Claub conversation."""
 
     backend: str = NAME
+    supports_compaction: bool = True
     supports_idle_compaction: bool = True
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:

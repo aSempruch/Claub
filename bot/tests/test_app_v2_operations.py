@@ -397,6 +397,34 @@ def test_compact_runs_compact_and_marks_where_the_summary_starts(h, monkeypatch)
     assert _idle(h, cid)["run"] == "idle"
 
 
+def test_compact_without_a_post_reading_clears_context_and_notes_prior_pct(h, monkeypatch) -> None:
+    """A backend that confirms ``/compact`` without a post-compaction usage reading (OpenCode) clears the stored
+    context and labels the divider ``was 27%`` rather than repeating ``27% → 27%``."""
+    from claude_assistant.idle_compaction import Compacted
+    from claude_assistant.scripted import ScriptedProcess
+
+    assert Compacted(27.0, 3.0, idle=False).text == "Compacted · context 27% → 3%"
+    assert Compacted(27.0, None, idle=False).text == "Compacted · context was 27%"
+    assert Compacted(None, 3.0, idle=False).text == "Compacted · context now 3%"
+    assert Compacted(None, None, idle=False).text == "Compacted"
+    assert Compacted(27.0, None, idle=True).text == "Compacted while idle · context was 27%"
+
+    plain = ScriptedProcess.send_message
+
+    async def send(self, content, **kwargs):
+        if content == "/compact":
+            self.context_pct = None
+        return await plain(self, content, **kwargs)
+
+    monkeypatch.setattr(ScriptedProcess, "send_message", send)
+    cid = _started(h, h.topic())
+    h.store.conversations.touch(cid, context_pct=27.0)
+    assert h.post(f"/conversations/{cid}/compact").status_code == 202
+    marked = [m for m in _messages_until(h, cid, "compaction") if m["kind"] == "compaction"]
+    assert [m["text"] for m in marked] == ["Compacted · context was 27%"]
+    assert _idle(h, cid)["context_pct"] is None
+
+
 def test_compact_waits_for_the_running_turn(h) -> None:
     h.scripts.set(None, [{"run_s": 0.5, "text": "done"}])
     cid = h.post("/conversations", {"topic_id": h.topic(), "client_id": str(uuid.uuid4()), "text": "work"}

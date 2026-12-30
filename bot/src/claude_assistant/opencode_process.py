@@ -41,6 +41,7 @@ class OpenCodeProcess(AcpAgentProcess):
     """Persistent ``opencode acp`` process for one Claub conversation."""
 
     backend: str = NAME
+    supports_compaction: bool = True
     supports_idle_compaction: bool = False
 
     def __init__(self, *args: Any, local: LocalEndpoint | None = None, **kwargs: Any) -> None:

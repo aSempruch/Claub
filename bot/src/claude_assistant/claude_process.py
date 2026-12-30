@@ -363,6 +363,7 @@ class _Turn:
         self.last_model: str | None = None
         # Context size a compaction left, until a later call reports one.
         self.compacted: int | None = None
+        self.saw_compact = False
         self.streamed = self.new_block = False
         self.seen_tools: set[str] = set()
         # Indexes into collected: held main-chain text, and text narrated.
@@ -403,7 +404,7 @@ class _Turn:
             # size is the context; an automatic one mid-turn is followed
             # by calls that report it.
             post = (event.get("compact_metadata") or {}).get("post_tokens")
-            self.last_usage, self.compacted = None, post if isinstance(post, int) else None
+            self.last_usage, self.compacted, self.saw_compact = None, post if isinstance(post, int) else None, True
 
         if event.get("type") == "stream_event" and not event.get("parent_tool_use_id"):
             inner = event.get("event") or {}
@@ -453,6 +454,10 @@ class _Turn:
             window = self.process._context_window(event, self.last_model)
             if window:
                 self.process._context_pct = 100.0 * used / window
+            elif self.saw_compact and self.last_usage is None:
+                self.process._context_pct = None
+        elif self.saw_compact and self.last_usage is None:
+            self.process._context_pct = None
         if self.last_model:
             self.process._turn_model = self.last_model
         result_text = self.process._extract_result(event)

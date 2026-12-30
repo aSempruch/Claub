@@ -38,10 +38,13 @@ class Compacted:
     def text(self) -> str:
         """What the conversation is told, so a drop in context has a cause; clients draw it as a divider."""
         head = "Compacted while idle" if self.idle else "Compacted"
-        readings = [f"{pct:.0f}%" for pct in (self.before_pct, self.after_pct) if pct is not None]
-        if self.before_pct is None and self.after_pct is not None:
-            readings = [f"now {readings[0]}"]
-        return f"{head} · context {' → '.join(readings)}" if readings else head
+        if self.before_pct is not None and self.after_pct is not None:
+            return f"{head} · context {self.before_pct:.0f}% → {self.after_pct:.0f}%"
+        if self.before_pct is not None:
+            return f"{head} · context was {self.before_pct:.0f}%"
+        if self.after_pct is not None:
+            return f"{head} · context now {self.after_pct:.0f}%"
+        return head
 
 
 @dataclass(frozen=True)

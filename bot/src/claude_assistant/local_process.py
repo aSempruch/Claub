@@ -69,6 +69,9 @@ class LocalClaudeProcess(AgentProcess):
     def _cli_model(self) -> str | None:
         return cli_model_of(self.model)
 
+    def _context_window(self, result_event: dict, model: str | None) -> int | None:
+        return super()._context_window(result_event, model) or self.local.context
+
     def _env(self) -> dict[str, str]:
         env = super()._env()
         for key in _DROPPED:

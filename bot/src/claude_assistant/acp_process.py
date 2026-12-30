@@ -144,6 +144,7 @@ class _AcpTurn:
         self.steerable = steerable
         self.narrations: list[str] = []
         self.compaction_status: str | None = None
+        self.compaction_error: str | None = None
         self.context_pct: float | None = None
         self.pieces: list[str] = []
         self._current_chunks: list[str] = []
@@ -204,7 +205,13 @@ class _AcpTurn:
                     self.running_tools.discard(call_id)
                     _emit(self.on_event, ToolDone(call_id))
         elif kind == "compaction_update":
-            self.compaction_status = upd.get("status")
+            status = upd.get("status")
+            self.compaction_status = status if isinstance(status, str) else None
+            err = upd.get("error")
+            self.compaction_error = err.strip() if isinstance(err, str) and err.strip() else None
+            if self.compaction_status == "completed":
+                # Discard any usage_update emitted before compaction completed; only a later one is the new size.
+                self.context_pct = None
         elif kind == "usage_update":
             used = upd.get("used")
             size = upd.get("size")
@@ -239,6 +246,7 @@ class AcpAgentProcess:
     """Base class for persistent ACP-speaking agent processes."""
 
     backend: str = "acp"
+    supports_compaction: bool = False
     supports_idle_compaction: bool = False
 
     def __init__(
@@ -618,7 +626,7 @@ class AcpAgentProcess:
             await client.start()
             self._client = client
             try:
-                self._initialized = await client.initialize(timeout=30.0, compaction=self.supports_idle_compaction)
+                self._initialized = await client.initialize(timeout=30.0, compaction=self.supports_compaction)
             except BaseException:
                 await client.stop()
                 self._client = None
@@ -829,10 +837,10 @@ class AcpAgentProcess:
 
             result = turn.finish()
             self._after_turn_success(resp, result)
-            if raw and content == "/compact" and self.supports_idle_compaction:
+            if raw and content == "/compact" and self.supports_compaction:
                 # History replay happens before this turn. Only accept a fresh terminal event.
                 if resp.get("stopReason") != "end_turn" or turn.compaction_status != "completed":
-                    return TurnResult(result.text or "Compaction was not confirmed.")
+                    return TurnResult(turn.compaction_error or result.text or "Compaction was not confirmed.")
                 self._context_pct = turn.context_pct
                 return TurnResult("")
             elapsed = asyncio.get_running_loop().time() - started

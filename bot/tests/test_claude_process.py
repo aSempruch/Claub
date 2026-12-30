@@ -752,6 +752,34 @@ class TestContextPct:
         await proc._read_until_result()
         assert proc.context_pct == pytest.approx(5.0)
 
+    @pytest.mark.asyncio
+    async def test_compact_boundary_without_post_tokens_clears_stale_context(self, workspace: Path) -> None:
+        proc = self._make_proc(workspace, [
+            json.dumps({"type": "system", "subtype": "compact_boundary",
+                        "compact_metadata": {"trigger": "manual", "pre_tokens": 90_000}}),
+            self._result(),
+        ])
+        proc._context_pct = 27.0
+        await proc._read_until_result()
+        assert proc.context_pct is None
+
+    @pytest.mark.asyncio
+    async def test_local_claude_falls_back_to_endpoint_context_window(self, workspace: Path) -> None:
+        from claude_assistant.local_process import LocalClaudeProcess, LocalEndpoint
+
+        endpoint = LocalEndpoint(base_url="http://127.0.0.1:9400/llm/c_1", token="tok",
+                                 model="qwen4", label="Qwen4", context=100_000, output=8192)
+        proc = LocalClaudeProcess(workspace=workspace, agent_name="testagent", model="local/qwen4", local=endpoint)
+        proc._process = MagicMock()
+        proc._process.stdout = asyncio.StreamReader()
+        proc._process.stdout.feed_data(("\n".join([
+            self._compact_boundary(4_000),
+            self._result(None),
+        ]) + "\n").encode())
+        proc._process.stdout.feed_eof()
+        await proc._read_until_result()
+        assert proc.context_pct == pytest.approx(4.0)
+
 
 class TestInactivityTimeout:
     """`_read_until_result` should raise if the stream stays silent too long."""

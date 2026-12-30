@@ -41,6 +41,7 @@ for line in sys.stdin:
     msg = json.loads(line)
     method, req_id, params = msg.get("method"), msg.get("id"), msg.get("params") or {}
     if method == "initialize":
+        state["compaction"] = "compaction" in params["clientCapabilities"].get("session", {})
         send({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": 1, "agentCapabilities": {},
                                                          "_meta": {"steering": {"supported": True}}}})
     elif method == "session/new":
@@ -56,6 +57,32 @@ for line in sys.stdin:
         send({"jsonrpc": "2.0", "id": req_id, "result": {"configOptions": options()}})
     elif method == "session/prompt":
         sid = params["sessionId"]
+        if params["prompt"][0]["text"] == "/compact":
+            assert state["compaction"], "client must advertise session.compaction"
+            def update(**fields):
+                send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": fields}})
+            if mode == "compact_missing":
+                send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "other", "update": {
+                    "sessionUpdate": "compaction_update", "compactionId": "other", "status": "completed"}}})
+            elif mode == "compact_failed":
+                update(sessionUpdate="compaction_update", compactionId="c", status="in_progress")
+                update(sessionUpdate="compaction_update", compactionId="c", status="failed",
+                       summary=None, error="Nothing to compact yet")
+            elif mode == "compact_cancel":
+                update(sessionUpdate="compaction_update", compactionId="c", status="cancelled", summary=None)
+            else:
+                update(sessionUpdate="compaction_update", compactionId="c", status="in_progress")
+                if mode == "compact_pre_usage":
+                    update(sessionUpdate="usage_update", used=27, size=100)
+                update(sessionUpdate="compaction_summary_chunk", compactionId="c",
+                       content={"type": "text", "text": "## Objective\n- Summary"})
+                update(sessionUpdate="compaction_update", compactionId="c", status="completed",
+                       summary=[{"type": "text", "text": "## Objective\n- Summary"}])
+                if mode == "compact_metered":
+                    update(sessionUpdate="usage_update", used=4, size=100)
+            send({"jsonrpc": "2.0", "id": req_id,
+                  "result": {"stopReason": "cancelled" if mode == "compact_cancel" else "end_turn"}})
+            continue
         if mode == "permission":
             send({"jsonrpc": "2.0", "id": "perm-1", "method": "session/request_permission", "params": {
                 "sessionId": sid, "toolCall": {"toolCallId": "t1", "title": "rm -rf /tmp/x"},
@@ -216,3 +243,31 @@ def test_a_tool_call_announced_before_its_input_is_shown_with_it() -> None:
                       ToolUse("execute", {"code": "await tools.read({path: 'x'})"}),
                       ToolUse("read", {})]  # never got its input: shown at the end anyway
     assert turn.running_tools == {"t2", "t3"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("mode", "expected_pct", "expected_error"), [
+    ("compact_unmetered", None, ""),
+    ("compact_pre_usage", None, ""),
+    ("compact_metered", 4.0, ""),
+    ("compact_failed", 27.0, "Nothing to compact yet"),
+    ("compact_cancel", 27.0, "Compaction was not confirmed."),
+    ("compact_missing", 27.0, "Compaction was not confirmed."),
+])
+async def test_compact_confirms_via_acp_and_clears_stale_context(
+    tmp_path: Path, script: Path, mode: str, expected_pct: float | None, expected_error: str,
+) -> None:
+    """OpenCode advertises and confirms ``/compact`` via ACP ``compaction_update`` (while staying out of idle
+    compaction): an unmetered completion clears stale pre-compaction context instead of repeating it, and a
+    failed compaction surfaces OpenCode's error without touching the reading."""
+    proc = _process(tmp_path, script, fake_mode=mode)
+    await proc.start(None)
+    try:
+        assert proc.supports_compaction
+        assert not proc.supports_idle_compaction
+        proc._context_pct = 27.0
+        result = await proc.send_message("/compact", raw=True)
+        assert result.text == expected_error
+        assert proc.context_pct == expected_pct
+    finally:
+        await proc.stop()
