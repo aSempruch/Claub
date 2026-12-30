@@ -7,12 +7,12 @@ from claude_assistant.workspace_files import list_directory, read_text_file, rea
 
 
 def test_reads_and_lists_workspace_files(tmp_path):
-    (tmp_path / ".claude-skills/demo").mkdir(parents=True)
-    (tmp_path / ".claude-skills/demo/SKILL.md").write_text("hello")
+    (tmp_path / "skills/demo").mkdir(parents=True)
+    (tmp_path / "skills/demo/SKILL.md").write_text("hello")
     (tmp_path / "notes.md").write_text("notes")
-    assert read_text_file(tmp_path, ".claude-skills/demo/SKILL.md") == "hello"
+    assert read_text_file(tmp_path, "skills/demo/SKILL.md") == "hello"
     assert read_text_file(tmp_path, tmp_path / "notes.md") == "notes"
-    assert list_directory(tmp_path, ".") == [".claude-skills/", "notes.md"]
+    assert list_directory(tmp_path, ".") == ["notes.md", "skills/"]
 
 
 @pytest.mark.parametrize("path", ["../outside", ".codex/auth.json", ".claude/settings.json", ".agents/a", "auth.json", "config.toml", ".env", ".env.local"])

@@ -37,8 +37,8 @@ def home_and_layout(tmp_path):
     _w(home / "config" / "claub.yaml", "version: 1\n")
     _w(top / "TOPIC.md", "rules\n")
     _w(top / "memory" / "index.md", "# Index\n")
-    _w(top / ".claude-skills" / "s" / "SKILL.md", "skill\n")
-    _w(top / ".claude-agents" / "a.md", "agent\n")
+    _w(top / "skills" / "s" / "SKILL.md", "skill\n")
+    _w(top / "subagents" / "a.md", "agent\n")
     _w(top / "_original" / "CLAUDE.md", "old\n")
     _w(top / "work.py", "print(1)\n")
     _w(top / "resume" / "resume.tex", "tex\n")
@@ -56,7 +56,7 @@ def test_the_commit_holds_only_notes_instructions_skills_and_config(home_and_lay
     top = "workspace/topics/research-000000"
     assert sorted(_files(home)) == sorted([
         "config/claub.yaml", f"{top}/TOPIC.md", f"{top}/memory/index.md",
-        f"{top}/.claude-skills/s/SKILL.md", f"{top}/.claude-agents/a.md", f"{top}/_original/CLAUDE.md"])
+        f"{top}/skills/s/SKILL.md", f"{top}/subagents/a.md", f"{top}/_original/CLAUDE.md"])
     message = subprocess.run(["git", "-C", str(home), "log", "-1", "--format=%s %an"], capture_output=True,
                              text=True).stdout.strip()
     assert message == "Notes 2026-11-15 Claub"

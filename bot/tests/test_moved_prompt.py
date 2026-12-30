@@ -96,24 +96,28 @@ def test_the_chain_shares_16kb_top_level_included(moved):
 def test_skills_and_subagents_of_every_chain_topic_are_indexed_and_the_nearest_wins(moved):
     runtime, topics, child = moved()
     top, near = topics / "research-000001", topics / child.folder
-    _w(top / ".claude-skills" / "resume" / "SKILL.md", "---\nname: resume\ndescription: TOP RESUME\n---\n")
-    _w(top / ".claude-skills" / "both" / "SKILL.md", "---\nname: both\ndescription: TOP BOTH\n---\n")
-    _w(near / ".claude-skills" / "both" / "SKILL.md", "---\nname: both\ndescription: NEAR BOTH\n---\n")
-    _w(top / ".claude-agents" / "scout.md", "---\nname: scout\ndescription: top scout\n---\nTOP SCOUT")
-    _w(near / ".claude-agents" / "scout.md", "---\nname: scout\ndescription: near scout\n---\nNEAR SCOUT")
-    _w(near / ".claude-agents" / "drill.md", "---\nname: drill\ndescription: drills\n---\nDRILL")
+    _w(top / "skills" / "resume" / "SKILL.md", "---\nname: resume\ndescription: TOP RESUME\n---\n")
+    _w(top / "skills" / "both" / "SKILL.md", "---\nname: both\ndescription: TOP BOTH\n---\n")
+    _w(near / "skills" / "both" / "SKILL.md", "---\nname: both\ndescription: NEAR BOTH\n---\n")
+    _w(top / "subagents" / "scout.md", "---\nname: scout\ndescription: top scout\n---\nTOP SCOUT")
+    _w(near / "subagents" / "scout.md", "---\nname: scout\ndescription: near scout\n---\nNEAR SCOUT")
+    _w(near / "subagents" / "drill.md", "---\nname: drill\ndescription: drills\n---\nDRILL")
     runtime.store.topics.set_setting(runtime.store.topics.id_of("research"), "skills", ["shared"], actor="test")
     conv = runtime.new_conversation("research", "chat", topic_id=child.id)
     text, _, agents = _prompt(runtime, "research", conv)
     assert "TOP RESUME" in text and "NEAR BOTH" in text and "TOP BOTH" not in text
     assert "shared: global" in text
-    assert set(agents) == {"scout", "drill"} and agents["scout"]["prompt"].startswith("NEAR SCOUT")
-    assert str(near / ".claude-skills" / "both" / "SKILL.md") in agents["drill"]["prompt"]
+    assert agents == {}  # saved subagents go through Claub's start_subagent, not Claude's --agents
+    assert "## Subagents" in text
+    assert "- scout: near scout" in text and "top scout" not in text
+    assert "- drill: drills" in text
+    defs = runtime.builder.subagent_defs("research", conv)
+    assert set(defs) == {"scout", "drill"} and defs["scout"].prompt == "NEAR SCOUT"
 
 
 def test_a_sibling_topics_skills_are_not_indexed(moved):
     runtime, topics, _ = moved()
-    _w(topics / "main-000000" / ".claude-skills" / "shopping" / "SKILL.md", "---\nname: shopping\n---\n")
+    _w(topics / "main-000000" / "skills" / "shopping" / "SKILL.md", "---\nname: shopping\n---\n")
     text, _, _ = _prompt(runtime, "research", runtime.new_conversation("research", "chat"))
     assert "shopping" not in text
 

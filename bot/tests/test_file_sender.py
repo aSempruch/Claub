@@ -126,11 +126,17 @@ def test_a_root_name_prefix_is_not_the_root(roots):
     assert files == []
 
 
-@pytest.mark.parametrize("protected", [".git", ".claude", ".claude-skills", ".claude-agents"])
+@pytest.mark.parametrize("protected", [".git", ".claude", "skills", "subagents", "topics/a/skills", "topics/a/subagents"])
 def test_protected_directories_are_refused(roots, protected):
     inside = _file(roots[0] / protected / "deep" / "settings.json")
     _, files = extract_files(f"[FILE:{inside}]", roots)
     assert files == []
+
+
+def test_nested_skills_directory_in_a_project_is_allowed(roots):
+    nested = _file(roots[0] / "topics" / "dev" / "project" / "skills" / "chart.png")
+    _, files = extract_files(f"[FILE:{nested}]", roots)
+    assert files == [nested.resolve()]
 
 
 def test_symlink_into_a_protected_directory_is_refused(roots):

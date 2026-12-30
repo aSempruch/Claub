@@ -278,9 +278,13 @@ class AcpAgentProcess:
         host_config: bool = True,
         remote: Remote | None = None,
         on_rate_limit: Callable[[dict], None] | None = None,
+        include_subagents: bool = True,
+        subagent_tools: Sequence[str] | None = None,
     ) -> None:
         self.workspace = workspace
         self.on_rate_limit = on_rate_limit
+        self.include_subagents = include_subagents
+        self.subagent_tools = tuple(subagent_tools) if subagent_tools is not None else None
         self.host_config = host_config
         self.remote = remote
         self.cwd = cwd or workspace
@@ -457,7 +461,7 @@ class AcpAgentProcess:
                 machine=self._chain()[-1].machine, hidden=self.hidden_roots,
                 secrets="CLAUB_SECRET_URL" in self.layout_env,
             ),
-            keep_whole=self.keep_whole, label=label,
+            keep_whole=self.keep_whole, label=label, include_subagents=self.include_subagents,
         )
         if self.call_context:
             instructions += "\n\n" + self.call_context

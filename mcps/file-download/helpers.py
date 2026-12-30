@@ -14,10 +14,22 @@ from urllib.parse import urlparse
 
 # Directories an agent must never be able to write into via a download, because
 # files placed there can become live without a shell (git hooks fire on commit;
-# .claude*/ contents are auto-discovered as skills/subagents).
-PROTECTED_DIRS = frozenset(
-    {".git", ".claude", ".claude-skills", ".claude-agents"}
-)
+# .claude/ and topic skills/subagents/ contents are picked up as config, skills
+# and subagents).
+PROTECTED_DIRS = frozenset({".git", ".claude"})
+TOPIC_PROTECTED_DIRS = frozenset({"skills", "subagents"})
+
+
+def _is_protected(parts: list[str]) -> bool:
+    if any(part in PROTECTED_DIRS for part in parts):
+        return True
+    if parts and parts[0] in TOPIC_PROTECTED_DIRS:
+        return True
+    if len(parts) >= 3 and parts[0] == "topics" and parts[2] in TOPIC_PROTECTED_DIRS:
+        return True
+    if len(parts) >= 5 and parts[0] == "machines" and parts[2] == "topics" and parts[4] in TOPIC_PROTECTED_DIRS:
+        return True
+    return False
 
 ALLOWED_SCHEMES = frozenset({"http", "https"})
 
@@ -46,7 +58,7 @@ def resolve_safe_dest(file_path: str, workspace_dir: str, base_dir: str | None =
 
     rel = os.path.relpath(resolved, workspace_dir)
     components = rel.split(os.sep)
-    if any(part in PROTECTED_DIRS for part in components):
+    if _is_protected(components):
         raise ValueError("Destination is inside a protected directory")
 
     if os.path.isdir(resolved):

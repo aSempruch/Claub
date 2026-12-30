@@ -235,9 +235,9 @@ async def test_start_leaves_the_workspaces_claude_dir_alone(runtime: AgentRuntim
         await runtime._start_agent("main", thread(runtime, 1))
     assert workspace.is_dir() and not (workspace / ".claude").exists()
 
-    (workspace / ".claude-skills").mkdir()
+    (workspace / "skills").mkdir()
     (workspace / ".claude").mkdir()
-    (workspace / ".claude" / "skills").symlink_to("../.claude-skills")
+    (workspace / ".claude" / "skills").symlink_to("../skills")
     with patch("claude_assistant.process_builder.build_agent_process", return_value=_FakeProcess()):
         await runtime._start_agent("journalist", thread(runtime, 2, "journalist"))
     assert (workspace / ".claude" / "skills").is_symlink()

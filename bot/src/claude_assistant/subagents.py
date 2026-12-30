@@ -122,20 +122,34 @@ class Subagents:
 
     # --- What the tools do ---
 
-    def start(self, agent: str, parent: str, *, description: str, prompt: str, model: str | None = None,
-              effort: str | None = None, fork: bool = False) -> dict:
+    def start(self, agent: str, parent: str, *, description: str = "", prompt: str, subagent: str | None = None,
+              model: str | None = None, effort: str | None = None, fork: bool = False) -> dict:
         """Start a subagent of conversation *parent* (its agent's call) and return ``{subagent_id, model}``."""
         runtime = self._core.runtime
-        description = " ".join((description or "").split())
-        if not description:
-            raise SubagentError("description: give the subagent a short label (3-5 words)")
-        if not (prompt or "").strip():
-            raise SubagentError("prompt: say what the subagent is to do")
         conversation = self._store.conversations.get(parent)
         if conversation is None:
             raise SubagentError("this tool works only from a Claub conversation")
         if conversation.parent_id is not None:
             raise SubagentError("a subagent cannot start subagents of its own")
+        defn = None
+        if subagent is not None:
+            subagent_name = subagent.strip()
+            defs = runtime.builder.subagent_defs(agent, parent)
+            defn = defs.get(subagent_name)
+            if defn is None:
+                avail = f"available: {', '.join(sorted(defs))}" if defs else "none defined in this topic chain"
+                raise SubagentError(f"subagent: unknown saved subagent {subagent!r} ({avail})")
+            if model is None and defn.model is not None:
+                model = defn.model
+            if effort is None and defn.effort is not None:
+                effort = defn.effort
+        description = " ".join((description or "").split())
+        if not description and defn is not None:
+            description = defn.name
+        if not description:
+            raise SubagentError("description: give the subagent a short label (3-5 words)")
+        if not (prompt or "").strip():
+            raise SubagentError("prompt: say what the subagent is to do")
         for setting, value in (("model", model), ("effort", effort)):
             if value is not None:
                 try:
@@ -162,6 +176,8 @@ class Subagents:
         chosen = runtime.models.effective_model(agent, sub.id)
         card = {"id": sub.id, "description": description, "model": chosen, "status": "running",
                 "started_at": time.time(), "ended_at": None, "summary": None, "prompt": prompt[:DETAIL_CAP]}
+        if defn is not None:
+            card["subagent"] = defn.name
         self._store.messages.record(parent, "notice", "subagent", shown=card_text(card), notice="subagent",
                                     subagent=json.dumps(card))
         self._show_elsewhere(agent, parent, card)
@@ -171,7 +187,10 @@ class Subagents:
         content = "\n\n".join(p for p in (_brief(parent), recap, prompt) if p)
         self._run(agent, parent, sub.id, content, said=prompt)
         log.info("Conversation %s (%s) started subagent %s on %s: %s", parent, agent, sub.id, chosen, description)
-        return {"subagent_id": sub.id, "model": chosen}
+        result = {"subagent_id": sub.id, "model": chosen}
+        if defn is not None:
+            result["subagent"] = defn.name
+        return result
 
     async def message(self, agent: str, parent: str, subagent_id: str, message: str) -> str:
         """Send *message* to a subagent of *parent*: ``steered`` into its running turn, else ``queued`` as its

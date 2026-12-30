@@ -20,8 +20,6 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-import yaml
-
 from .agent_process import (
     BASH_TIMEOUT_S,
     CLI_MCP_TOOL_TIMEOUT_MS,
@@ -560,10 +558,14 @@ class AgentProcess:
         host_config: bool = True,
         remote: Remote | None = None,
         on_rate_limit: Callable[[dict], None] | None = None,
+        include_subagents: bool = True,
+        subagent_tools: Sequence[str] | None = None,
     ) -> None:
         self.workspace = workspace
         # Told every ``rate_limit_event`` (the subscription's usage, ``subscription_usage``).
         self.on_rate_limit = on_rate_limit
+        self.include_subagents = include_subagents
+        self.subagent_tools = tuple(subagent_tools) if subagent_tools is not None else None
         # Whose Claude Code config it runs on: the user's own (no --settings, --tools or --strict-mcp-config; no
         # environment of Claub's but its names), or Claub's generated one. Decided where it is built
         # (``build_agent_process``): the instance's mode, and always the machine's own for a remote process.
@@ -917,61 +919,6 @@ class AgentProcess:
         path.write_text(text)
         return path
 
-    def _workspace_subagents(self) -> dict[str, dict]:
-        """Self-authored subagents from the chain topics' ``.claude-agents/``.
-
-        Claude does not discover them itself (they are not in a ``.claude/``
-        folder, and generated config has ``--setting-sources ''``), so they
-        are passed with ``--agents``. Their ``tools`` can only narrow
-        the ``--tools`` set, and none may take the agent's own name. A
-        subagent never sees the agent's prompt, where its skills index is,
-        and the Skill tool finds none; each prompt gets an index of the
-        SKILL.md files to Read instead.
-        """
-        from .instructions import chain_skill_dirs, chain_subagent_dirs  # noqa: PLC0415
-        roots = chain_skill_dirs(self.workspace, self._chain())
-        priority = list(roots)
-        if self.config_dir is not None:
-            roots.insert(0, self.config_dir / 'skills')
-        denied = set(self.disallowed_skills or [])
-        skill_files = [path for root in roots for path in sorted(root.glob('*/SKILL.md'))
-                       if path.parent.name not in denied]
-        # The nearest topic's skill wins a name (global skills come last).
-        seen: set[str] = set()
-        if self.config_dir is not None:
-            priority.append(self.config_dir / 'skills')
-        ranked = sorted(skill_files, key=lambda p: next(i for i, r in enumerate(priority) if p.is_relative_to(r)))
-        skill_files = [p for p in ranked if not (p.parent.name in seen or seen.add(p.parent.name))]
-        skill_index = ''.join(f'\n- {path.parent.name}: {path}' for path in skill_files)
-        if skill_index:
-            skill_index = ('\n\n## Skills\nThe Skill tool does not load these skills. To use one, Read its '
-                           'SKILL.md and the sibling files it points to:' + skill_index)
-        agents: dict[str, dict] = {}
-        # The farthest first, so the nearest topic's subagent of a name is the one kept.
-        paths = [p for d in reversed(chain_subagent_dirs(self.workspace, self._chain()))
-                 for p in sorted(d.glob('*.md'))]
-        for path in paths:
-            try:
-                match = re.match(r'^---\s*\n(.*?)\n---\s*\n?(.*)', path.read_text(), re.DOTALL)
-                meta = yaml.safe_load(match.group(1)) if match else None
-                name = meta.get('name') if isinstance(meta, dict) else None
-                if not isinstance(name, str) or not name or name == self.agent_name:
-                    raise ValueError('missing or reserved name')
-                definition = {'description': str(meta.get('description', '')),
-                              'prompt': match.group(2).strip() + skill_index}
-                if isinstance(meta.get('model'), str):
-                    definition['model'] = meta['model']
-                tools = meta.get('tools')
-                if isinstance(tools, str):
-                    tools = [tool.strip() for tool in tools.split(',') if tool.strip()]
-                if isinstance(tools, list) and all(isinstance(tool, str) for tool in tools):
-                    definition['tools'] = tools
-            except (OSError, ValueError, yaml.YAMLError) as exc:
-                log.warning('Skipping subagent %s for %s: %s', path.name, self.agent_name, exc)
-                continue
-            agents[name] = definition
-        return agents
-
     def _build_command(self, session_id: str | None) -> list[str]:
         from .instructions import load_instructions  # noqa: PLC0415
         cmd = [
@@ -1012,17 +959,23 @@ class AgentProcess:
                                                 hidden=self.hidden_roots,
                                                 machine=self._chain()[-1].machine,
                                                 secrets="CLAUB_SECRET_URL" in self.layout_env),
-            keep_whole=self.keep_whole, label=label,
+            keep_whole=self.keep_whole, label=label, include_subagents=self.include_subagents,
         )
         if self.call_context:
             instructions += "\n\n" + self.call_context
         cmd.extend(['--append-system-prompt-file', str(self._write_private('instructions', '.md', instructions))])
         allowed = list(self.allowed_tools_additional)
+        extra_disallowed: list[str] = []
         if managed:
-            tools = ','.join(['Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Skill', *(_DELEGATION_TOOLS if delegation else ())])
+            base_tools = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill',
+                          *(_DELEGATION_TOOLS if delegation else ())]
+            if self.subagent_tools is not None:
+                sub = set(self.subagent_tools)
+                base_tools = [t for t in base_tools if t in sub]
             # With ToolSearch the CLI loads every tool of the other servers only when the agent looks for it.
             if any(s.get('alwaysLoad') for s in (self.granted_mcp or {}).get('mcpServers', {}).values()):
-                tools += ',ToolSearch'
+                base_tools.append('ToolSearch')
+            tools = ','.join(base_tools)
             cmd.extend([
                 '--settings', self._managed_settings(skill_roots),
                 '--setting-sources', '',
@@ -1048,11 +1001,13 @@ class AgentProcess:
             # A harness server granted in part has only its grant's tools allowed (``grants.granted``).
             allowed += [f'mcp__{name}__*' for name in (self.harness_mcp or {}).get('mcpServers', {})
                         if self._granted_rule(f'mcp__{name}__*')]
-        # The agent's own prompt is part of the appended prompt (its top-level
-        # topic's instructions); only self-authored subagents go in --agents.
-        subagents = self._workspace_subagents() if delegation else {}
-        if subagents:
-            cmd.extend(["--agents", str(self._write_private('agents', '.json', json.dumps(subagents)))])
+            if self.subagent_tools is not None:
+                sub = set(self.subagent_tools)
+                extra_disallowed = [
+                    t for t in ('Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch',
+                                'Bash', 'NotebookEdit', 'Agent', 'Skill')
+                    if t not in sub
+                ]
         mcp_configs = [str(p) for p in self.mcp_configs]
         if self.granted_mcp:
             mcp_configs.append(str(self._write_private('granted', '.json', json.dumps(self.granted_mcp))))
@@ -1062,7 +1017,7 @@ class AgentProcess:
             cmd.extend(["--mcp-config"] + mcp_configs)
         if allowed:
             cmd.extend(["--allowedTools"] + allowed)
-        disallowed = [*self.disallowed_tools, *(f"Skill({s})" for s in self.disallowed_skills)]
+        disallowed = [*self.disallowed_tools, *extra_disallowed, *(f"Skill({s})" for s in self.disallowed_skills)]
         if disallowed:
             cmd.extend(["--disallowedTools"] + disallowed)
         if self._cli_model():

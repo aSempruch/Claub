@@ -24,8 +24,8 @@ from claude_assistant.claude_process import AgentProcess, ConfigurationError, ge
 from claude_assistant.config import AssistantConfig, resolve_voice_model
 from claude_assistant.embedded_mcp import HARNESS_SERVERS, HarnessAuth, harness_mcp_config
 from claude_assistant.features import HarnessServer
-from claude_assistant.grants import Granted, granted, reference_env, without_stdio
-from claude_assistant.instructions import ChainTopic
+from claude_assistant.grants import Granted, granted, reference_env, tool_server, without_stdio
+from claude_assistant.instructions import ChainTopic, SubagentDef, load_subagents
 from claude_assistant.layout import KEEP_WHOLE, Layout
 from claude_assistant.local_process import LocalEndpoint
 from claude_assistant.machines import MissingMachine, host_of, is_private, private_refusal, reset_run_dir, run_dir
@@ -54,6 +54,92 @@ def disallowed_skills(config: AssistantConfig, settings: ResolvedSettings | None
     """The global skills a topic may not use: all but the instance's and its (inherited) ``skills``."""
     allowed = set(config.allowed_skills) | set((settings.skills if settings else None) or [])
     return [s for s in all_skills if s not in allowed]
+
+
+def _subagent_role_instructions(defn: SubagentDef) -> str:
+    """Role block appended to a saved subagent's system prompt (works across every backend)."""
+    parts = [f"## Subagent role: {defn.name}"]
+    if defn.tools is not None:
+        listed = ", ".join(defn.tools) if defn.tools else "(none)"
+        parts.append(f"Allowed tools: {listed}. Do not use other tools.")
+    if defn.prompt:
+        parts.append(defn.prompt)
+    return "\n\n".join(parts)
+
+
+def filter_mcp_for_subagent(
+    given: Granted, harness_mcp: dict | None, subagent_tools: Sequence[str],
+) -> tuple[Granted, dict | None]:
+    """Narrow *given* and *harness_mcp* to the ``mcp__*`` entries in *subagent_tools* (works on every backend)."""
+    whole: set[str] = set()
+    specific: dict[str, set[str]] = {}
+    for raw in subagent_tools:
+        if not raw.startswith("mcp__"):
+            continue
+        parts = raw.split("__", 2)
+        srv = parts[1]
+        if len(parts) == 2 or parts[2] in ("", "*"):
+            whole.add(srv)
+        else:
+            specific.setdefault(srv, set()).add(parts[2])
+
+    kept_servers = {
+        name: cfg for name, cfg in given.servers.items()
+        if tool_server(name) in whole or tool_server(name) in specific
+    }
+    allowed_servers = frozenset(s for s in given.allowed_servers if s in whole)
+    denied_set = set(given.denied_tools)
+    allowed_tools: list[str] = []
+    for rule in given.allowed_tools:
+        if not rule.startswith("mcp__"):
+            continue
+        parts = rule.split("__", 2)
+        srv = parts[1]
+        if srv in whole:
+            allowed_tools.append(rule)
+        elif srv in specific and len(parts) == 3 and parts[2] in specific[srv]:
+            allowed_tools.append(rule)
+    for srv, tools in sorted(specific.items()):
+        if srv in whole or srv not in given.allowed_servers:
+            continue
+        for tool in sorted(tools):
+            rule = f"mcp__{srv}__{tool}"
+            if rule not in denied_set and rule not in allowed_tools:
+                allowed_tools.append(rule)
+
+    kept_harness_servers: dict[str, dict] = {}
+    harness_narrowed: set[str] = set()
+    for name, cfg in ((harness_mcp or {}).get("mcpServers") or {}).items():
+        srv = tool_server(name)
+        if srv in whole:
+            kept_harness_servers[name] = cfg
+        elif srv in specific:
+            kept_harness_servers[name] = cfg
+            harness_narrowed.add(srv)
+            for tool in sorted(specific[srv]):
+                rule = f"mcp__{srv}__{tool}"
+                if rule not in denied_set and rule not in allowed_tools:
+                    allowed_tools.append(rule)
+
+    kept_srv_ids = {tool_server(n) for n in kept_servers} | {tool_server(n) for n in kept_harness_servers}
+    denied_tools = [
+        d for d in given.denied_tools
+        if not d.startswith("mcp__") or d.split("__", 2)[1] in kept_srv_ids
+    ]
+    narrowed = (
+        frozenset(s for s in given.narrowed if s in kept_srv_ids)
+        | frozenset(s for s in specific if s not in whole and s in kept_srv_ids)
+        | harness_narrowed
+    )
+    filtered_given = Granted(
+        servers=kept_servers,
+        allowed_tools=allowed_tools,
+        denied_tools=denied_tools,
+        allowed_servers=allowed_servers,
+        narrowed=narrowed,
+    )
+    filtered_harness = {"mcpServers": kept_harness_servers} if kept_harness_servers else None
+    return filtered_given, filtered_harness
 
 
 def local_endpoint(config: AssistantConfig, model: str | None, base: str | None, token: str | None) -> LocalEndpoint:
@@ -103,6 +189,8 @@ def build_agent_process(
     hidden_roots: Sequence[Path] = (),
     local_base: str | None = None,
     local_token: str | None = None,
+    include_subagents: bool = True,
+    subagent_tools: Sequence[str] | None = None,
 ) -> AgentProcess:
     """Build an AgentProcess with production-matching flags.
 
@@ -183,6 +271,8 @@ def build_agent_process(
         read_roots=read_roots,
         on_rate_limit=on_rate_limit,
         hidden_roots=hidden_roots,
+        include_subagents=include_subagents,
+        subagent_tools=subagent_tools,
     )
 
 
@@ -303,6 +393,41 @@ class ProcessBuilder:
         the user's own (``runtime.claude_config: host``) Claub passes no settings or environment of its own."""
         return generated_config(self.config_dir)
 
+    def topic_chain(self, settings: ResolvedSettings | None) -> list[ChainTopic]:
+        """The topic chain from the top-level topic down (the root container has no files)."""
+        chain = settings.chain[1:] if settings else ()
+        machine = settings.machine if settings else None
+        return [ChainTopic(t.title, t.folder, top_level=t.parent_id == settings.chain[0].id, machine=machine)
+                for t in chain]
+
+    def subagent_defs(self, agent: str, conv: str) -> dict[str, SubagentDef]:
+        """Saved subagent definitions in *conv*'s topic chain, nearest topic winning a name."""
+        settings = self._settings_for(agent, conv)
+        workspace = self.layout.workspace_dir
+        if not workspace.is_dir():
+            return {}
+        return load_subagents(workspace, self.topic_chain(settings) or [ChainTopic(agent)])
+
+    def _subagent_def(self, agent: str, conv: str, topic_chain: list[ChainTopic] | None) -> SubagentDef | None:
+        """The saved ``SubagentDef`` for subagent conversation *conv*, if it was started from one."""
+        conversation = self.store.conversations.get(conv)
+        if conversation is None or conversation.parent_id is None:
+            return None
+        message = self.store.messages.subagent_card(conversation.parent_id, conv)
+        if message is None:
+            return None
+        try:
+            card = json.loads(message.subagent or "")
+        except ValueError:
+            return None
+        name = card.get("subagent") if isinstance(card, dict) else None
+        if not isinstance(name, str) or not name:
+            return None
+        workspace = self.layout.workspace_dir
+        if not workspace.is_dir():
+            return None
+        return load_subagents(workspace, topic_chain or [ChainTopic(agent)]).get(name)
+
     def build_process(
         self, agent: str, conv: str, *, voice: bool = False, debug: bool = False, recap: bool = False,
     ) -> AgentProcess:
@@ -324,14 +449,14 @@ class ProcessBuilder:
         settings = self._settings_for(agent, conv)
         if not voice and self._ephemeral(conv, settings):
             call_context = "\n\n".join(p for p in (KEEP_INSTRUCTIONS, call_context) if p)
+        workspace = self.layout.workspace_dir
+        topic_chain = self.topic_chain(settings) or None
+        subagent_def = self._subagent_def(agent, conv, topic_chain)
+        if subagent_def is not None:
+            call_context = "\n\n".join(p for p in (_subagent_role_instructions(subagent_def), call_context) if p)
         if self.process_factory is not None:
             return self.process_factory(agent, conv, voice=voice, debug=debug, call_context=call_context)
-        workspace = self.layout.workspace_dir
-        # From the top-level topic down: the root is only the container, with no files.
-        chain = settings.chain[1:] if settings else ()
         machine = settings.machine if settings else None
-        topic_chain = [ChainTopic(t.title, t.folder, top_level=t.parent_id == settings.chain[0].id, machine=machine)
-                       for t in chain] or None
         for topic in topic_chain or ():
             topic.dir(workspace).mkdir(parents=True, exist_ok=True)
         # Its attachments folder, made now: a process on the user's config reads it only as an --add-dir it had
@@ -347,7 +472,8 @@ class ProcessBuilder:
         port = self._take_remote_port() if host else None
         try:
             process = self._build(agent, conv, settings, workspace, topic_chain, call_context, cwd=cwd,
-                                  voice=voice, quiet=quiet, host=host, port=port)
+                                  voice=voice, quiet=quiet, host=host, port=port,
+                                  subagent_tools=subagent_def.tools if subagent_def is not None else None)
         except BaseException:
             if port is not None:
                 del self._remote_ports[port]
@@ -394,10 +520,14 @@ class ProcessBuilder:
     def _build(
         self, agent: str, conv: str, settings: ResolvedSettings | None, workspace: Path,
         topic_chain: list[ChainTopic] | None, call_context: str, *, cwd: Path, voice: bool, quiet: bool,
-        host: str | None, port: int | None,
+        host: str | None, port: int | None, subagent_tools: Sequence[str] | None = None,
     ) -> AgentProcess:
         identity = self._identity(agent, conv, settings, port=port)
         given = self.granted(agent, settings, identity)
+        if subagent_tools is not None:
+            given, identity["harness_mcp"] = filter_mcp_for_subagent(given, identity["harness_mcp"], subagent_tools)
+        conversation = self.store.conversations.get(conv)
+        is_subagent = conversation is not None and conversation.parent_id is not None
         is_remote = host is not None and port is not None
         remote = None
         read_roots = self.layout.read_roots(agent, remote=is_remote)
@@ -453,6 +583,8 @@ class ProcessBuilder:
             # Every process reports, remote ones too: a remote machine's processes run on the same
             # subscription as the instance's, so their rate-limit reports count toward the same windows.
             on_rate_limit=self.usage.observe,
+            include_subagents=not is_subagent,
+            subagent_tools=subagent_tools,
             **identity,
         )
 

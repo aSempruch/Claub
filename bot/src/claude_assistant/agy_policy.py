@@ -36,6 +36,15 @@ POLICY_ENV_VAR = "CLAUB_AGY_POLICY_FILE"
 SHELL_TOOLS = frozenset({"run_command", "manage_task", "send_command_input", "command_status"})
 READ_TOOLS = frozenset({"read_file", "view_file", "view_file_outline", "view_code_item", "list_dir", "find_by_name", "grep_search"})
 WRITE_TOOLS = frozenset({"write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content"})
+_SUBAGENT_READ_MAP = {
+    "Read": ("read_file", "view_file", "view_file_outline", "view_code_item"),
+    "Glob": ("list_dir", "find_by_name"),
+    "Grep": ("grep_search",),
+}
+_SUBAGENT_WRITE_MAP = {
+    "Write": ("write_file", "write_to_file"),
+    "Edit": ("edit_file", "replace_file_content", "multi_replace_file_content"),
+}
 WEB_SEARCH_TOOLS = frozenset({"search_web"})
 WEB_FETCH_TOOLS = frozenset({"read_url", "read_url_content"})
 DELEGATION_TOOLS = frozenset({"invoke_subagent", "define_subagent", "manage_subagents", "send_message", "run_workflow", "swarm"})
@@ -57,6 +66,7 @@ def build_policy(
     disallowed_tools: Iterable[str] = (),
     mcp_servers_allowed: frozenset[str] | None = None,
     hidden_roots: Iterable[Path] = (),
+    subagent_tools: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Compile a per-process generated-config policy JSON object from Claub's compiled settings. *hidden_roots*
     (the private machines' folders) are never read, though they are inside the machines' folder."""
@@ -113,17 +123,52 @@ def build_policy(
 
     denied_mcp = [r for r in disallowed_tools if r.startswith("mcp__")]
 
-    return {
+    allow_read = "Read" in allow_set
+    allow_write = "Write" in allow_set or "Edit" in allow_set
+    allow_web_search = "WebSearch" in allow_set
+    allow_web_fetch = "WebFetch" in allow_set
+    allow_delegation = "Agent" in allow_set
+    allowed_read_tools: list[str] | None = None
+    allowed_write_tools: list[str] | None = None
+
+    if subagent_tools is not None:
+        sub = set(subagent_tools)
+        allow_web_search = allow_web_search and "WebSearch" in sub
+        allow_web_fetch = allow_web_fetch and "WebFetch" in sub
+        allow_delegation = allow_delegation and "Agent" in sub
+        allowed_read_tools = (
+            sorted({t for key, tools in _SUBAGENT_READ_MAP.items() if key in sub for t in tools})
+            if allow_read else []
+        )
+        allowed_write_tools = (
+            sorted({t for key, tools in _SUBAGENT_WRITE_MAP.items() if key in sub for t in tools})
+            if allow_write else []
+        )
+        allow_read = bool(allowed_read_tools)
+        allow_write = bool(allowed_write_tools)
+        sub_whole = {r.split("__", 2)[1] for r in sub if r.startswith("mcp__") and (len(r.split("__", 2)) == 2 or r.split("__", 2)[2] in ("", "*"))}
+        sub_exact = {r for r in sub if r.startswith("mcp__") and len(r.split("__", 2)) == 3 and r.split("__", 2)[2] not in ("", "*")}
+        narrowed_mcp: list[str] = []
+        for rule in allowed_mcp:
+            parts = rule.split("__", 2)
+            srv = parts[1]
+            if srv in sub_whole or rule in sub_exact:
+                narrowed_mcp.append(rule)
+            elif len(parts) == 3 and parts[2] == "*":
+                narrowed_mcp.extend(r for r in sub_exact if r.split("__", 2)[1] == srv)
+        allowed_mcp = narrowed_mcp
+
+    policy: dict[str, Any] = {
         "workspace": str(ws),
         "machines_dir": str(machines),
         "read_roots": all_read_roots,
         "write_roots": write_roots,
         "allow_shell": False,
-        "allow_read": "Read" in allow_set,
-        "allow_write": "Write" in allow_set or "Edit" in allow_set,
-        "allow_web_search": "WebSearch" in allow_set,
-        "allow_web_fetch": "WebFetch" in allow_set,
-        "allow_delegation": "Agent" in allow_set,
+        "allow_read": allow_read,
+        "allow_write": allow_write,
+        "allow_web_search": allow_web_search,
+        "allow_web_fetch": allow_web_fetch,
+        "allow_delegation": allow_delegation,
         "webfetch_guard": webfetch_guard,
         "deny_file_patterns": deny_patterns,
         "hidden_roots": [str(Path(p).resolve()) for p in hidden_roots],
@@ -131,6 +176,11 @@ def build_policy(
         "allowed_mcp": sorted(set(allowed_mcp)),
         "denied_mcp": sorted(set(denied_mcp)),
     }
+    if allowed_read_tools is not None:
+        policy["allowed_read_tools"] = allowed_read_tools
+    if allowed_write_tools is not None:
+        policy["allowed_write_tools"] = allowed_write_tools
+    return policy
 
 
 def _extract_path(args: Mapping[str, Any]) -> str | None:
@@ -273,6 +323,9 @@ def evaluate_tool_call(
     if name in READ_TOOLS:
         if not policy.get("allow_read"):
             return False, "File reading is disabled for this Claub instance."
+        allowed_read = policy.get("allowed_read_tools")
+        if allowed_read is not None and name not in allowed_read:
+            return False, f"Tool {name!r} is not in this subagent's allowed tools."
         raw_path = _extract_path(args)
         if raw_path:
             resolved = _resolve_path(raw_path, workspace)
@@ -287,6 +340,9 @@ def evaluate_tool_call(
     if name in WRITE_TOOLS:
         if not policy.get("allow_write"):
             return False, "File writing is disabled for this Claub instance."
+        allowed_write = policy.get("allowed_write_tools")
+        if allowed_write is not None and name not in allowed_write:
+            return False, f"Tool {name!r} is not in this subagent's allowed tools."
         raw_path = _extract_path(args)
         if not raw_path:
             return False, "Write tool call missing target path."

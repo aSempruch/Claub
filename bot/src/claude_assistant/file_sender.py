@@ -5,7 +5,8 @@ way (the Discord connector builds ``discord.File``s for each send attempt).
 
 A marker attaches a file only from ``Layout.agent_file_roots``: the
 workspace, the label's attachments folder and /tmp/playwright, never from a
-``.git``/``.claude*`` directory in them. Anything else the bot process can
+``.git``/``.claude`` directory or a topic's ``skills``/``subagents`` folder.
+Anything else the bot process can
 read (credentials, config) is refused like a missing file: the marker is dropped and a warning logged.
 """
 
@@ -22,8 +23,21 @@ log = logging.getLogger(__name__)
 
 FILE_PATTERN = re.compile(r"\[FILE:(.*?)\]")
 
-# The same set the browser and file-download MCPs refuse to write into.
-PROTECTED_DIRS = frozenset({".git", ".claude", ".claude-skills", ".claude-agents"})
+# The same rules the browser and file-download MCPs enforce.
+PROTECTED_DIRS = frozenset({".git", ".claude"})
+TOPIC_PROTECTED_DIRS = frozenset({"skills", "subagents"})
+
+
+def _is_protected(parts: Sequence[str]) -> bool:
+    if PROTECTED_DIRS.intersection(parts):
+        return True
+    if parts and parts[0] in TOPIC_PROTECTED_DIRS:
+        return True
+    if len(parts) >= 3 and parts[0] == "topics" and parts[2] in TOPIC_PROTECTED_DIRS:
+        return True
+    if len(parts) >= 5 and parts[0] == "machines" and parts[2] == "topics" and parts[4] in TOPIC_PROTECTED_DIRS:
+        return True
+    return False
 
 
 def _confined(path: Path, roots: Sequence[Path]) -> Path | None:
@@ -36,7 +50,7 @@ def _confined(path: Path, roots: Sequence[Path]) -> Path | None:
             inside = real.relative_to(os.path.realpath(root))
         except ValueError:
             continue
-        if PROTECTED_DIRS.intersection(inside.parts):
+        if _is_protected(inside.parts):
             return None
         return real
     return None

@@ -35,9 +35,24 @@ _HEAD_RE = re.compile(r"^URL: [^\n]*\nTitle: [^\n]*", re.MULTILINE)
 
 
 # Folders an agent must never write into or upload from: files there become
-# live without a shell (git hooks fire on commit; .claude*/ contents are
-# picked up as skills and subagents). The same set as mcps/file-download.
-PROTECTED_DIRS = frozenset({".git", ".claude", ".claude-skills", ".claude-agents"})
+# live without a shell (git hooks fire on commit; .claude/ and topic
+# skills/subagents/ contents are picked up as config, skills and subagents).
+# The same rules as mcps/file-download.
+PROTECTED_DIRS = frozenset({".git", ".claude"})
+TOPIC_PROTECTED_DIRS = frozenset({"skills", "subagents"})
+
+
+def _protected_dir(parts: tuple[str, ...]) -> str | None:
+    protected = sorted(PROTECTED_DIRS.intersection(parts))
+    if protected:
+        return protected[0]
+    if parts and parts[0] in TOPIC_PROTECTED_DIRS:
+        return parts[0]
+    if len(parts) >= 3 and parts[0] == "topics" and parts[2] in TOPIC_PROTECTED_DIRS:
+        return parts[2]
+    if len(parts) >= 5 and parts[0] == "machines" and parts[2] == "topics" and parts[4] in TOPIC_PROTECTED_DIRS:
+        return parts[4]
+    return None
 
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
@@ -70,10 +85,10 @@ def _place(path, roots, what: str, verb: str) -> Place:
         if real == root_real or real.startswith(root_real.rstrip("/") + "/"):
             rel = os.path.relpath(real, root_real)
             parts = () if rel == "." else tuple(rel.split(os.sep))
-            protected = sorted(PROTECTED_DIRS.intersection(parts))
+            protected = _protected_dir(parts)
             if protected:
                 raise ValueError(f"{what} {path} is inside a protected folder "
-                                 f"({protected[0]})")
+                                 f"({protected})")
             return Place(path, what, root_real, parts)
     raise ValueError(f"{what} {path} is outside the folders you may {verb} "
                      f"({', '.join(roots)})")

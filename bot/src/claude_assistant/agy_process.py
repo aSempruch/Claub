@@ -87,6 +87,7 @@ class AgyProcess(AcpAgentProcess):
             disallowed_tools=self.disallowed_tools,
             mcp_servers_allowed=self.mcp_servers_allowed,
             hidden_roots=self.hidden_roots,
+            subagent_tools=self.subagent_tools,
         )
         self._policy = policy
         self._policy_path = self._write_private("agy-policy", ".json", json.dumps(policy, indent=2))

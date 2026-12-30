@@ -1,13 +1,14 @@
-"""Assemble a process's appended system prompt: the instance, a skills index, the topic chain, under caps.
+"""Assemble a process's appended system prompt: the instance, skills and subagents indexes, the topic chain, under caps.
 
 In this order: the base guidance; the instance ``INSTRUCTIONS.md`` (cut at
 16 KB); an index of the skills the topic may use (name, description, path;
 the agent reads a skill's ``SKILL.md`` when it needs it), global ones
-allowed by its ``skills`` setting plus every chain topic's
-``.claude-skills``, the nearest topic winning a name; then each topic from
-the top-level one down to the conversation's: its folder, its ``TOPIC.md``
-(cut at 4 KB) and its ``memory/index.md`` (cut at 4 KB), all the topics
-sharing 16 KB. With *keep_whole* (``meta.instruction_caps`` =
+allowed by its ``skills`` setting plus every chain topic's ``skills/``, the
+nearest topic winning a name; an index of saved subagents from every chain
+topic's ``subagents/`` (omitted on a subagent's own process); then each
+topic from the top-level one down to the conversation's: its folder, its
+``TOPIC.md`` (cut at 4 KB) and its ``memory/index.md`` (cut at 4 KB), all
+the topics sharing 16 KB. With *keep_whole* (``meta.instruction_caps`` =
 ``keep-whole``) the instance file and the top-level topic's ``TOPIC.md`` go
 in whole, with a warning over 16 KB, outside the shared cap.
 
@@ -37,9 +38,23 @@ TOPIC_CAP = 4 * KB
 INDEX_CAP = 4 * KB
 CHAIN_CAP = 16 * KB
 MAX_SKILLS = 100
+MAX_SUBAGENTS = 100
 # A topic folder's files nothing loads: its instructions are TOPIC.md.
 STRAY_FILES = ("CLAUDE.md", "AGENTS.md", "INSTRUCTIONS.md")
 _FRONTMATTER = re.compile(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
+
+
+@dataclass(frozen=True)
+class SubagentDef:
+    """A saved subagent definition from a topic's ``subagents/<name>.md``."""
+
+    name: str
+    description: str
+    prompt: str
+    path: Path
+    model: str | None = None
+    effort: str | None = None
+    tools: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -142,6 +157,78 @@ def _skill_entries(root: Path, directory: Path, denied: set[str]) -> list[tuple[
     return found
 
 
+def _parse_tools(raw: object) -> tuple[str, ...] | None:
+    if isinstance(raw, str):
+        items = tuple(tool.strip() for tool in raw.split(",") if tool.strip())
+        return items
+    if isinstance(raw, list) and all(isinstance(tool, str) for tool in raw):
+        return tuple(tool.strip() for tool in raw if tool.strip())
+    return None
+
+
+def parse_subagent(text: str, path: Path) -> SubagentDef | None:
+    """Parse one ``subagents/*.md`` file into a ``SubagentDef``, or None when invalid (logged, never fails start)."""
+    match = _FRONTMATTER.match(text)
+    if not match:
+        log.warning("Skipping subagent %s: missing YAML frontmatter", path)
+        return None
+    try:
+        metadata = yaml.safe_load(match.group(1))
+    except yaml.YAMLError as exc:
+        log.warning("Skipping subagent %s: invalid YAML frontmatter: %s", path, exc)
+        return None
+    if not isinstance(metadata, dict):
+        log.warning("Skipping subagent %s: frontmatter is not a mapping", path)
+        return None
+    name = metadata.get("name")
+    if not isinstance(name, str) or not name.strip():
+        log.warning("Skipping subagent %s: missing or empty name", path)
+        return None
+    name = name.strip()
+    description = metadata.get("description", "")
+    description = " ".join(str(description).split()) if description is not None else ""
+    raw_model = metadata.get("model")
+    model = raw_model.strip() if isinstance(raw_model, str) and raw_model.strip() else None
+    if model is not None and model.lower() == "inherit":
+        model = None
+    raw_effort = metadata.get("effort")
+    effort = raw_effort.strip() if isinstance(raw_effort, str) and raw_effort.strip() else None
+    raw_tools = metadata.get("tools") if "tools" in metadata else metadata.get("allowed-tools")
+    tools = _parse_tools(raw_tools)
+    prompt = text[match.end():].strip()
+    return SubagentDef(
+        name=name,
+        description=description,
+        prompt=prompt,
+        path=path,
+        model=model,
+        effort=effort,
+        tools=tools,
+    )
+
+
+def load_subagents(workspace: Path, chain: list[ChainTopic]) -> dict[str, SubagentDef]:
+    """Saved subagents from every chain topic's ``subagents/`` folder, the nearest topic winning a name."""
+    workspace = workspace.resolve(strict=True)
+    found: dict[str, SubagentDef] = {}
+    for topic in reversed(chain):
+        directory = topic.dir(workspace) / "subagents"
+        if not _exists(directory):
+            continue
+        root = topic.root(workspace)
+        # Validate the directory itself under *root* (rejects symlinked subagents/ dirs).
+        list_directory(root, directory)
+        for path in sorted(directory.iterdir()):
+            if path.is_dir() and not path.is_symlink():
+                continue
+            if not path.name.endswith(".md"):
+                continue
+            defn = parse_subagent(read_text_file(root, path), path)
+            if defn is not None and defn.name not in found:
+                found[defn.name] = defn
+    return found
+
+
 def load_instructions(
     workspace: Path,
     chain: list[ChainTopic],
@@ -151,6 +238,7 @@ def load_instructions(
     base_instructions: str,
     keep_whole: bool = False,
     label: str = "",
+    include_subagents: bool = True,
 ) -> tuple[str, list[Path]]:
     """The prompt of a process (the module docstring's order), and the read-only roots of its global skills.
 
@@ -192,7 +280,7 @@ def load_instructions(
     seen: set[str] = set()
     for topic in reversed(chain):
         folder = topic.dir(workspace)
-        for name, description, path in _skill_entries(topic.root(workspace), folder / ".claude-skills", denied):
+        for name, description, path in _skill_entries(topic.root(workspace), folder / "skills", denied):
             if name not in seen:
                 seen.add(name)
                 entries.append(f"- {name}: {description or '(no description)'} ({path})")
@@ -205,11 +293,27 @@ def load_instructions(
     if entries:
         listed = entries[:MAX_SKILLS]
         if len(entries) > MAX_SKILLS:
-            listed.append(f"- … and {len(entries) - MAX_SKILLS} more in the topics' .claude-skills folders")
+            listed.append(f"- … and {len(entries) - MAX_SKILLS} more in the topics' skills folders")
         parts.append(
             "## Skills\nRead a skill's SKILL.md, and the files it points to, before you use it:\n" + "\n".join(listed)
         )
         sizes.append(f"skills index ({len(entries)})")
+
+    if include_subagents:
+        subagents = load_subagents(workspace, chain)
+        if subagents:
+            sub_entries = []
+            for defn in subagents.values():
+                meta = f" (model: {defn.model})" if defn.model else ""
+                sub_entries.append(f"- {defn.name}{meta}: {defn.description or '(no description)'}")
+            listed_subs = sub_entries[:MAX_SUBAGENTS]
+            if len(sub_entries) > MAX_SUBAGENTS:
+                listed_subs.append(f"- … and {len(sub_entries) - MAX_SUBAGENTS} more in the topics' subagents folders")
+            parts.append(
+                "## Subagents\nSaved subagents you can run with start_subagent (pass subagent=\"<name>\"):\n"
+                + "\n".join(listed_subs)
+            )
+            sizes.append(f"subagents index ({len(sub_entries)})")
 
     budget = CHAIN_CAP
     for depth, topic in enumerate(chain):
@@ -246,10 +350,10 @@ def load_instructions(
 
 
 def chain_subagent_dirs(workspace: Path, chain: list[ChainTopic]) -> list[Path]:
-    """Each chain topic's ``.claude-agents`` folder, the nearest first (its subagent wins a name)."""
-    return [topic.dir(workspace) / ".claude-agents" for topic in reversed(chain)]
+    """Each chain topic's ``subagents`` folder, the nearest first (its subagent wins a name)."""
+    return [topic.dir(workspace) / "subagents" for topic in reversed(chain)]
 
 
 def chain_skill_dirs(workspace: Path, chain: list[ChainTopic]) -> list[Path]:
-    """Each chain topic's ``.claude-skills`` folder, the nearest first."""
-    return [topic.dir(workspace) / ".claude-skills" for topic in reversed(chain)]
+    """Each chain topic's ``skills`` folder, the nearest first."""
+    return [topic.dir(workspace) / "skills" for topic in reversed(chain)]

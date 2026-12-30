@@ -24,11 +24,13 @@ START_DESCRIPTION = (
     "turn), so never wait or poll for it. Nothing keeps subagents apart: when several touch the same files, "
     f"say in the prompt how they share the work. At most {MAX_RUNNING} run at once per conversation.\n"
     "\nArgs:\n"
-    "    description: A 3-5 word label the user sees on its card.\n"
+    "    description: A 3-5 word label the user sees on its card (optional when subagent is given).\n"
     "    prompt: The whole task, with every bit of context it needs, and what its final message should say.\n"
+    "    subagent: Optional name of a saved subagent from this topic's subagents/ folder (listed under "
+    "## Subagents). Loads its role prompt, default model/effort (unless overridden), and tool limits.\n"
     "    model: The model to run it on (as /model names them, e.g. a gemini-*, gpt-* or Claude model); default "
-    "this topic's.\n"
-    "    effort: low, medium, high, xhigh or max; default the model's for this topic.\n"
+    "the saved subagent's model or this topic's.\n"
+    "    effort: low, medium, high, xhigh or max; default the saved subagent's effort or the model's for this topic.\n"
     "    fork: true gives it this conversation so far as context before the prompt.\n"
 )
 
@@ -38,13 +40,14 @@ def create_subagents_server(subagents: Subagents, known: Container[str], *, auth
     mcp = fastmcp.FastMCP(name="claub-subagents")
 
     async def start_subagent(
-        description: str, prompt: str, model: str | None = None, effort: str | None = None, fork: bool = False,
+        prompt: str, description: str = "", subagent: str | None = None, model: str | None = None,
+        effort: str | None = None, fork: bool = False,
         request: Request = fastmcp.server.dependencies.CurrentRequest(),  # type: ignore[assignment]
     ) -> str:
         try:
             agent, conversation = auth.caller(request, known)
-            started = subagents.start(agent, conversation, description=description, prompt=prompt, model=model,
-                                      effort=effort, fork=bool(fork))
+            started = subagents.start(agent, conversation, description=description, prompt=prompt, subagent=subagent,
+                                      model=model, effort=effort, fork=bool(fork))
         except (ValueError, SubagentError) as exc:
             return f"Error: {exc}"
         return json.dumps(started)

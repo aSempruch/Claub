@@ -330,3 +330,103 @@ def test_a_running_subagents_steps_are_watched_live(h) -> None:
     v2_valid("BackgroundView", view)
     assert view["items"][0]["tool"] == "Bash" and view["running"] == [view["items"][0]["id"]]
     _until(lambda: h.get(url).status_code == 404)
+
+
+def test_saved_subagent_applies_role_defaults_and_overrides_across_backends(h) -> None:
+    parent = _parent(h)
+    topic_dir = h.core.runtime.layout.folder_path(h.topic())
+    sub_dir = topic_dir / "subagents"
+    sub_dir.mkdir(parents=True, exist_ok=True)
+    (sub_dir / "reviewer.md").write_text(
+        "---\n"
+        "name: reviewer\n"
+        "description: Sharp resume reviewer\n"
+        "model: gemini-3-pro\n"
+        "effort: high\n"
+        "allowed-tools:\n"
+        "  - Read\n"
+        "  - WebSearch\n"
+        "---\n"
+        "You are a blunt reviewer.\n"
+    )
+    seen_contexts: list[str] = []
+    real_factory = h.core.runtime.builder.process_factory
+
+    def spy_factory(agent, conv, **kwargs):
+        seen_contexts.append(kwargs.get("call_context", ""))
+        return real_factory(agent, conv, **kwargs)
+
+    h.core.runtime.builder.process_factory = spy_factory
+
+    # Unknown subagent name fails cleanly and lists available ones.
+    with pytest.raises(SubagentError, match="unknown saved subagent.*reviewer"):
+        _start(h, parent, subagent="nope", prompt="Check this")
+
+    # Saved subagent defaults model, effort, and description, and injects its role prompt.
+    started = _start(h, parent, description="", subagent="reviewer", prompt="Review bullet 1")
+    sid = started["subagent_id"]
+    assert started["subagent"] == "reviewer"
+    assert started["model"] == "gemini-3-pro"
+    assert h.core.runtime.models.effective_effort("main", sid) == "high"
+    _wait(h, lambda: _card(h, parent, sid)["status"] == "completed")
+    assert any("## Subagent role: reviewer" in ctx and "You are a blunt reviewer." in ctx
+               and "Allowed tools: Read, WebSearch" in ctx for ctx in seen_contexts)
+
+    # Caller model and effort override the definition's defaults.
+    started2 = _start(h, parent, description="Quick check", subagent="reviewer",
+                      model="sonnet", effort="low", prompt="Review bullet 2")
+    sid2 = started2["subagent_id"]
+    assert started2["model"] == "sonnet"
+    assert h.core.runtime.models.effective_effort("main", sid2) == "low"
+    _wait(h, lambda: _card(h, parent, sid2)["status"] == "completed")
+    _idle(h, parent)
+
+
+def test_saved_subagent_narrows_mcp_and_agy_policy(tmp_path) -> None:
+    from claude_assistant.agy_policy import build_policy, evaluate_tool_call
+    from claude_assistant.grants import Granted
+    from claude_assistant.process_builder import filter_mcp_for_subagent
+
+    given = Granted(
+        servers={"browser": {"command": "b"}, "google": {"command": "g"}},
+        allowed_tools=["mcp__google__search"],
+        denied_tools=[],
+        allowed_servers=frozenset({"browser"}),
+        narrowed=frozenset({"google"}),
+    )
+    harness = {"mcpServers": {"memory": {"url": "http://127.0.0.1:9400/memory/mcp"},
+                              "topics": {"url": "http://127.0.0.1:9400/topics/mcp"}}}
+
+    # Read-only subagent gets no MCP servers at all.
+    g0, h0 = filter_mcp_for_subagent(given, harness, ("Read", "WebSearch"))
+    assert g0.servers == {} and g0.allowed_tools == [] and h0 is None
+
+    # Explicit MCP entries keep only matching servers/tools.
+    g1, h1 = filter_mcp_for_subagent(given, harness, ("Read", "mcp__memory__*", "mcp__browser__browser_snapshot"))
+    assert set(g1.servers) == {"browser"} and g1.allowed_servers == frozenset()
+    assert g1.allowed_tools == ["mcp__browser__browser_snapshot"]
+    assert set(h1["mcpServers"]) == {"memory"}
+
+    # agy_policy narrows built-in and MCP tools for a saved subagent.
+    cfg = tmp_path / "cfg"
+    cfg.mkdir()
+    (cfg / "settings.json").write_text(json.dumps({
+        "permissions": {"allow": ["Read", "Write", "Edit", "WebSearch", "WebFetch", "Agent", "mcp__memory__*"]},
+    }))
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    policy = build_policy(
+        workspace=ws, config_dir=cfg,
+        granted_mcp={"mcpServers": g1.servers},
+        harness_mcp=h1,
+        allowed_tools_additional=g1.allowed_tools,
+        mcp_servers_allowed=g1.allowed_servers,
+        subagent_tools=("Read", "WebSearch", "mcp__memory__*", "mcp__browser__browser_snapshot"),
+    )
+    assert evaluate_tool_call(policy, "read_file", {"Path": str(ws / "a.txt")})[0]
+    assert not evaluate_tool_call(policy, "grep_search", {"SearchPath": str(ws)})[0]
+    assert not evaluate_tool_call(policy, "write_file", {"Path": str(ws / "a.txt")})[0]
+    assert evaluate_tool_call(policy, "search_web", {"query": "test"})[0]
+    assert not evaluate_tool_call(policy, "read_url", {"Url": "https://example.com"})[0]
+    assert evaluate_tool_call(policy, "call_mcp_tool", {"ServerName": "browser", "ToolName": "browser_snapshot"})[0]
+    assert not evaluate_tool_call(policy, "call_mcp_tool", {"ServerName": "browser", "ToolName": "browser_click"})[0]

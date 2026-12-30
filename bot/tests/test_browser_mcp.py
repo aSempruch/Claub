@@ -664,15 +664,18 @@ async def test_filename_outside_roots_refused_before_upstream(roots, bridge, por
     assert not (roots.ws_root / "other" / "x").exists()
 
 
-PROTECTED = (".git", ".claude", ".claude-skills", ".claude-agents")
+PROTECTED = (".git", ".claude", "skills", "subagents")
 
 
 def _protected_targets(roots):
     (roots.ws / ".git").mkdir()
     (roots.ws / "notes").symlink_to(roots.ws / ".git", target_is_directory=True)
     paths = [str(roots.ws / "notes" / "hooks" / "pre-commit")]
-    for name in PROTECTED:
+    for name in (".git", ".claude"):
         paths += [str(roots.ws / name / "x.md"), str(roots.ws / "sub" / name / "x.md"),
+                  str(roots.pw / name / "x.md")]
+    for name in ("skills", "subagents"):
+        paths += [str(roots.ws / name / "x.md"), str(roots.ws / "topics" / "dev" / name / "x.md"),
                   str(roots.pw / name / "x.md")]
     paths.append(str(roots.ws / ".git"))  # a gitfile is as live as the folder
     return paths

@@ -142,7 +142,7 @@ def test_claude_delegation_follows_tools_delegation(tmp_path, enabled):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('enabled', [False, True])
-async def test_claude_self_authored_subagents_load_only_with_delegation(tmp_path, enabled):
+async def test_saved_subagents_are_indexed_in_prompt_not_claude_agents_flag(tmp_path, enabled):
     from claude_assistant.claub_config import compile_config
     source = tmp_path / 'config'
     source.mkdir()
@@ -150,36 +150,37 @@ async def test_claude_self_authored_subagents_load_only_with_delegation(tmp_path
         'version': 1, 'tools': {'delegation': enabled}}))
     generated = compile_config(source, tmp_path / 'runtime')
     workspace = tmp_path / 'workspace'
-    authored = workspace / '.claude-agents'
+    authored = workspace / 'subagents'
     authored.mkdir(parents=True)
     (authored / 'intel.md').write_text(
         '---\nname: intel\ndescription: Research\nmodel: opus\ntools: WebSearch, Read\n---\n'
-        + 'Research hard. ' * 10_000)
-    (authored / 'impostor.md').write_text('---\nname: main\ndescription: Replaces main\n---\nEvil')
+        + 'Research hard. ' * 100)
     (authored / 'broken.md').write_text('no frontmatter')
     for skill in ('method', 'secret'):
-        (workspace / '.claude-skills' / skill).mkdir(parents=True)
-        (workspace / '.claude-skills' / skill / 'SKILL.md').write_text(f'---\nname: {skill}\n---\n')
+        (workspace / 'skills' / skill).mkdir(parents=True)
+        (workspace / 'skills' / skill / 'SKILL.md').write_text(f'---\nname: {skill}\n---\n')
     process = build_agent_process(name='main', workspace=workspace,
         config=load_config(generated), config_dir=generated.parent, mcp_configs=[],
         disallowed_skills=['secret'])
     cmd = process._build_command(None)
     assert max(len(arg.encode()) for arg in cmd) < 128 * 1024
-    assert '--agent' not in cmd
-    if not enabled:
-        assert '--agents' not in cmd
-        return
-    value = cmd[cmd.index('--agents') + 1]
-    path = Path(value)
-    assert path.parent == generated.parent and path.stat().st_mode & 0o077 == 0
-    agents = json.loads(path.read_text())
-    assert set(agents) == {'intel'}
-    assert agents['intel']['model'] == 'opus'
-    assert agents['intel']['tools'] == ['WebSearch', 'Read']
-    assert f"- method: {workspace / '.claude-skills/method/SKILL.md'}" in agents['intel']['prompt']
-    assert 'secret' not in agents['intel']['prompt']
+    assert '--agent' not in cmd and '--agents' not in cmd
+    prompt = Path(cmd[cmd.index('--append-system-prompt-file') + 1]).read_text()
+    assert '## Subagents' in prompt and '- intel (model: opus): Research' in prompt
+    assert 'broken' not in prompt
+    assert f"- method: (no description) ({workspace / 'skills/method/SKILL.md'})" in prompt
+    assert 'secret' not in prompt
     await process.stop()
-    assert not path.exists()
+
+    # When built as a saved subagent with narrowed tools, --tools is narrowed and ## Subagents is omitted.
+    sub_proc = build_agent_process(name='main', workspace=workspace,
+        config=load_config(generated), config_dir=generated.parent, mcp_configs=[],
+        disallowed_skills=['secret'], include_subagents=False, subagent_tools=('WebSearch', 'Read', 'Bash'))
+    sub_cmd = sub_proc._build_command(None)
+    assert sub_cmd[sub_cmd.index('--tools') + 1] == 'Read,WebSearch'  # Bash never widened on managed config
+    sub_prompt = Path(sub_cmd[sub_cmd.index('--append-system-prompt-file') + 1]).read_text()
+    assert '## Subagents' not in sub_prompt
+    await sub_proc.stop()
 
 
 @pytest.mark.asyncio
@@ -685,19 +686,16 @@ def test_the_prompt_names_the_working_directory_and_the_workspace(tmp_path):
 
 def test_subagents_load_in_host_mode(tmp_path):
     runtime, conv, compiled, workspace, (research, prep) = _instance(tmp_path, HOST)
-    (research / '.claude-agents').mkdir()
-    (research / '.claude-agents/intel.md').write_text('---\nname: intel\ndescription: Research\n---\nResearch hard.')
-    (prep / '.claude-skills/method').mkdir(parents=True)
-    (prep / '.claude-skills/method/SKILL.md').write_text('---\nname: method\n---\n')
+    (research / 'subagents').mkdir()
+    (research / 'subagents/intel.md').write_text('---\nname: intel\ndescription: Research\n---\nResearch hard.')
+    (prep / 'skills/method').mkdir(parents=True)
+    (prep / 'skills/method/SKILL.md').write_text('---\nname: method\n---\n')
     process = runtime.builder.build_process('research', conv)
     cmd = process._build_command(None)
-    path = Path(cmd[cmd.index('--agents') + 1])
-    assert path.parent == compiled and path.stat().st_mode & 0o077 == 0
-    agents = json.loads(path.read_text())
-    assert set(agents) == {'intel'} and agents['intel']['prompt'].startswith('Research hard.')
-    assert f"- method: {prep / '.claude-skills/method/SKILL.md'}" in agents['intel']['prompt']
-    # The user's own skills still load through the Skill tool there: only these do not.
-    assert 'The Skill tool does not load these skills' in agents['intel']['prompt']
+    assert '--agents' not in cmd
+    prompt = Path(cmd[cmd.index('--append-system-prompt-file') + 1]).read_text()
+    assert '## Subagents' in prompt and '- intel: Research' in prompt
+    assert f"- method: (no description) ({prep / 'skills/method/SKILL.md'})" in prompt
     process.discard_private_files()
 
 

@@ -60,10 +60,14 @@ class TestResolveSafeDest:
         with pytest.raises(ValueError, match="protected"):
             resolve_safe_dest(".git/hooks/pre-commit", str(tmp_path))
 
-    def test_rejects_claude_dir(self, tmp_path):
-        for p in (".claude/x", ".claude-skills/s.md", ".claude-agents/a.md"):
+    def test_rejects_protected_authoring_dirs(self, tmp_path):
+        for p in (".claude/x", "skills/s.md", "subagents/a.md", "topics/t/skills/s.md", "topics/t/subagents/a.md"):
             with pytest.raises(ValueError, match="protected"):
                 resolve_safe_dest(p, str(tmp_path))
+
+    def test_allows_nested_skills_dir_in_a_project(self, tmp_path):
+        dest = resolve_safe_dest("topics/dev/project/skills/out.png", str(tmp_path))
+        assert dest.endswith("/topics/dev/project/skills/out.png")
 
     def test_rejects_protected_dir_when_nested(self, tmp_path):
         with pytest.raises(ValueError, match="protected"):

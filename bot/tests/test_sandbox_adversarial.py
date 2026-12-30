@@ -286,12 +286,12 @@ def test_workspace_is_writable():
 
 def test_agent_authored_skills_stay_writable():
     """The read-only .claude mount must not break skill authoring: agents author
-    in .claude-skills/ on the writable parent mount, which Claub reads.
+    in skills/ on the writable parent mount, which Claub reads.
     """
-    out = _run(f"mkdir -p {WS}/.claude-skills && "
-               f"echo hi > {WS}/.claude-skills/.probe && "
-               f"cat {WS}/.claude-skills/.probe && "
-               f"rm {WS}/.claude-skills/.probe")
+    out = _run(f"mkdir -p {WS}/skills && "
+               f"echo hi > {WS}/skills/.probe && "
+               f"cat {WS}/skills/.probe && "
+               f"rm {WS}/skills/.probe")
     assert out["stdout"].strip() == "hi"
 
 
