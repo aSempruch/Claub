@@ -179,6 +179,9 @@ class LocalModelProxy:
         monitor: asyncio.Task | None = None
         upstream: aiohttp.ClientResponse | None = None
         try:
+            # The gate can withhold headers through admission, loading and prompt processing.
+            if local.get("status", True):
+                monitor = asyncio.create_task(self._watch(local, key, conversation, model, model_label))
             deadline = time.monotonic() + WAKE_WAIT_S
             while True:
                 try:
@@ -186,7 +189,8 @@ class LocalModelProxy:
                         request.method, url, data=body or None, headers=headers,
                         timeout=aiohttp.ClientTimeout(total=None, sock_connect=CONNECT_TIMEOUT_S, connect=None))
                     break
-                except (aiohttp.ClientConnectorError, aiohttp.ServerDisconnectedError, asyncio.TimeoutError) as exc:
+                except (aiohttp.ClientOSError, aiohttp.ServerDisconnectedError, asyncio.TimeoutError) as exc:
+                    # A TCP relay can accept our connection, then reset it if the PC is asleep.
                     if time.monotonic() >= deadline:
                         log.warning("The local model server did not answer %s in %ss: %r", conversation,
                                     WAKE_WAIT_S, exc)
@@ -196,10 +200,8 @@ class LocalModelProxy:
                     _progressed(conversation)
                     await self._wake(wake, conversation)
                     await asyncio.sleep(2)
-            # The server answered: no longer waking. While its answer is pending or streams, watch the gate.
-            self._status(conversation, None)
-            if local.get("status", True):
-                monitor = asyncio.create_task(self._watch(local, key, conversation, model, model_label))
+            if monitor is None:
+                self._status(conversation, None)
         except BaseException:
             self._closed(conversation, monitor)
             raise
@@ -247,12 +249,16 @@ class LocalModelProxy:
         seen: tuple | None = None
         base = local["url"]
         while True:
-            health, running, slots = await asyncio.gather(
+            health, running = await asyncio.gather(
                 self._get(f"{base}/_llm_gate/health", None),
                 self._get(f"{base}/running", key),
-                self._get(f"{base}/upstream/{model}/slots", key) if model else asyncio.sleep(0),
             )
             mine = (health or {}).get("current_client") in (label, None)
+            models = (running or {}).get("running") if isinstance(running, dict) else None
+            matching = [m for m in models or () if m.get("model") == model]
+            # An upstream request can load a model. Never initiate a load from the monitor.
+            ready = any(m.get("state") == "ready" for m in matching)
+            slots = await self._get(f"{base}/upstream/{model}/slots", key) if model and mine and ready else None
             slot = next((s for s in slots if isinstance(s, dict) and s.get("is_processing")), None) \
                 if isinstance(slots, list) and mine else None
             if slot is not None:
@@ -261,9 +267,7 @@ class LocalModelProxy:
                 if last is not None and decoded > last[1] and now > last[0]:
                     rate = (decoded - last[1]) / (now - last[0])
                 last = (now, decoded)
-            models = (running or {}).get("running") if isinstance(running, dict) else None
-            status = describe(health, [m for m in models or () if m.get("model") == model], slot, label,
-                              model_label, rate)
+            status = describe(health, matching, slot, label, model_label, rate)
             if status is not None:
                 self._status(conversation, status)
                 # Waiting on the computer (queued, loading) is progress; reading and generating only when they advance.

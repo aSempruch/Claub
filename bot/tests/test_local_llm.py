@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
+import struct
+from contextlib import asynccontextmanager
 
 import pytest
 from aiohttp import web
@@ -63,8 +65,15 @@ async def _start(server: FakeServer, port: int) -> web.AppRunner:
 
 
 def _client(proxy: LocalModelProxy) -> TestClient:
-    return TestClient(Starlette(routes=[Route("/llm/{conversation}/{path:path}", proxy.endpoint,
-                                              methods=["GET", "POST"])]))
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            yield
+        finally:
+            await proxy.close()
+
+    route = Route("/llm/{conversation}/{path:path}", proxy.endpoint, methods=["GET", "POST"])
+    return TestClient(Starlette(routes=[route], lifespan=lifespan))
 
 
 def _local(port: int, **extra) -> dict:
@@ -133,6 +142,46 @@ def test_a_request_goes_on_with_the_servers_key_and_label_and_reports_progress(m
     assert not local_llm.progressing(CONV, 60)  # no request open any more
 
 
+def test_progress_before_the_first_response_headers(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_TEST_KEY", "server-key")
+    monkeypatch.setattr(local_llm, "POLL_S", 0.05)
+    port = _free_port()
+    statuses = []
+
+    class ColdServer(FakeServer):
+        async def messages(self, request):
+            await request.read()
+            # A cold gate withholds even the response headers until the model is ready.
+            for _ in range(100):
+                if "loading" in statuses:
+                    return web.Response(text="ok")
+                await asyncio.sleep(0.02)
+            return web.Response(status=504)
+
+        def app(self):
+            app = web.Application()
+            app.router.add_post("/v1/chat/completions", self.messages)
+            app.router.add_get("/_llm_gate/health", lambda r: web.json_response(self.health))
+            app.router.add_get("/running", lambda r: web.json_response(
+                {"running": [{"model": "qwen4", "state": "starting"}]}))
+            return app
+
+    async def run():
+        runner = await _start(ColdServer(), port)
+        proxy = LocalModelProxy(lambda: _local(port), lambda c: TOKEN,
+                                lambda c, s: statuses.append(s["phase"] if s else None))
+        try:
+            with _client(proxy) as client:
+                r = await asyncio.to_thread(client.post, f"/llm/{CONV}/v1/chat/completions",
+                                            headers={"Authorization": f"Bearer {TOKEN}"}, json={"model": "qwen4"})
+                assert r.status_code == 200
+        finally:
+            await runner.cleanup()
+
+    asyncio.run(run())
+    assert statuses[-1] is None
+
+
 def test_an_open_request_counts_as_progress_only_while_it_advances(monkeypatch) -> None:
     """The stall watchdogs' view: an open request progresses while the prompt read grows, then not once it stops."""
     monkeypatch.setenv("LLM_TEST_KEY", "server-key")
@@ -167,7 +216,8 @@ def test_an_open_request_counts_as_progress_only_while_it_advances(monkeypatch) 
     assert local_llm.stall_cause(CONV) == "likely stuck on a tool call or MCP child"
 
 
-def test_a_sleeping_server_is_woken_and_waited_for(monkeypatch) -> None:
+@pytest.mark.parametrize("relay_reset", [False, True])
+def test_a_sleeping_server_is_woken_and_waited_for(monkeypatch, relay_reset) -> None:
     monkeypatch.setenv("LLM_TEST_KEY", "server-key")
     port, wake_port = _free_port(), _free_port()
     server = FakeServer()
@@ -177,8 +227,18 @@ def test_a_sleeping_server_is_woken_and_waited_for(monkeypatch) -> None:
     async def run() -> None:
         runners: list[web.AppRunner] = []
 
+        async def reset(reader, writer):
+            await reader.read(1)
+            writer.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            writer.transport.abort()
+
+        relay = await asyncio.start_server(reset, "127.0.0.1", port) if relay_reset else None
+
         async def wake(request: web.Request) -> web.Response:
             woken.append(await request.json())
+            if relay:
+                relay.close()
+                await relay.wait_closed()
             runners.append(await _start(server, port))  # the computer comes up
             return web.Response(text="ok")
 
@@ -195,6 +255,8 @@ def test_a_sleeping_server_is_woken_and_waited_for(monkeypatch) -> None:
                                             headers={"Authorization": f"Bearer {TOKEN}"}, json={"model": "qwen4"})
                 assert r.status_code == 200
         finally:
+            if relay:
+                relay.close()
             for runner in [wake_runner, *runners]:
                 await runner.cleanup()
 
