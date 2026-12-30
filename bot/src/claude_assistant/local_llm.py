@@ -47,6 +47,16 @@ _DROP_IN = {"host", "content-length", "transfer-encoding", "connection", "keep-a
             "accept-encoding", "x-llm-client"}
 _DROP_OUT = {"content-length", "transfer-encoding", "connection", "keep-alive", "content-encoding"}
 
+# llama-server endpoints that tokenize a request body on the HTTP thread and return {"input_tokens": N}.
+# /slots exposes prompt.tokens.size() as n_prompt_tokens (only what has entered batches so far), not the full prompt.
+_COUNT_PATH = {
+    "v1/chat/completions": "v1/chat/completions/input_tokens",
+    "chat/completions": "chat/completions/input_tokens",
+    "v1/responses": "v1/responses/input_tokens",
+    "responses": "responses/input_tokens",
+    "v1/messages": "v1/messages/count_tokens",
+}
+
 Status = dict[str, Any]
 OnStatus = Callable[[str, "Status | None"], None]
 
@@ -84,9 +94,9 @@ def _token_of(request: Request) -> str:
 
 
 def describe(health: dict | None, running: list | None, slot: dict | None, label: str, model_label: str,
-             rate: float | None) -> Status | None:
-    """What a request labelled *label* waits on, from the gate's *health*, llama-swap's *running* models and the
-    model's busy *slot* (each None when unknown). None: nothing to say."""
+             rate: float | None, prompt_total: int | None = None) -> Status | None:
+    """What a request labelled *label* waits on, from the gate's *health*, llama-swap's *running* models, the
+    model's busy *slot* and the request's full *prompt_total* (each None when unknown). None: nothing to say."""
     if health:
         waiting = health.get("waiting_clients") or []
         current = health.get("current_client")
@@ -100,12 +110,15 @@ def describe(health: dict | None, running: list | None, slot: dict | None, label
             return {"status": f"Loading {model_label}", "phase": "loading", "progress": None}
     if slot and slot.get("is_processing"):
         decoded = ((slot.get("next_token") or [{}])[0] or {}).get("n_decoded") or 0
-        total = int(slot.get("n_prompt_tokens") or 0)
-        if decoded <= 0 and total > 0:
+        if decoded <= 0:
             done = int(slot.get("n_prompt_tokens_processed") or 0) + int(slot.get("n_prompt_tokens_cache") or 0)
-            done = min(done, total)
-            return {"status": f"Reading the prompt · {done:,} / {total:,}", "phase": "prompt",
-                    "progress": round(done / total, 3)}
+            if prompt_total and prompt_total > 0:
+                done = min(done, prompt_total)
+                return {"status": f"Reading the prompt · {done:,} / {prompt_total:,}", "phase": "prompt",
+                        "progress": round(done / prompt_total, 3)}
+            if done > 0 or int(slot.get("n_prompt_tokens") or 0) > 0:
+                text = f"Reading the prompt · {done:,} tokens" if done > 0 else "Reading the prompt"
+                return {"status": text, "phase": "prompt", "progress": None}
         if decoded > 0:
             speed = f" · {rate:.0f} tok/s" if rate else ""
             return {"status": f"Generating · {decoded:,} tokens{speed}", "phase": "generating", "progress": None}
@@ -162,9 +175,16 @@ class LocalModelProxy:
         wake = fill_references(local.get("wake"), os.environ, "local_models") if local.get("wake") else None
         body = await request.body()
         try:
-            model = str(json.loads(body or b"{}").get("model") or "")
+            parsed = json.loads(body or b"{}")
+            model = str(parsed.get("model") or "") if isinstance(parsed, dict) else ""
         except (ValueError, AttributeError):
+            parsed = None
             model = ""
+        count_path = _COUNT_PATH.get(request.path_params["path"].strip("/")) \
+            if request.method == "POST" and isinstance(parsed, dict) else None
+        # Drop "model" so a gate sitting in front of llama-swap skips slot-restore prep for the count-only call.
+        count_body = json.dumps({k: v for k, v in parsed.items() if k != "model"}).encode() \
+            if count_path else None
         label = client_label(conversation)
         headers = {k: v for k, v in request.headers.items() if k.lower() not in _DROP_IN}
         headers["Authorization"] = f"Bearer {key}"
@@ -181,7 +201,8 @@ class LocalModelProxy:
         try:
             # The gate can withhold headers through admission, loading and prompt processing.
             if local.get("status", True):
-                monitor = asyncio.create_task(self._watch(local, key, conversation, model, model_label))
+                monitor = asyncio.create_task(
+                    self._watch(local, key, conversation, model, model_label, count_path, count_body))
             deadline = time.monotonic() + WAKE_WAIT_S
             while True:
                 try:
@@ -241,12 +262,30 @@ class LocalModelProxy:
         except Exception:
             return None
 
-    async def _watch(self, local: dict, key: str, conversation: str, model: str, model_label: str) -> None:
+    async def _count_prompt(self, url: str, key: str | None, body: bytes, label: str) -> int | None:
+        headers = {"Content-Type": "application/json", "X-LLM-Client": label}
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        try:
+            async with self._http().post(url, data=body, headers=headers,
+                                         timeout=aiohttp.ClientTimeout(total=10)) as r:
+                if r.status != 200:
+                    return None
+                data = await r.json(content_type=None)
+        except Exception:
+            return None
+        total = data.get("input_tokens") if isinstance(data, dict) else None
+        return total if isinstance(total, int) and not isinstance(total, bool) and total > 0 else None
+
+    async def _watch(self, local: dict, key: str, conversation: str, model: str, model_label: str,
+                     count_path: str | None = None, count_body: bytes | None = None) -> None:
         """Report what the open request waits on until it is cancelled (its response ended)."""
         label = client_label(conversation)
         last: tuple[float, int] | None = None
         rate: float | None = None
         seen: tuple | None = None
+        prompt_total: int | None = None
+        counted = False
         base = local["url"]
         while True:
             health, running = await asyncio.gather(
@@ -258,20 +297,32 @@ class LocalModelProxy:
             matching = [m for m in models or () if m.get("model") == model]
             # An upstream request can load a model. Never initiate a load from the monitor.
             ready = any(m.get("state") == "ready" for m in matching)
-            slots = await self._get(f"{base}/upstream/{model}/slots", key) if model and mine and ready else None
+            slots = None
+            if model and mine and ready:
+                if not counted and count_path and count_body is not None:
+                    counted = True
+                    body_to_count, count_body = count_body, None
+                    slots, prompt_total = await asyncio.gather(
+                        self._get(f"{base}/upstream/{model}/slots", key),
+                        self._count_prompt(f"{base}/upstream/{model}/{count_path}", key, body_to_count, label),
+                    )
+                else:
+                    slots = await self._get(f"{base}/upstream/{model}/slots", key)
             slot = next((s for s in slots if isinstance(s, dict) and s.get("is_processing")), None) \
                 if isinstance(slots, list) and mine else None
+            prompt_done: int | None = None
             if slot is not None:
+                prompt_done = int(slot.get("n_prompt_tokens_processed") or 0) + int(slot.get("n_prompt_tokens_cache") or 0)
                 decoded = ((slot.get("next_token") or [{}])[0] or {}).get("n_decoded") or 0
                 now = time.monotonic()
                 if last is not None and decoded > last[1] and now > last[0]:
                     rate = (decoded - last[1]) / (now - last[0])
                 last = (now, decoded)
-            status = describe(health, matching, slot, label, model_label, rate)
+            status = describe(health, matching, slot, label, model_label, rate, prompt_total)
             if status is not None:
                 self._status(conversation, status)
                 # Waiting on the computer (queued, loading) is progress; reading and generating only when they advance.
-                mark = (status["phase"], status["progress"], last[1] if last else None)
+                mark = (status["phase"], prompt_done, last[1] if last else None)
                 if status["phase"] in ("queued", "loading") or mark != seen:
                     _progressed(conversation)
                 seen = mark

@@ -33,7 +33,11 @@ class FakeServer:
 
     def __init__(self) -> None:
         self.seen: list[dict] = []
-        self.slot = {"id": 0, "is_processing": True, "n_prompt_tokens": 4000, "n_prompt_tokens_processed": 1000,
+        self.counted: list[dict] = []
+        self.count_tokens: int | None = 4000
+        # llama.cpp's /slots reports prompt.tokens.size() (only what has entered batches so far) as n_prompt_tokens,
+        # NOT the request's full prompt length.
+        self.slot = {"id": 0, "is_processing": True, "n_prompt_tokens": 2000, "n_prompt_tokens_processed": 1000,
                      "n_prompt_tokens_cache": 0, "next_token": [{"n_decoded": 0}]}
         self.health = {"ok": True, "current_client": client_label(CONV), "waiting_clients": [],
                        "gaming_hold_seconds": 0}
@@ -41,10 +45,22 @@ class FakeServer:
     def app(self) -> web.Application:
         app = web.Application()
         app.router.add_post("/v1/messages", self.messages)
+        app.router.add_post("/v1/chat/completions", self.messages)
+        app.router.add_post("/v1/responses", self.messages)
         app.router.add_get("/_llm_gate/health", lambda r: web.json_response(self.health))
         app.router.add_get("/running", lambda r: web.json_response({"running": [{"model": "qwen4", "state": "ready"}]}))
         app.router.add_get("/upstream/qwen4/slots", lambda r: web.json_response([self.slot]))
+        app.router.add_post("/upstream/qwen4/v1/messages/count_tokens", self.count)
+        app.router.add_post("/upstream/qwen4/v1/chat/completions/input_tokens", self.count)
+        app.router.add_post("/upstream/qwen4/v1/responses/input_tokens", self.count)
         return app
+
+    async def count(self, request: web.Request) -> web.Response:
+        self.counted.append({"path": request.path, "auth": request.headers.get("Authorization"),
+                             "client": request.headers.get("X-LLM-Client"), "body": await request.json()})
+        if self.count_tokens is None:
+            return web.Response(status=404)
+        return web.json_response({"input_tokens": self.count_tokens})
 
     async def messages(self, request: web.Request) -> web.StreamResponse:
         self.seen.append({"auth": request.headers.get("Authorization"), "client": request.headers.get("X-LLM-Client"),
@@ -90,12 +106,18 @@ def test_describe_names_each_wait() -> None:
     assert describe({"gaming_hold_seconds": 30}, [], None, me, "Qwen4", None)["phase"] == "queued"
     assert describe({}, [{"model": "qwen4", "state": "starting"}], None, me, "Qwen4", None) == {
         "status": "Loading Qwen4", "phase": "loading", "progress": None}
-    slot = {"is_processing": True, "n_prompt_tokens": 40000, "n_prompt_tokens_processed": 2000,
+    # /slots's n_prompt_tokens is only the tokens queued into batches so far (e.g. 14,048), not the real total.
+    slot = {"is_processing": True, "n_prompt_tokens": 14048, "n_prompt_tokens_processed": 2000,
             "n_prompt_tokens_cache": 10000, "next_token": [{"n_decoded": 0}]}
-    assert describe({}, [], slot, me, "Qwen4", None) == {
+    assert describe({}, [], slot, me, "Qwen4", None, prompt_total=40000) == {
         "status": "Reading the prompt · 12,000 / 40,000", "phase": "prompt", "progress": 0.3}
+    # Without a full prompt total, never show the moving n_prompt_tokens batch watermark as the denominator.
+    assert describe({}, [], slot, me, "Qwen4", None) == {
+        "status": "Reading the prompt · 12,000 tokens", "phase": "prompt", "progress": None}
+    assert describe({}, [], {**slot, "n_prompt_tokens_processed": 0, "n_prompt_tokens_cache": 0}, me, "Qwen4", None) == {
+        "status": "Reading the prompt", "phase": "prompt", "progress": None}
     slot["next_token"] = [{"n_decoded": 420}]
-    assert describe({}, [], slot, me, "Qwen4", 37.6) == {
+    assert describe({}, [], slot, me, "Qwen4", 37.6, prompt_total=40000) == {
         "status": "Generating · 420 tokens · 38 tok/s", "phase": "generating", "progress": None}
     assert describe({}, [], {"is_processing": False}, me, "Qwen4", None) is None
 
@@ -136,10 +158,95 @@ def test_a_request_goes_on_with_the_servers_key_and_label_and_reports_progress(m
     (seen,) = server.seen
     assert seen["auth"] == "Bearer server-key" and seen["api_key"] is None  # the caller's token never goes on
     assert seen["client"] == client_label(CONV) and seen["body"]["model"] == "qwen4"
+    # Token count ran once, with "model" stripped so the gate skips slot-restore prep.
+    assert len(server.counted) == 1
+    assert server.counted[0]["path"] == "/upstream/qwen4/v1/messages/count_tokens"
+    assert server.counted[0]["auth"] == "Bearer server-key"
+    assert server.counted[0]["client"] == client_label(CONV)
+    assert "model" not in server.counted[0]["body"]
     shown = [s for c, s in statuses if s]
     assert {"status": "Reading the prompt · 1,000 / 4,000", "phase": "prompt", "progress": 0.25} in shown
     assert statuses[-1] == (CONV, None)  # cleared when the answer ends
     assert not local_llm.progressing(CONV, 60)  # no request open any more
+
+
+@pytest.mark.parametrize("req_path,count_path", [
+    ("/v1/chat/completions", "/upstream/qwen4/v1/chat/completions/input_tokens"),
+    ("/v1/responses", "/upstream/qwen4/v1/responses/input_tokens"),
+])
+def test_prompt_total_stays_fixed_while_slots_watermark_climbs(monkeypatch, req_path, count_path) -> None:
+    """As llama.cpp processes batches, /slots's n_prompt_tokens climbs; the reported total stays at input_tokens."""
+    monkeypatch.setenv("LLM_TEST_KEY", "server-key")
+    monkeypatch.setattr(local_llm, "POLL_S", 0.1)
+    port = _free_port()
+    server = FakeServer()
+    server.count_tokens = 10000
+    server.slot = {"id": 0, "is_processing": True, "n_prompt_tokens": 5000, "n_prompt_tokens_processed": 4000,
+                   "n_prompt_tokens_cache": 0, "next_token": [{"n_decoded": 0}]}
+    statuses: list = []
+    proxy = LocalModelProxy(lambda: _local(port), lambda c: TOKEN, lambda c, s: statuses.append(s))
+
+    async def advance() -> None:
+        await asyncio.sleep(0.35)
+        server.slot["n_prompt_tokens_processed"] = 5000
+        server.slot["n_prompt_tokens"] = 6000
+
+    async def run() -> None:
+        runner = await _start(server, port)
+        try:
+            with _client(proxy) as client:
+                mover = asyncio.create_task(advance())
+                r = await asyncio.to_thread(
+                    client.post, f"/llm/{CONV}{req_path}", headers={"Authorization": f"Bearer {TOKEN}"},
+                    json={"model": "qwen4", "messages": []})
+                assert r.status_code == 200
+                await mover
+        finally:
+            await runner.cleanup()
+
+    asyncio.run(run())
+    assert [c["path"] for c in server.counted] == [count_path]
+    assert {"status": "Reading the prompt · 4,000 / 10,000", "phase": "prompt", "progress": 0.4} in statuses
+    assert {"status": "Reading the prompt · 5,000 / 10,000", "phase": "prompt", "progress": 0.5} in statuses
+
+
+def test_missing_count_endpoint_falls_back_without_bogus_total_and_still_tracks_progress(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_TEST_KEY", "server-key")
+    monkeypatch.setattr(local_llm, "POLL_S", 0.05)
+    port = _free_port()
+    server = FakeServer()
+    server.count_tokens = None  # 404
+    statuses: list = []
+    proxy = LocalModelProxy(lambda: _local(port), lambda c: TOKEN, lambda c, s: statuses.append(s))
+    seen: list[bool] = []
+
+    async def advance() -> None:
+        await asyncio.sleep(0.4)
+        server.slot["n_prompt_tokens_processed"] = 2000
+        server.slot["n_prompt_tokens"] = 3000
+        await asyncio.sleep(0.15)
+        seen.append(local_llm.progressing(CONV, 0.35))
+        await asyncio.sleep(0.55)  # stops advancing
+        seen.append(local_llm.progressing(CONV, 0.35))
+
+    async def run() -> None:
+        runner = await _start(server, port)
+        try:
+            with _client(proxy) as client:
+                mover = asyncio.create_task(advance())
+                r = await asyncio.to_thread(
+                    client.post, f"/llm/{CONV}/v1/messages", headers={"x-api-key": TOKEN},
+                    json={"model": "qwen4", "messages": []})
+                assert r.status_code == 200
+                await mover
+        finally:
+            await runner.cleanup()
+
+    asyncio.run(run())
+    assert len(server.counted) == 1  # tried once, not hammered on every poll
+    assert {"status": "Reading the prompt · 1,000 tokens", "phase": "prompt", "progress": None} in statuses
+    assert {"status": "Reading the prompt · 2,000 tokens", "phase": "prompt", "progress": None} in statuses
+    assert seen == [True, False]
 
 
 def test_progress_before_the_first_response_headers(monkeypatch) -> None:
