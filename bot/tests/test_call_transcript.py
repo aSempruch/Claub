@@ -54,15 +54,29 @@ def test_hidden_messages_and_activity_are_left_out(store, conv) -> None:
     assert text.endswith(f"[{_stamp(AT)}] User: hi\n\n[{_stamp(AT + 4)}] You (main): hello")
 
 
-def test_past_the_ceiling_the_oldest_are_dropped_with_a_note(store, conv) -> None:
+def test_past_the_ceiling_the_middle_is_dropped_preserving_opening_request(store, conv) -> None:
     for n in range(30):
         store.messages.record(conv, "user", "chat", shown=f"M{n:02d} " + "x" * 10_000, said="x", at=AT + n)
     text = call_transcript(store.messages, conv, "main")
     assert len(text) <= ct.CEILING_TOKENS * ct.CHARS_PER_TOKEN
     body = text.split(ct.INTRO + "\n\n", 1)[1]
-    assert body.startswith(ct.LEFT_OUT + "\n\n")
-    kept = [int(line.split("User: M")[1][:2]) for line in body.split("\n\n")[1:]]
-    assert kept == list(range(30 - len(kept), 30)) and 15 < len(kept) < 30
+    parts = body.split("\n\n")
+    assert parts[0].startswith(f"[{_stamp(AT)}] User: M00 ")
+    assert parts[1] == ct.LEFT_OUT
+    kept_tail = [int(line.split("User: M")[1][:2]) for line in parts[2:]]
+    assert kept_tail == list(range(30 - len(kept_tail), 30)) and 10 < len(kept_tail) < 30
+
+
+def test_a_huge_opening_message_is_bounded_so_recent_turns_fit(store, conv) -> None:
+    store.messages.record(conv, "user", "chat", shown="GOAL " + "a" * 180_000, said="a", at=AT)
+    for n in range(1, 10):
+        store.messages.record(conv, "user", "chat", shown=f"R{n:02d} " + "b" * 10_000, said="b", at=AT + n)
+    text = call_transcript(store.messages, conv, "main")
+    assert len(text) <= ct.CEILING_TOKENS * ct.CHARS_PER_TOKEN
+    assert "User: GOAL " in text
+    assert ct.TRUNCATED_SUFFIX in text
+    assert ct.LEFT_OUT in text
+    assert "User: R09 " in text
 
 
 def test_an_empty_conversation_has_no_transcript(store, conv) -> None:

@@ -923,6 +923,86 @@ class TestSteer:
     def test_command_replays_user_messages(self, workspace: Path) -> None:
         assert "--replay-user-messages" in AgentProcess(workspace=workspace)._build_command(None)
 
+    @pytest.mark.asyncio
+    async def test_steer_backgrounds_blocking_foreground_task_after_grace(
+        self, workspace: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        import claude_assistant.claude_process as cp
+        monkeypatch.setattr(cp, "STEER_BACKGROUND_GRACE_S", 0.05)
+        bg_requested = asyncio.Event()
+        steer_msg: list[dict] = []
+
+        def on_write(message, feed):
+            if "uuid" in message:
+                steer_msg.append(message)
+            elif message.get("type") == "control_request" and message.get("request", {}).get("subtype") == "background_tasks":
+                bg_requested.set()
+                feed(self._replay(steer_msg[0]), {"type": "result", "result": "steered after background"})
+
+        proc, written = self._make_proc(workspace, on_write)
+        turn = asyncio.create_task(proc.send_message("work", steerable=True))
+        await asyncio.sleep(0)
+        proc._track_task({"task_id": "t-fg", "subtype": "task_started", "description": "long build",
+                          "task_type": "local_bash", "is_backgrounded": False, "tool_use_id": "tu-1"})
+        assert await proc.steer("actually stop and check logs")
+        await asyncio.wait_for(bg_requested.wait(), timeout=1.0)
+        assert (await asyncio.wait_for(turn, 1.0)).text == "steered after background"
+        assert any(m.get("type") == "control_request" and m.get("request", {}).get("subtype") == "background_tasks"
+                   for m in written)
+
+    @pytest.mark.asyncio
+    async def test_steer_does_not_background_when_consumed_within_grace_or_no_foreground_task(
+        self, workspace: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        import claude_assistant.claude_process as cp
+        monkeypatch.setattr(cp, "STEER_BACKGROUND_GRACE_S", 0.05)
+
+        def on_write(message, feed):
+            if "uuid" in message:
+                feed(self._replay(message), {"type": "result", "result": "fast"})
+
+        proc, written = self._make_proc(workspace, on_write)
+        turn = asyncio.create_task(proc.send_message("work", steerable=True))
+        await asyncio.sleep(0)
+        proc._track_task({"task_id": "t-fg", "subtype": "task_started", "description": "quick",
+                          "task_type": "local_bash", "is_backgrounded": False, "tool_use_id": "tu-1"})
+        assert await proc.steer("fast steer")
+        assert (await asyncio.wait_for(turn, 1.0)).text == "fast"
+        await asyncio.sleep(0.1)
+        assert not any(m.get("type") == "control_request" for m in written)
+
+        # Without a foreground task, waiting past the grace still sends no background_tasks request.
+        proc2, written2 = self._make_proc(workspace, lambda m, f: None)
+        turn2 = asyncio.create_task(proc2.send_message("work", steerable=True))
+        await asyncio.sleep(0)
+        assert await proc2.steer("no fg")
+        await asyncio.sleep(0.1)
+        proc2._process.stdout.feed_data(json.dumps(self._replay(written2[-1])).encode() + b"\n")
+        proc2._process.stdout.feed_data(json.dumps({"type": "result", "result": "done"}).encode() + b"\n")
+        await asyncio.wait_for(turn2, 1.0)
+        assert not any(m.get("type") == "control_request" for m in written2)
+
+    @pytest.mark.asyncio
+    async def test_context_overflow_raises_before_tools_and_not_after(self, workspace: Path) -> None:
+        from claude_assistant.agent_process import ContextOverflow
+
+        def overflow_write(message, feed):
+            feed({"type": "result", "is_error": True, "result": "Prompt is too long"})
+
+        proc, _ = self._make_proc(workspace, overflow_write)
+        with pytest.raises(ContextOverflow):
+            await proc.send_message("hi")
+
+        def overflow_after_tool(message, feed):
+            feed(
+                {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}]}},
+                {"type": "result", "is_error": True, "result": "Prompt is too long"},
+            )
+
+        proc2, _ = self._make_proc(workspace, overflow_after_tool)
+        res = await proc2.send_message("hi")
+        assert res.text == "Prompt is too long"
+
 
 class TestSendMessageRaw:
     """send_message(raw=...) controls the first-message time prefix."""

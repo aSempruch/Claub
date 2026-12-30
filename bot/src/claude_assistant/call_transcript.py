@@ -22,6 +22,9 @@ from claude_assistant.store.messages import Message, Messages
 # About how many tokens the transcript may take, and the characters a token is taken to be.
 CEILING_TOKENS = 50_000
 CHARS_PER_TOKEN = 4
+# At most this share of the budget goes to preserving the opening user message on truncation.
+OPENING_SHARE = 0.25
+TRUNCATED_SUFFIX = "\n… (truncated)"
 
 HEADING = "## This call's conversation so far"
 INTRO = (
@@ -58,22 +61,52 @@ def _line(m: Message, agent: str) -> str:
     return f"[{when}] {_speaker(m, agent)}: {text}"
 
 
+def _bounded(line: str, max_chars: int) -> str:
+    if len(line) <= max_chars:
+        return line
+    keep = max(0, max_chars - len(TRUNCATED_SUFFIX))
+    return line[:keep].rstrip() + TRUNCATED_SUFFIX
+
+
 def call_transcript(
     messages: Messages, conversation_id: str, agent: str, *, heading: str = HEADING, intro: str = INTRO,
 ) -> str:
     """The transcript block for a call in *conversation_id* (or, with the recap *heading* and *intro*,
-    for a process whose session could not be resumed); empty when nothing was shown there."""
-    lines = [_line(m, agent) for m in messages.shown_in(conversation_id) if m.notice != "activity"]
-    if not lines:
+    for a process whose session could not be resumed or overflowed); empty when nothing was shown there.
+
+    When the conversation exceeds ``CEILING_TOKENS``, the opening user request is preserved (bounded so it
+    cannot crowd out recent turns) and the middle is dropped with ``LEFT_OUT`` so the fresh session keeps
+    both the original goal and the latest context.
+    """
+    shown = [m for m in messages.shown_in(conversation_id) if m.notice != "activity"]
+    if not shown:
         return ""
-    budget = CEILING_TOKENS * CHARS_PER_TOKEN - len(heading) - len(intro) - len(LEFT_OUT) - 6
+    lines = [_line(m, agent) for m in shown]
+    ceiling = CEILING_TOKENS * CHARS_PER_TOKEN
+    whole = "\n\n".join([heading, intro, *lines])
+    if len(whole) <= ceiling:
+        return whole
+
+    budget = ceiling - len(heading) - len(intro) - len(LEFT_OUT) - 6
+    first_user = next((i for i, m in enumerate(shown) if m.role == "user"), None)
+    opening: str | None = None
+    tail_start = 0
+    if first_user is not None and first_user < len(lines) - 1:
+        cap = int(ceiling * OPENING_SHARE)
+        candidate = _bounded(lines[first_user], cap)
+        # Keep the opening request only if at least the newest message still fits beside it.
+        if len(candidate) + 2 + len(lines[-1]) + 2 <= budget:
+            opening = candidate
+            budget -= len(candidate) + 2
+            tail_start = first_user + 1
+
     kept: list[str] = []
-    for line in reversed(lines):
-        budget -= len(line) + 2
-        if budget < 0:
+    for line in reversed(lines[tail_start:]):
+        if len(line) + 2 > budget:
             break
+        budget -= len(line) + 2
         kept.append(line)
     kept.reverse()
-    if len(kept) < len(lines):
-        kept.insert(0, LEFT_OUT)
-    return "\n\n".join([heading, intro, *kept])
+
+    body = [opening, LEFT_OUT, *kept] if opening is not None else [LEFT_OUT, *kept]
+    return "\n\n".join([heading, intro, *body])

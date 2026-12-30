@@ -36,6 +36,7 @@ from .agent_process import (
     AuthenticationError,
     BackgroundTask,
     ConfigurationError,
+    ContextOverflow,
     OwnTurnFailed,
     ResumeFailed,
     TurnTimedOut,
@@ -45,6 +46,7 @@ from .agent_process import (
     base_instructions,
     generated_config,
     idle_threshold,
+    is_context_overflow,
     tool_limits,
     tool_silence,
 )
@@ -73,6 +75,9 @@ log = logging.getLogger(__name__)
 # What the CLI (2.1.283, 2.1.326, 2.1.347, 2.1.354) says for ``--resume <missing id>``: an ``is_error`` result whose ``errors``
 # hold this, and the same on stderr, about 340 ms after spawn and without reading stdin; then it exits 1.
 NO_SESSION = "No conversation found"
+# How long a steered message waits before asking Claude to move blocking foreground tasks to the background
+# (gives short commands time to finish on their own and gives the CLI time to register a foreground task).
+STEER_BACKGROUND_GRACE_S = 3.0
 
 
 def _check_auth_error(text: str) -> None:
@@ -453,6 +458,12 @@ class _Turn:
         if self.last_model:
             self.process._turn_model = self.last_model
         result_text = self.process._extract_result(event)
+        if event.get("is_error") and not self.seen_tools:
+            detail = " ".join(
+                p for p in (result_text, *(str(e) for e in (event.get("errors") or ()))) if p
+            )
+            if is_context_overflow(detail):
+                raise ContextOverflow(f"Claude context overflow: {detail[:300]}")
         self.texts.append(_written(self.collected, result_text, set()))
         self.replies.append(_written(
             [t for i, t in enumerate(self.collected) if i not in self.narrated], result_text,
@@ -472,7 +483,7 @@ class _Turn:
         )
 
 
-def _check_error_event(event: dict) -> None:
+def _check_error_event(event: dict, *, allow_overflow: bool = False) -> None:
     """Raise on error-type JSON events from the Claude CLI."""
     if event.get("type") == "error":
         error = event.get("error", {})
@@ -481,6 +492,8 @@ def _check_error_event(event: dict) -> None:
                 f"Claude authentication failed: {error.get('message', '')}"
             )
         msg = error.get("message", "") if isinstance(error, dict) else str(error)
+        if allow_overflow and is_context_overflow(msg):
+            raise ContextOverflow(f"Claude context overflow: {msg}")
         raise RuntimeError(f"Claude error: {msg}")
 
 
@@ -633,6 +646,8 @@ class AgentProcess:
         self._steerable = False
         # Steered messages the CLI has not consumed yet: uuid -> what to call once it has (``steer``).
         self._unconsumed_steers: dict[str, Callable[[], None] | None] = {}
+        # Delayed ``background_tasks`` requests waiting on unconsumed steers (cancelled when consumed/ended/stopped).
+        self._steer_bg_tasks: set[asyncio.Task] = set()
         # Told whenever that set changes (``steers_waiting``): the runtime shows how many messages wait.
         self.on_steers: Callable[[], None] | None = None
         self.on_title: Callable[[str], None] | None = None
@@ -1581,6 +1596,7 @@ class AgentProcess:
                 ) from None
             finally:
                 self._steerable = False
+                self._cancel_steer_bg_tasks()
                 if self._unconsumed_steers:
                     self._unconsumed_steers.clear()
                     self._steers_changed()
@@ -1654,7 +1670,7 @@ class AgentProcess:
             running.update(started)
             running.difference_update(ended)
 
-            _check_error_event(event)
+            _check_error_event(event, allow_overflow=not turn.seen_tools)
             if event.get("type") == "rate_limit_event" and self.on_rate_limit is not None:
                 try:
                     self.on_rate_limit(event)
@@ -1763,17 +1779,62 @@ class AgentProcess:
         return len(self._unconsumed_steers)
 
     def _steers_changed(self) -> None:
+        if not self._unconsumed_steers:
+            self._cancel_steer_bg_tasks()
         if self.on_steers is not None:
             try:
                 self.on_steers()
             except Exception:
                 log.exception("Reporting the waiting steers failed")
 
+    def _cancel_steer_bg_tasks(self) -> None:
+        for task in list(self._steer_bg_tasks):
+            if not task.done():
+                task.cancel()
+        self._steer_bg_tasks.clear()
+
+    async def _background_foreground_tasks(self) -> bool:
+        """Ask the CLI to move blocking foreground tasks to the background (Ctrl+B semantics) so a steer is read."""
+        if not self._steerable or not self.is_alive or not self._process or not self._process.stdin:
+            return False
+        request = {
+            "type": "control_request",
+            "request_id": f"background-{random.getrandbits(48):x}",
+            "request": {"subtype": "background_tasks"},
+        }
+        try:
+            self._process.stdin.write(json.dumps(request).encode() + b"\n")
+            await self._process.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            return False
+        log.info("Requested foreground tasks to background for steer (agent=%s, foreground=%d)",
+                 self.agent_name, len(self._foreground))
+        return True
+
+    def _schedule_steer_background(self, steer_id: str) -> None:
+        async def _run() -> None:
+            try:
+                await asyncio.sleep(STEER_BACKGROUND_GRACE_S)
+                if steer_id in self._unconsumed_steers and self._steerable and self._foreground:
+                    await self._background_foreground_tasks()
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                log.exception("Backgrounding foreground tasks for steer failed (agent=%s)", self.agent_name)
+            finally:
+                self._steer_bg_tasks.discard(task)
+
+        task = asyncio.create_task(_run())
+        self._steer_bg_tasks.add(task)
+
     async def steer(self, content: str, on_taken: Callable[[], None] | None = None) -> bool:
         """Add a message to the running chat turn instead of queueing a turn.
 
         Claude Code takes a message written mid-turn in after the current tool
-        call, within the same turn. One arriving after the last tool call runs
+        call, within the same turn. When a foreground shell command or subagent
+        is still blocking after ``STEER_BACKGROUND_GRACE_S``, Claub asks the CLI
+        to move it to the background (``background_tasks``) so the steer is read
+        while the task keeps running. One arriving after the last tool call runs
         as a follow-up turn; the replay echo of its uuid tells the reader to
         keep going, so the running ``send_message`` returns both replies.
         Written outside ``_lock``, like ``interrupt()``. Returns False when no
@@ -1794,6 +1855,7 @@ class AgentProcess:
             self._unconsumed_steers.pop(steer_id, None)
             self._steers_changed()
             return False
+        self._schedule_steer_background(steer_id)
         log.info("Steered message into running turn (agent=%s, len=%d)", self.agent_name, len(content))
         return True
 
@@ -1822,8 +1884,9 @@ class AgentProcess:
                         await asyncio.wait_for(self._process.wait(), timeout=5)
                     except asyncio.TimeoutError:
                         log.error("Agent %s did not end 5s after SIGKILL", self.agent_name)
-            tasks = [task for task in (self._pump_task, self._stderr_task, *self._own_tasks)
+            tasks = [task for task in (self._pump_task, self._stderr_task, *self._own_tasks, *self._steer_bg_tasks)
                      if task is not None and not task.done() and task is not asyncio.current_task()]
+            self._steer_bg_tasks.clear()
             for task in tasks:
                 task.cancel()
             if tasks:

@@ -1590,6 +1590,35 @@ async def test_a_failed_resume_with_nothing_shown_starts_without_a_recap(runtime
     assert built[1] == {"session": None, "context": ""}
 
 
+@pytest.mark.asyncio
+async def test_a_context_overflow_clears_the_session_and_restarts_with_a_recap(runtime: AgentRuntime) -> None:
+    from claude_assistant.call_transcript import RECAP_HEADING
+    from claude_assistant.claude_process import ContextOverflow
+
+    conv = thread(runtime, 2)
+    runtime.store.messages.record(conv, "user", "chat", shown="Original goal", said="Original goal")
+    runtime.store.sessions.set(conv, "full-sess", str(runtime.layout.workspace_dir))
+    built: list[dict] = []
+
+    class _Overflowing(_FakeProcess):
+        async def send_message(self, content: str, **kwargs: Any) -> TurnResult:
+            raise ContextOverflow("Claude context overflow: Prompt is too long")
+
+    def factory(agent, c, *, voice, debug, call_context):
+        built.append({"session": runtime.store.sessions.current_id(c), "context": call_context})
+        proc = (_Overflowing if not built[:-1] else _FakeProcess)()
+        _FakeProcess.made.append(proc)
+        return proc
+
+    runtime.builder.process_factory = factory
+    result = await runtime.run_turn("main", "next step", conv=conv)
+    assert result == TurnResult("reply to next step")
+    assert built[0] == {"session": "full-sess", "context": ""}
+    assert built[1]["session"] is None
+    assert built[1]["context"].startswith(RECAP_HEADING) and "Original goal" in built[1]["context"]
+    assert _FakeProcess.made[1].starts == [(None, True)]
+
+
 # --- The starting directory ---
 
 

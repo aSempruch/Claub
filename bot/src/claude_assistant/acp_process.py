@@ -27,6 +27,7 @@ from .agent_process import (
     TURN_TIMEOUT,
     AuthenticationError,
     BackgroundTask,
+    ContextOverflow,
     ResumeFailed,
     SessionBusy,
     TurnTimedOut,
@@ -35,6 +36,7 @@ from .agent_process import (
     _emit,
     base_instructions,
     idle_threshold,
+    is_context_overflow,
     tool_limits,
     tool_silence,
 )
@@ -150,6 +152,13 @@ class _AcpTurn:
         # Calls announced before their arguments (OpenCode sends ``pending`` with an empty input and the input in
         # the ``in_progress`` update): shown when the input comes, or when the call ends.
         self._unshown: dict[str, Mapping[str, Any]] = {}
+        # Prompt-based steering state (``_steers_with_prompt``): tracks the latest in-flight ``session/prompt``.
+        self.prompt_dispatched: asyncio.Event = asyncio.Event()
+        self.prompt_replaced: asyncio.Event = asyncio.Event()
+        self.steer_lock: asyncio.Lock = asyncio.Lock()
+        self.prompt_task: asyncio.Task[dict[str, Any]] | None = None
+        self.superseded_tasks: list[asyncio.Task[dict[str, Any]]] = []
+        self.ending: bool = False
 
     def _flush_as_narration(self) -> None:
         raw = "".join(self._current_chunks).strip()
@@ -698,12 +707,34 @@ class AcpAgentProcess:
         inactivity_timeout: float,
     ) -> dict[str, Any]:
         assert self._client is not None
-        prompt_task = asyncio.create_task(self._client.session_prompt(session_id, prompt_blocks))
+        turn.prompt_task = asyncio.create_task(
+            self._client.session_prompt(session_id, prompt_blocks, on_sent=turn.prompt_dispatched)
+        )
         try:
-            while not prompt_task.done():
-                done, _ = await asyncio.wait({prompt_task}, timeout=1.0)
-                if done:
-                    break
+            while True:
+                current = turn.prompt_task
+                assert current is not None
+                turn.prompt_replaced.clear()
+                if current.done():
+                    if turn.prompt_task is not current:
+                        continue
+                    turn.ending = True
+                    return current.result()
+                replace_wait = asyncio.create_task(turn.prompt_replaced.wait())
+                try:
+                    done, _ = await asyncio.wait(
+                        {current, replace_wait}, timeout=1.0, return_when=asyncio.FIRST_COMPLETED,
+                    )
+                finally:
+                    if not replace_wait.done():
+                        replace_wait.cancel()
+                        with contextlib.suppress(asyncio.CancelledError):
+                            await replace_wait
+                if turn.prompt_task is not current:
+                    continue  # a steer replaced the active prompt; wait on the new one
+                if current in done:
+                    turn.ending = True
+                    return current.result()
                 running = bool(turn.running_tools)
                 limit = max(inactivity_timeout, self.tool_silence) if running else inactivity_timeout
                 silent_for = time.monotonic() - self._client.last_activity
@@ -717,12 +748,14 @@ class AcpAgentProcess:
                         f"Agent {self.agent_name} stream silent for {limit:.0f}s{waiting} — "
                         f"{stall_cause(self.conversation_id)}"
                     )
-            return prompt_task.result()
         finally:
-            if not prompt_task.done():
-                prompt_task.cancel()
+            turn.ending = True
+            tasks = [*turn.superseded_tasks, *([turn.prompt_task] if turn.prompt_task is not None else [])]
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await prompt_task
+                    await task
 
     async def send_message(
         self,
@@ -780,6 +813,8 @@ class AcpAgentProcess:
                     msg = partial.text or exc.error_message
                     return TurnResult(msg, partial.reply or exc.error_message, partial.narration,
                                       limited=True, limit_resets=resets)
+                if not turn._seen_tools and is_context_overflow(exc.error_message):
+                    raise ContextOverflow(f"{self.backend} context overflow: {exc.error_message}") from exc
                 raise RuntimeError(f"{self.backend} error: {exc.error_message}") from exc
             except AcpClosed as exc:
                 raise await self._ended_error(f"{self.backend} process ended unexpectedly") from exc
@@ -824,18 +859,79 @@ class AcpAgentProcess:
         steering = meta.get("steering") if isinstance(meta, dict) else None
         return isinstance(steering, dict) and steering.get("supported") is True
 
+    @property
+    def _steers_with_prompt(self) -> bool:
+        """Whether this backend steers a running turn by accepting another ``session/prompt`` mid-turn."""
+        return False
+
+    async def _steer_with_prompt(
+        self,
+        turn: _AcpTurn,
+        client: AcpClient,
+        session_id: str,
+        content: str,
+        on_taken: Callable[[], None] | None,
+    ) -> bool:
+        """Steer by sending a new ``session/prompt`` while one is open (e.g. ``agy acp >= 1.5.0``).
+
+        The agent answers the superseded prompt with ``end_turn`` and carries the turn on under the new one,
+        leaving running tools and subagents intact. Waits for the prior prompt to be written to stdin first so
+        a steer can never overtake it.
+        """
+        async with turn.steer_lock:
+            if turn.ending or self._active_turn is not turn or not client.is_alive:
+                return False
+            if not turn.prompt_dispatched.is_set():
+                try:
+                    await asyncio.wait_for(turn.prompt_dispatched.wait(), timeout=5.0)
+                except (TimeoutError, asyncio.TimeoutError):
+                    return False
+            if turn.ending or self._active_turn is not turn or not client.is_alive:
+                return False
+            turn._flush_as_narration()
+            dispatched = asyncio.Event()
+            new_task = asyncio.create_task(
+                client.session_prompt(session_id, [{"type": "text", "text": content}], on_sent=dispatched)
+            )
+            previous = turn.prompt_task
+            if previous is not None:
+                # Consume any superseded prompt result/error so asyncio never warns on an unretrieved exception.
+                previous.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+                turn.superseded_tasks.append(previous)
+            turn.prompt_task = new_task
+            turn.prompt_dispatched = dispatched
+            turn.prompt_replaced.set()
+            wait_sent = asyncio.create_task(dispatched.wait())
+            try:
+                await asyncio.wait({wait_sent, new_task}, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                if not wait_sent.done():
+                    wait_sent.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await wait_sent
+            if not dispatched.is_set():
+                return False
+            log.info("Steered message into running turn via session/prompt (backend=%s, agent=%s, len=%d)",
+                     self.backend, self.agent_name, len(content))
+            if on_taken is not None:
+                on_taken()
+            return True
+
     async def steer(self, content: str, on_taken: Callable[[], None] | None = None) -> bool:
-        """Add a message to the running chat turn through ``_session/steering``.
+        """Add a message to the running chat turn through ``_session/steering`` or mid-turn ``session/prompt``.
 
         The backend takes it in at its next step (after the running tool call), in the same turn, so the turn's reply
-        answers both. Returns False when no steerable turn runs, the backend does not offer the extension, or the turn
+        answers both. Returns False when no steerable turn runs, the backend does not offer steering, or the turn
         ended before the backend took the message (``promptRequired``); the runtime then queues it as a turn.
         """
         turn = self._active_turn
         client = self._client
         session_id = self._session_id
-        if (turn is None or not turn.steerable or client is None or not client.is_alive or not session_id
-                or not self._steering_supported):
+        if turn is None or not turn.steerable or client is None or not client.is_alive or not session_id:
+            return False
+        if self._steers_with_prompt:
+            return await self._steer_with_prompt(turn, client, session_id, content, on_taken)
+        if not self._steering_supported:
             return False
         params = {
             "sessionId": session_id,

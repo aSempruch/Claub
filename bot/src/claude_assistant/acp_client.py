@@ -236,6 +236,7 @@ class AcpClient:
 
     async def call(
         self, method: str, params: dict[str, Any], *, timeout: float | None = 60.0,
+        on_sent: asyncio.Event | None = None,
     ) -> dict[str, Any]:
         """Send a JSON-RPC request and return its ``result`` mapping, raising ``AcpError`` on error."""
         req_id = self._next_id
@@ -248,6 +249,8 @@ class AcpClient:
             except (BrokenPipeError, ConnectionResetError, OSError) as exc:
                 self._pending.pop(req_id, None)
                 raise AcpClosed(f"ACP process {self.label} closed input: {exc!r}") from exc
+            if on_sent is not None:
+                on_sent.set()
             resp = await (asyncio.wait_for(fut, timeout=timeout) if timeout is not None else fut)
         except BaseException:
             self._pending.pop(req_id, None)
@@ -339,12 +342,13 @@ class AcpClient:
         )
 
     async def session_prompt(
-        self, session_id: str, prompt: Sequence[dict[str, Any]],
+        self, session_id: str, prompt: Sequence[dict[str, Any]], *, on_sent: asyncio.Event | None = None,
     ) -> dict[str, Any]:
         return await self.call(
             "session/prompt",
             {"sessionId": session_id, "prompt": list(prompt)},
             timeout=None,
+            on_sent=on_sent,
         )
 
     async def session_cancel(self, session_id: str) -> None:

@@ -43,6 +43,29 @@ class ResumeFailed(RuntimeError):
     """The CLI was started to resume a session and reported that the session is gone."""
 
 
+class ContextOverflow(RuntimeError):
+    """The backend rejected a turn before acting because the session's context is full or corrupted."""
+
+
+_OVERFLOW_PHRASES = (
+    "prompt is too long",
+    "context_length_exceeded",
+    "context length exceeded",
+    "maximum context length",
+    "exceeds the context window",
+    "token count exceeds",
+    "request inline media budget exceeded",
+    "thinking.signature: field required",
+    "invalid `signature` in `thinking` block",
+)
+
+
+def is_context_overflow(text: str) -> bool:
+    """Whether *text* is a backend error reporting an exhausted or unrecoverable session context."""
+    lowered = text.lower()
+    return any(phrase in lowered for phrase in _OVERFLOW_PHRASES)
+
+
 class TurnTimedOut(RuntimeError):
     """A turn's stream stayed silent past its limit, or a local turn ran past ``TURN_TIMEOUT``.
 

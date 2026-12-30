@@ -15,15 +15,16 @@ from unittest.mock import AsyncMock
 import pytest
 
 from claude_assistant.acp_process import acp_mcp_servers, normalize_acp_tool_call
-from claude_assistant.agent_process import AuthenticationError, ResumeFailed, TurnTimedOut
+from claude_assistant.agent_process import AuthenticationError, ContextOverflow, ResumeFailed, TurnTimedOut
 from claude_assistant.remote import Remote
-from claude_assistant.agy_process import AgyProcess
+from claude_assistant.agy_process import AgyProcess, _parse_agy_version
 from claude_assistant.turn_events import Narration, TextDelta, ToolUse, tool_info
 
 FAKE_ACP_SERVER = r'''
 import json, os, sys
 
 mode = os.environ.get("FAKE_ACP_MODE", "ok")
+version = os.environ.get("FAKE_ACP_VERSION", "0.1")
 state = {"session_id": "acp-sess-1", "meta": None, "mcp": None, "model": "gemini-4-neon", "effort": "high"}
 
 def send(obj):
@@ -43,7 +44,7 @@ for line in sys.stdin:
         send({"jsonrpc": "2.0", "id": req_id, "result": {
             "protocolVersion": 1,
             "agentCapabilities": {"loadSession": True, "mcpCapabilities": {"http": True}},
-            "agentInfo": {"name": "Fake ACP", "version": "0.1"},
+            "agentInfo": {"name": "Fake ACP", "version": version},
         }})
     elif method in ("session/new", "session/load"):
         if mode == "auth_error":
@@ -95,6 +96,45 @@ for line in sys.stdin:
         if mode == "quota":
             send({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32029, "message": "RESOURCE_EXHAUSTED: quota exceeded"}})
             continue
+        if mode == "overflow":
+            send({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32000, "message": "Invalid argument: prompt is too long for context window"}})
+            continue
+        if mode == "overflow_after_tool":
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+                "sessionUpdate": "tool_call", "toolCallId": "tc-side", "name": "run_command", "status": "completed",
+            }}})
+            send({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32000, "message": "prompt is too long"}})
+            continue
+        if mode == "prompt_steer":
+            # Emit partial text while working, then wait for steered session/prompt(s) until "finish" arrives.
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+                "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "starting work"},
+            }}})
+            active_id = req_id
+            steered = []
+            for extra in sys.stdin:
+                m2 = json.loads(extra)
+                if m2.get("method") == "session/prompt":
+                    # Mirror agy acp >= 1.5.0: answer the superseded prompt end_turn and continue under the new one.
+                    send({"jsonrpc": "2.0", "id": active_id, "result": {"stopReason": "end_turn"}})
+                    active_id = m2["id"]
+                    text = m2["params"]["prompt"][0]["text"]
+                    steered.append(text)
+                    if "finish" in text:
+                        break
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "steered: " + " | ".join(steered)},
+            }}})
+            send({"jsonrpc": "2.0", "id": active_id, "result": {"stopReason": "end_turn"}})
+            continue
+        if mode == "eager_meta":
+            eager = (state["meta"] or {}).get("antigravity", {}).get("eagerMcpServers")
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+                "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": json.dumps(eager)},
+            }}})
+            send({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "end_turn"}})
+            continue
         if mode == "cancel_wait":
             # Read stdin until session/cancel arrives
             for extra in sys.stdin:
@@ -132,16 +172,17 @@ for line in sys.stdin:
 
 
 class _FakeAgyProcess(AgyProcess):
-    def __init__(self, script: Path, *args: Any, fake_mode: str = "ok", **kwargs: Any) -> None:
+    def __init__(self, script: Path, *args: Any, fake_mode: str = "ok", fake_version: str = "0.1", **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._script = script
         self._fake_mode = fake_mode
+        self._fake_version = fake_version
 
     def _acp_argv(self, extra_dirs):
         return [sys.executable, "-u", str(self._script)]
 
     def _extra_env(self) -> dict[str, str]:
-        return {**super()._extra_env(), "FAKE_ACP_MODE": self._fake_mode}
+        return {**super()._extra_env(), "FAKE_ACP_MODE": self._fake_mode, "FAKE_ACP_VERSION": self._fake_version}
 
 
 def _tiny_png() -> bytes:
@@ -320,6 +361,126 @@ async def test_the_remote_usage_probe_forwards_no_port(tmp_path: Path, monkeypat
     (argv,) = seen
     assert argv[0] == "ssh" and "-R" not in argv and "ExitOnForwardFailure=yes" not in argv
     assert argv[-1].endswith("agy usage --json")
+
+
+def test_parse_agy_version() -> None:
+    assert _parse_agy_version("1.6.6") == (1, 6, 6)
+    assert _parse_agy_version("1.5.27-6126849739325440") == (1, 5, 27)
+    assert _parse_agy_version("agy_acp_server_1.5.22") == (1, 5, 22)
+    assert _parse_agy_version("0.1") is None
+    assert _parse_agy_version(None) is None
+
+
+@pytest.mark.asyncio
+async def test_agy_eager_mcp_servers_sent_from_1_5_26(tmp_path: Path) -> None:
+    script = tmp_path / "fake_acp.py"
+    script.write_text(FAKE_ACP_SERVER)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    harness = {"mcpServers": {"memory": {"type": "http", "url": "http://127.0.0.1:9400/memory/mcp"}}}
+    granted = {"mcpServers": {"sandbox": {"type": "stdio", "command": "uv", "args": ["run", "sb"]}}}
+
+    new_proc = _FakeAgyProcess(
+        script, workspace=ws, agent_name="main", model="gemini-4-neon",
+        fake_mode="eager_meta", fake_version="1.5.27-6126849739325440",
+        harness_mcp=harness, granted_mcp=granted,
+    )
+    await new_proc.start(None)
+    try:
+        res = await new_proc.send_message("hi")
+        assert set(json.loads(res.reply)) == {"memory", "sandbox"}
+    finally:
+        await new_proc.stop()
+
+    old_proc = _FakeAgyProcess(
+        script, workspace=ws, agent_name="main", model="gemini-4-neon",
+        fake_mode="eager_meta", fake_version="1.5.22",
+        harness_mcp=harness, granted_mcp=granted,
+    )
+    await old_proc.start(None)
+    try:
+        res = await old_proc.send_message("hi")
+        assert json.loads(res.reply) is None
+    finally:
+        await old_proc.stop()
+
+
+@pytest.mark.asyncio
+async def test_agy_prompt_steering_replaces_in_flight_prompt(tmp_path: Path) -> None:
+    script = tmp_path / "fake_acp.py"
+    script.write_text(FAKE_ACP_SERVER)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+
+    proc = _FakeAgyProcess(
+        script, workspace=ws, agent_name="main", model="gemini-4-neon",
+        fake_mode="prompt_steer", fake_version="1.6.6",
+    )
+    await proc.start(None)
+    try:
+        got_delta = asyncio.Event()
+        events = []
+
+        def on_event(ev):
+            events.append(ev)
+            if isinstance(ev, TextDelta):
+                got_delta.set()
+
+        turn = asyncio.create_task(proc.send_message("initial", steerable=True, on_event=on_event))
+        await asyncio.wait_for(got_delta.wait(), timeout=5.0)
+        taken: list[str] = []
+        assert await proc.steer("adjust first", on_taken=lambda: taken.append("1")) is True
+        assert await proc.steer("now finish", on_taken=lambda: taken.append("2")) is True
+        res = await asyncio.wait_for(turn, timeout=5.0)
+        assert taken == ["1", "2"]
+        assert res.narration == ("starting work",)
+        assert res.reply == "steered: adjust first | now finish"
+        # After the turn finishes, steering is declined.
+        assert await proc.steer("too late") is False
+    finally:
+        await proc.stop()
+
+    # Older agy (< 1.5.0) declines steering so the runtime queues it instead.
+    old_proc = _FakeAgyProcess(
+        script, workspace=ws, agent_name="main", model="gemini-4-neon",
+        fake_mode="cancel_wait", fake_version="1.4.5",
+    )
+    await old_proc.start(None)
+    try:
+        turn = asyncio.create_task(old_proc.send_message("initial", steerable=True))
+        await asyncio.sleep(0.2)
+        assert await old_proc.steer("nope") is False
+        assert await old_proc.interrupt() is True
+        await asyncio.wait_for(turn, timeout=5.0)
+    finally:
+        await old_proc.stop()
+
+
+@pytest.mark.asyncio
+async def test_agy_context_overflow_only_before_tools_run(tmp_path: Path) -> None:
+    script = tmp_path / "fake_acp.py"
+    script.write_text(FAKE_ACP_SERVER)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+
+    overflow_proc = _FakeAgyProcess(script, workspace=ws, agent_name="main", model="gemini-4-neon", fake_mode="overflow")
+    await overflow_proc.start(None)
+    try:
+        with pytest.raises(ContextOverflow):
+            await overflow_proc.send_message("hi")
+    finally:
+        await overflow_proc.stop()
+
+    after_tool_proc = _FakeAgyProcess(
+        script, workspace=ws, agent_name="main", model="gemini-4-neon", fake_mode="overflow_after_tool",
+    )
+    await after_tool_proc.start(None)
+    try:
+        with pytest.raises(RuntimeError) as exc_info:
+            await after_tool_proc.send_message("hi")
+        assert not isinstance(exc_info.value, ContextOverflow)
+    finally:
+        await after_tool_proc.stop()
 
 
 @pytest.mark.asyncio

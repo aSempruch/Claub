@@ -8,13 +8,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from .acp_client import AcpClient, AcpError
-from .acp_process import AcpAgentProcess
+from .acp_process import AcpAgentProcess, acp_mcp_servers
 from .agy_policy import POLICY_ENV_VAR, build_policy, evaluate_tool_call
 from .providers import cli_model_of
 from .providers.agy import NAME, USAGE_EVENT, agy_quota_reset
@@ -33,6 +34,21 @@ _EFFORT_MAP = {
 
 # Minimum seconds between background ``agy usage --json`` probes per process.
 _USAGE_PROBE_INTERVAL_S = 15.0
+
+# ``agy acp`` 1.5.0 steers a running turn when given another ``session/prompt``.
+_PROMPT_STEERING_VERSION = (1, 5, 0)
+# ``agy acp`` 1.5.26 lazy-loads client MCP servers via ``call_mcp_tool`` unless ``_meta`` lists them eager.
+_EAGER_MCP_VERSION = (1, 5, 26)
+_AGY_VERSION_RE = re.compile(r"(?:^|_)(\d+)\.(\d+)\.(\d+)")
+
+
+def _parse_agy_version(raw: Any) -> tuple[int, int, int] | None:
+    if not isinstance(raw, str):
+        return None
+    match = _AGY_VERSION_RE.search(raw.strip())
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2)), int(match.group(3))
 
 
 def _pick_option(options: Sequence[dict[str, Any]], kinds: tuple[str, ...]) -> dict[str, Any]:
@@ -90,10 +106,26 @@ class AgyProcess(AcpAgentProcess):
             argv.extend(["--add-dir", str(directory)])
         return argv
 
+    @property
+    def _agy_version(self) -> tuple[int, int, int] | None:
+        info = self._initialized.get("agentInfo")
+        return _parse_agy_version(info.get("version")) if isinstance(info, dict) else None
+
+    @property
+    def _steers_with_prompt(self) -> bool:
+        version = self._agy_version
+        return version is not None and version >= _PROMPT_STEERING_VERSION
+
     def _session_meta(self, instructions: str) -> dict[str, Any] | None:
-        if not instructions:
-            return None
-        return {"antigravity": {"systemPrompt": {"append": instructions}}}
+        antigravity: dict[str, Any] = {}
+        if instructions:
+            antigravity["systemPrompt"] = {"append": instructions}
+        version = self._agy_version
+        if version is not None and version >= _EAGER_MCP_VERSION:
+            eager = [s["name"] for s in acp_mcp_servers(self.granted_mcp, self.harness_mcp) if s.get("name")]
+            if eager:
+                antigravity["eagerMcpServers"] = eager
+        return {"antigravity": antigravity} if antigravity else None
 
     async def _apply_model_and_effort(
         self, client: AcpClient, session_id: str, session_resp: dict[str, Any],

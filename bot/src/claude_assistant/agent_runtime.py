@@ -25,7 +25,7 @@ from claude_assistant.agent_process import SessionBusy
 from claude_assistant.archive import ArchiveRegistry
 from claude_assistant.claude_process import (
     AgentProcess, AuthenticationError, BackgroundTask, ConfigurationError,
-    OwnTurnFailed, ResumeFailed, TurnTimedOut,
+    ContextOverflow, OwnTurnFailed, ResumeFailed, TurnTimedOut,
 )
 from claude_assistant.config import (
     VALID_EFFORT_LEVELS,
@@ -1444,11 +1444,12 @@ class AgentRuntime:
                     raise Stopped() from None
                 if self._slots.get(conv) is not slot:
                     raise  # stopped on purpose
-                recap = isinstance(exc, ResumeFailed)
+                recap = isinstance(exc, (ResumeFailed, ContextOverflow))
                 if recap:
                     # Resuming the same session again would fail the same way: start fresh, told what was said.
-                    log.warning("Conversation %s (%s): its session could not be resumed (%s); starting fresh with a "
-                                "recap", conv, agent, exc)
+                    reason = "hit its context limit" if isinstance(exc, ContextOverflow) else "could not be resumed"
+                    log.warning("Conversation %s (%s): its session %s (%s); starting fresh with a "
+                                "recap", conv, agent, reason, exc)
                     self.store.sessions.clear(conv)
                 else:
                     log.exception("Process of %s (%s) failed, restarting", conv, agent)

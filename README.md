@@ -166,14 +166,17 @@ leaves room for the next turn and can use some of your plan allowance.
 
 A message sent while the agent is answering you steers that answer instead of waiting
 for it. It joins the running turn after the current tool call, gets a ↪️ reaction, and
-the one reply covers both. If the agent had already made its last tool call, the
-message is answered right after and appended to that reply. Scheduled and heartbeat
-turns can't be steered, so messages sent during them queue as usual.
+the one reply covers both. On Claude Code, if a foreground command or subagent is still
+blocking after 3 seconds, Claub asks the CLI to move it to the background so the steer
+is read right away while the task keeps running. If the agent had already made its last
+tool call, the message is answered right after and appended to that reply. Scheduled and
+heartbeat turns can't be steered, so messages sent during them queue as usual.
 `/clear` also drops steered messages and messages queued behind the running turn.
 Codex turns steer too (the adapter's `_session/steering` extension): Codex takes the message in
 at its next step of the same turn. One that arrives as the turn ends queues behind it.
-Antigravity turns take no steers (its ACP server offers no mid-turn input): a message sent
-during one queues behind it.
+Antigravity turns (`agy acp` 1.5.0+) also steer mid-turn by sending a replacement
+`session/prompt` that carries the turn on without cancelling running tools; older versions
+queue behind the turn.
 
 In the apps, while a message you sent waits for the running turn (steered and not taken in
 yet, or queued behind it), the empty message box keeps Send beside Stop, drawn as a ring:
