@@ -24,12 +24,21 @@ from claude_assistant.embedded_mcp import HarnessAuth
 from claude_assistant.pages import CDNS, MAX_PAGE_BYTES, MAX_PAGE_FILES, PageError, PageHost
 from claude_assistant.store.conversations import MAX_LINK_TITLE, MAX_PINNED_LINKS
 
+TIDY_PINS = """Keep the pinned links few and worth opening: each time you pin or publish, look
+at the returned list and unpin, without asking, what the user is unlikely to open again (a finished test
+piece, a replaced version, an option not chosen, a merged pull request). Keep the main link of what you are
+working on and anything the user asked to have pinned."""
+
 PUBLISH_DESCRIPTION = f"""Publish an HTML page (a slide deck, a report, a small app) at a private link the user opens in a browser tab.
 
 path is a folder with index.html and its files (images, scripts, styles), or one self-contained HTML file;
 absolute or relative to the workspace. Put the returned url in your reply. The page is also pinned at the top
 of this conversation (titled by its <title>), so the user can always open it from there; unpin_link removes
-it. Publishing the same path again replaces the page, keeps its link and pin, and reloads every open tab. At most {MAX_PAGE_BYTES // (1024 * 1024)} MB and {MAX_PAGE_FILES} files; HTML must be UTF-8.
+the pin (the page stays at its link). Publishing the same path again replaces the page, keeps its link and pin,
+and reloads every open tab, so update a page rather than publish each version at a new path. The result's
+pinned is the conversation's pinned links. {TIDY_PINS}
+
+At most {MAX_PAGE_BYTES // (1024 * 1024)} MB and {MAX_PAGE_FILES} files; HTML must be UTF-8.
 
 In the page, window.claub already exists (Claub adds it; do not include anything):
   claub.state(obj)                      // what you can read with page_state; latest wins
@@ -63,10 +72,13 @@ dashboard, a document, a pull request). Pages you publish are pinned already.
 
 url is an http(s) link; title is its short label (at most {MAX_LINK_TITLE} characters; default: the url's host
 and path). Pinning a link that is pinned already changes its title. A conversation keeps at most
-{MAX_PINNED_LINKS}; one more unpins the oldest. Returns the conversation's pinned links."""
+{MAX_PINNED_LINKS}; one more unpins the oldest. Returns the conversation's pinned links.
 
-UNPIN_DESCRIPTION = """Unpin a link from the top of this conversation (url as pinned, or a page's id or link) when the user no
-longer needs it. Returns the pinned links left."""
+{TIDY_PINS}"""
+
+UNPIN_DESCRIPTION = """Unpin a link from the top of this conversation (url as pinned, or a page's id or link) when the user is
+unlikely to open it again. Only the pin goes: the page or site stays at its link, and can be pinned again.
+Returns the pinned links left."""
 
 
 def create_pages_server(host: PageHost, known: Container[str], *, auth: HarnessAuth) -> fastmcp.FastMCP:
@@ -79,7 +91,8 @@ def create_pages_server(host: PageHost, known: Container[str], *, auth: HarnessA
     ) -> str:
         agent, conversation = auth.caller(request, known)
         try:
-            return json.dumps(await host.publish(agent, conversation, path))
+            published = await host.publish(agent, conversation, path)
+            return json.dumps({**published, "pinned": _links(conversation)})
         except PageError as exc:
             return f"Error: {exc}"
 

@@ -152,12 +152,16 @@ def test_the_pin_tools_act_on_the_calling_conversation(h) -> None:
         page = json.loads(await tools["publish_page"].fn(path=str(folder), request=request))
         by_id = json.loads(await tools["unpin_link"].fn(url=page["id"], request=request))
         missing = await tools["unpin_link"].fn(url="https://nope.example/", request=request)
-        return tools, pinned, bad, by_id, missing
+        return tools, pinned, bad, page, by_id, missing
 
-    tools, pinned, bad, by_id, missing = h.run(calls)
+    tools, pinned, bad, page, by_id, missing = h.run(calls)
     assert pinned == {"pinned": [{"url": "https://github.com/x/y/pull/1", "title": "PR 1"}]}
     assert bad.startswith("Error: ") and "http(s)" in bad
+    assert page["pinned"] == [*pinned["pinned"], {"url": page["url"], "title": "Tray preview"}], (
+        "publishing shows what is pinned, so the agent can tidy it")
     assert by_id == pinned, "a page's id unpins its link"
     assert missing.startswith("Error: ") and "not pinned" in missing
     assert h.store.conversations.get(other).pinned_links == ()
     assert "pinned at the top" in tools["publish_page"].description
+    for name in ("publish_page", "pin_link"):
+        assert "Keep the pinned links few" in tools[name].description
