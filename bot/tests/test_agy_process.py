@@ -147,6 +147,14 @@ for line in sys.stdin:
             import time
             time.sleep(5)
             continue
+        if mode == "slow_reply":
+            import time
+            time.sleep(1.2)
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+                "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "finally ready"},
+            }}})
+            send({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "end_turn"}})
+            continue
         # Emit narration, MCP tool call, usage update, and final text.
         send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
             "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Checking MCP now."},
@@ -481,6 +489,27 @@ async def test_agy_context_overflow_only_before_tools_run(tmp_path: Path) -> Non
         assert not isinstance(exc_info.value, ContextOverflow)
     finally:
         await after_tool_proc.stop()
+
+
+@pytest.mark.asyncio
+async def test_acp_idle_time_between_turns_does_not_trip_inactivity_watchdog(tmp_path: Path) -> None:
+    """An ACP process idle for longer than ``inactivity_timeout`` between turns must not time out on its next turn."""
+    script = tmp_path / "fake_acp.py"
+    script.write_text(FAKE_ACP_SERVER)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+
+    proc = _FakeAgyProcess(script, workspace=ws, agent_name="main", model="gemini-4-neon", fake_mode="slow_reply")
+    await proc.start(None)
+    try:
+        # Open the session first, then simulate sitting idle for 10 minutes before the next turn starts.
+        await proc.prepare()
+        assert proc._client is not None
+        proc._client._last_activity -= 600.0
+        res = await proc.send_message("after idle", inactivity_timeout=3.0)
+        assert res.reply == "finally ready"
+    finally:
+        await proc.stop()
 
 
 @pytest.mark.asyncio

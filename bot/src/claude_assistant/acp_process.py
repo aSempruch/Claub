@@ -711,6 +711,8 @@ class AcpAgentProcess:
         inactivity_timeout: float,
     ) -> dict[str, Any]:
         assert self._client is not None
+        # Idle time before this turn started does not count as silence during it.
+        turn_started = time.monotonic()
         turn.prompt_task = asyncio.create_task(
             self._client.session_prompt(session_id, prompt_blocks, on_sent=turn.prompt_dispatched)
         )
@@ -741,7 +743,7 @@ class AcpAgentProcess:
                     return current.result()
                 running = bool(turn.running_tools)
                 limit = max(inactivity_timeout, self.tool_silence) if running else inactivity_timeout
-                silent_for = time.monotonic() - self._client.last_activity
+                silent_for = time.monotonic() - max(self._client.last_activity, turn_started)
                 if silent_for >= limit:
                     if running and secret_waiting(self.conversation_id):
                         continue
