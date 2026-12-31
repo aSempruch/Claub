@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Device, ModelOption } from "@protocol";
 import { ApiError, NetworkError } from "../data/api.ts";
 import { deviceId, disablePush, enablePush, pushState } from "../push.ts";
+import { fingerprint, trustedKey } from "../model/sealing.ts";
 import { useApp } from "./hooks.ts";
 import { EffortChoices, ModelLabel } from "./ModelChoices.tsx";
 import { movedBy } from "../model/tree.ts";
@@ -178,6 +179,16 @@ function ModelEfforts() {
   );
 }
 
+/** The key this browser encrypts secrets for (2.54), to compare with the one Claub logs at its start. */
+function SecretKey() {
+  const [text, setText] = useState("none yet: the first secret you enter here sets it");
+  useEffect(() => {
+    const key = trustedKey();
+    if (key) void fingerprint(key).then(setText, () => setText("unreadable"));
+  }, []);
+  return <div class="kv words" data-secret-key><span>Encryption key for secrets</span><span>{text}</span></div>;
+}
+
 export function Settings() {
   const app = useApp();
   const [devices, setDevices] = useState<Device[] | null>(null);
@@ -203,6 +214,7 @@ export function Settings() {
           <div class="kv"><span>State</span><span>{CONNECTION[app.store.conn]}</span></div>
           <div class="kv"><span>Instance</span><span>{server ? `${server.instance} · protocol ${server.protocol.major}.${server.protocol.minor}` : "unknown"}</span></div>
           <div class="kv"><span>Waiting to send</span><span>{app.store.outbox.filter((o) => o.state === "pending").length}</span></div>
+          <SecretKey />
           <div class="section">Look</div>
           <div class="kv"><span>Theme</span><span class="choices">
             {(["system", "dark", "light"] as const).map((t) => <button class={"pill small" + (app.saved.theme === t ? " primary" : "")} onClick={() => { app.saved.theme = t; app.save(); app.applyTheme(); }}>{t}</button>)}

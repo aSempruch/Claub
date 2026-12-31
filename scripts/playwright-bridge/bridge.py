@@ -48,6 +48,7 @@ import re
 import secrets
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -61,7 +62,7 @@ log = logging.getLogger("playwright-bridge")
 NAME_RE = re.compile(r"[A-Za-z0-9_-]+")
 CONFIG_KEYS = {"listen_host", "listen_port", "profiles_root", "sleight_mcp_command", "instances",
                "allowed_clients", "max_browsers_per_instance", "lease_idle_s", "lease_wait_s",
-               "idle_close_s"}
+               "idle_close_s", "tls_cert", "tls_key"}
 DEFAULT_CLIENTS = ("127.0.0.1", "::1")
 DEFAULT_MAX_BROWSERS = 32
 SPAWN_TIMEOUT = 15.0   # seconds for a new child to answer GET /tools
@@ -95,6 +96,7 @@ class Config:
     lease_idle: float = LEASE_IDLE
     lease_wait: float = LEASE_WAIT
     idle_close: float = IDLE_CLOSE
+    tls: ssl.SSLContext | None = None
 
 
 def load_config(raw: object) -> Config:
@@ -156,9 +158,36 @@ def load_config(raw: object) -> Config:
         if type(value) not in (int, float) or value <= 0:
             raise ConfigError(f"{key} must be a positive number of seconds")
         times[key] = float(value)
+    tls = load_tls(raw.get("tls_cert"), raw.get("tls_key"))
+    if tls is None and not is_loopback(host):
+        raise ConfigError("a listen_host beyond loopback needs tls_cert and tls_key: passwords cross that network")
     return Config(host, port, os.path.normpath(root), tuple(command), found,
                   tuple(allowed), cap, times["lease_idle_s"], times["lease_wait_s"],
-                  times["idle_close_s"])
+                  times["idle_close_s"], tls)
+
+
+def is_loopback(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host == "localhost"
+
+
+def load_tls(cert: object, key: object) -> ssl.SSLContext | None:
+    """The TLS side of the config: both PEM paths, or neither (plain HTTP, for loopback)."""
+    if cert is None and key is None:
+        return None
+    if not all(isinstance(p, str) and os.path.isabs(p) for p in (cert, key)):
+        raise ConfigError("tls_cert and tls_key must both be absolute paths")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    # 1.2 too: macOS's own Python (LibreSSL) has no 1.3. Ephemeral keys and AEAD only, as 1.3 has.
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.set_ciphers("ECDHE+AESGCM")
+    try:
+        context.load_cert_chain(cert, key)
+    except OSError as e:  # ssl.SSLError is one
+        raise ConfigError(f"tls_cert and tls_key do not load: {type(e).__name__}") from None
+    return context
 
 
 def client_allowed(cfg: Config, host: str) -> bool:
@@ -770,7 +799,8 @@ class BridgeServer(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 128
 
-    def __init__(self, address, handler):
+    def __init__(self, address, handler, tls: ssl.SSLContext | None = None):
+        self._tls = tls
         if ":" in address[0]:
             self.address_family = socket.AF_INET6
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
@@ -791,6 +821,22 @@ class BridgeServer(ThreadingHTTPServer):
             super().process_request_thread(request, client_address)
         finally:
             self._slots.release()
+
+    def finish_request(self, request, client_address) -> None:
+        """In the connection's own thread, so a slow handshake holds up nobody else."""
+        if self._tls is None:
+            super().finish_request(request, client_address)
+            return
+        request.settimeout(RECV_TIMEOUT)
+        try:
+            secure = self._tls.wrap_socket(request, server_side=True)
+        except OSError as e:  # plain HTTP, another trust root, or a client that left
+            log.info("TLS handshake failed: %s", type(e).__name__)
+            return
+        try:
+            super().finish_request(secure, client_address)
+        finally:
+            self.shutdown_request(secure)
 
     def _refuse(self, request) -> None:
         body = b'{"error": "too many connections"}'
@@ -832,7 +878,7 @@ def main() -> None:
 
     Handler.browsers = browsers = Browsers(cfg)
     try:  # bind first: a bridge already running keeps its port and children
-        server = BridgeServer((cfg.listen_host, cfg.listen_port), Handler)
+        server = BridgeServer((cfg.listen_host, cfg.listen_port), Handler, cfg.tls)
     except OSError as e:
         log.error("cannot listen on %s:%d: %s", cfg.listen_host, cfg.listen_port, e)
         sys.exit(1)

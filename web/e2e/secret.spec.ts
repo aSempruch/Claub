@@ -88,11 +88,11 @@ test("Skip declines a secret request", async ({ page }) => {
 test("a request answered elsewhere or out of time closes on its own", async ({ page }) => {
   const { plan } = await seedSmall();
   await open(page, `/#/c/${plan.id}`);
-  // Answered on another device: the message changes and the card follows it.
+  // Skipped on another device: the message changes and the card follows it.
   const other = await control.secret(plan.id, "Wi-Fi password", "To join the boat's network.");
   await expect(page.locator('[data-secret="pending"]')).toBeVisible();
-  await control.post(`/secrets/${other.secret.id}`, { value: "from-the-phone" });
-  await expect(page.locator('[data-secret="provided"]')).toHaveText(/Wi-Fi password\s*—\s*Entered/);
+  await control.post(`/secrets/${other.secret.id}`, { value: null });
+  await expect(page.locator('[data-secret="skipped"]')).toHaveText(/Wi-Fi password\s*—\s*Skipped/);
 
   // Nobody answered in time.
   await control.secret(plan.id, "API key", "For the weather tool.", 2);

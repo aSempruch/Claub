@@ -129,7 +129,14 @@ processes under the configured `profiles_root` match.
    and fill it in:
    - `listen_host`, `listen_port`: where the bridge listens (default
      `127.0.0.1:9500`). Use the host's LAN address only when instances on
-     another host must reach it (see [Exposure](#exposure)).
+     another host must reach it (see [Exposure](#exposure)); that needs TLS.
+   - `tls_cert`, `tls_key` (both or neither; required when `listen_host` is not
+     loopback): absolute paths of a PEM certificate and its key (mode 600). Make
+     a self-signed pair for the name the relay checks:
+     `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650
+     -subj /CN=mac-link -addext subjectAltName=DNS:mac-link,IP:127.0.0.1
+     -keyout tls-key.pem -out tls-cert.pem`. The relay on the instances' host
+     gets a copy of the certificate (never the key) and trusts only that one.
    - `allowed_clients` (optional, default `["127.0.0.1", "::1"]`): the source
      addresses (IP addresses or CIDR networks such as `192.168.0.0/24`) that may
      connect; others get `403` before the secret is checked. Containers on this
@@ -167,6 +174,7 @@ processes under the configured `profiles_root` match.
    launchctl load ~/Library/LaunchAgents/com.asempruch.playwright-bridge.plist
    curl -H "X-Bridge-Secret: $SECRET" http://127.0.0.1:9500/status   # expect {}
    ```
+   With TLS: `--cacert tls-cert.pem` and `https://127.0.0.1:9500/status`.
 
 ## Wire into the bot
 
@@ -220,12 +228,26 @@ browser config shared by several instances applies to all of them.
 
 With the default `listen_host` the bridge is reachable only from this host
 (and its containers, through the host gateway). When `listen_host` is a LAN
-address, the last hop to the bridge is plain HTTP on that LAN: the secret,
-tool arguments, page snapshots and uploaded files cross it unencrypted. The
-controls are `allowed_clients`, set to the one address that traffic arrives
+address, the bridge speaks only TLS there (it refuses to start without a
+certificate): the secret, typed passwords, page snapshots and uploaded files
+cross that network encrypted. The instances still speak plain HTTP, to a relay
+on their own host that wraps it in TLS, for example nginx's `stream` module:
+
+```
+server {
+  listen 9500 so_keepalive=on;
+  proxy_pass <bridge host>:9500;
+  proxy_ssl on;
+  proxy_ssl_protocols TLSv1.2 TLSv1.3;
+  proxy_ssl_verify on;
+  proxy_ssl_name mac-link;
+  proxy_ssl_trusted_certificate /etc/nginx/bridge-cert.pem;
+}
+```
+
+The other controls are `allowed_clients`, set to the one address that traffic arrives
 from (the tunnel endpoint or the remote host), and the per-instance secret,
-which still applies to every request. Anyone who can see that LAN segment can
-read the secret; keep the segment trusted or put the hop inside the tunnel.
+which still applies to every request.
 
 ## Ops
 

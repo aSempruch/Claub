@@ -11,12 +11,14 @@ profiles root under the test's own tmp_path, so the bridge's startup scan
 can never match a real browser.
 """
 import concurrent.futures as cf
+import http.client
 import importlib.util
 import json
 import os
 import shutil
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import time
@@ -836,6 +838,9 @@ def good_config(tmp_path):
     (lambda c: c.update(max_browsers_per_instance=0), "max_browsers_per_instance"),
     (lambda c: c.update(max_browsers_per_instance="4"), "max_browsers_per_instance"),
     (lambda c: c.update(max_browsers_per_instance=True), "max_browsers_per_instance"),
+    (lambda c: c.update(listen_host="0.0.0.0"), "tls_cert"),
+    (lambda c: c.update(tls_cert="/x/cert.pem"), "tls_key"),
+    (lambda c: c.update(tls_cert="/x/cert.pem", tls_key="/x/key.pem"), "do not load"),
 ])
 def test_bad_config_exits_2(tmp_path, change, message):
     cfg = good_config(tmp_path)
@@ -1016,3 +1021,22 @@ def test_stop_leaves_a_browser_another_conversation_uses(bridge):
     # The legacy holder with nothing in flight: stopped as before.
     assert bridge.call("POST", "/stop/main", "a") == (200, {"status": "stopped"})
     assert pid
+
+
+@pytest.mark.skipif(shutil.which("openssl") is None, reason="openssl is not installed")
+def test_with_a_certificate_it_speaks_only_tls_to_those_who_know_it(tmp_path):
+    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+                    "-days", "2", "-subj", "/CN=mac-link", "-addext", "subjectAltName=DNS:mac-link,IP:127.0.0.1",
+                    "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
+    b = Bridge(tmp_path, extra={"tls_cert": str(cert), "tls_key": str(key)})
+    try:
+        ask = urllib.request.Request(f"https://127.0.0.1:{b.port}/status", headers={"X-Bridge-Secret": SECRETS["a"]})
+        with urllib.request.urlopen(ask, context=ssl.create_default_context(cafile=str(cert)), timeout=10) as resp:
+            assert resp.status == 200 and json.load(resp) == {}
+        with pytest.raises(OSError):  # a client that does not know the certificate
+            urllib.request.urlopen(ask, context=ssl.create_default_context(), timeout=10)
+        with pytest.raises((OSError, http.client.HTTPException)):  # plain HTTP
+            urllib.request.urlopen(f"http://127.0.0.1:{b.port}/status", timeout=10)
+    finally:
+        b.stop()
