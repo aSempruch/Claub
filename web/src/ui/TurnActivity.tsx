@@ -173,8 +173,9 @@ export function LiveTurn(props: { app: App; convId: string; children?: Component
   const toolActive = current >= 0;
   const latest = Math.max(0, steps.length - LIVE_STEPS);
   const hidden = all ? 0 : toolActive ? Math.min(latest, current) : latest;
-  // A local model's server says what the turn waits on (2.42): it replaces "Working…", and shows while text streams too.
+  // A local model's server says what the turn waits on (2.42): it replaces the default wait label, and shows while text streams too.
   const waitingOn = state !== "queued" ? turn?.status ?? null : null;
+  const fallback = steps.length ? "Waiting for the next step…" : "Waiting for a response…";
   const compacting = conv.compaction === "running";
   const compactQueued = conv.compaction === "queued";
   const showFrontier = compacting || state === "queued" || (state === "working" && !toolActive) || !!waitingOn;
@@ -192,7 +193,7 @@ export function LiveTurn(props: { app: App; convId: string; children?: Component
           <Spark size={14} queued={state === "queued"} />
           <span class="waiting-on">
             <span class={"shimmer" + (state === "queued" ? " queued" : "")}>
-              {compacting ? "Compacting context…" : state === "queued" ? (compactQueued ? "Compaction queued" : "Queued…") : waitingOn?.text ?? "Working…"}
+              {compacting ? "Compacting context…" : state === "queued" ? (compactQueued ? "Compaction queued" : "Queued…") : waitingOn?.text ?? fallback}
             </span>
             {waitingOn?.phase === "prompt" && waitingOn.progress !== null && (
               <span class="waitbar" role="progressbar" aria-valuemin={0} aria-valuemax={100}

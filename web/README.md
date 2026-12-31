@@ -319,7 +319,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   Test: `e2e/more.spec.ts` "a running turn shows its activity…". A remote-workspace call (protocol 2.28,
   `ActivityItem.remote`) comes as the built-in tool it mirrors (`Bash`, `Read`, `Edit`…) and is drawn
   as one, with an accent badge (server icon + workspace name, `.step-remote`) after the name (Alan 2026-12-10).
-- **Live activity (2.53)** shows Working by default and Thinking on a reasoning signal, without the contents.
+- **Live activity (2.53)** shows whether the first response or next step is pending and Thinking on a reasoning signal, without the contents.
   `Conversation.compaction` tracks dedicated compaction turns, including one queued behind chat. Automatic
   compaction uses `turn_status` and leaves an `ActivityItem.compaction` divider. Both survive reconnects.
   ACP steers appear at `Message.accepted_at` with an acceptance label because ACP v1 gives no read time.

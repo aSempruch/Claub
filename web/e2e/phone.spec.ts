@@ -690,6 +690,8 @@ test("automatic compaction replaces working and leaves a divider in the live ste
   const live = page.locator("[data-live]");
   await expect(live).toBeVisible();
   const turn = { conversation_id: plan.id, turn_id: (await control.get(`/conversations/${plan.id}`)).turn_id };
+  emit({ ...turn, type: "turn_status", status: "Thinking…", phase: "thinking" });
+  await expect(live).toContainText("Thinking…");
   emit({ ...turn, type: "turn_status", status: "Compacting context…", phase: "compaction" });
   await expect(live).toContainText("Compacting context…");
   emit({ ...turn, type: "turn_status", status: null });
@@ -699,6 +701,7 @@ test("automatic compaction replaces working and leaves a divider in the live ste
   }] });
   await expect(live.locator(".compaction")).toHaveText("Context compacted");
   await expect(live).not.toContainText("Compacting context…");
+  await expect(live).toContainText("Waiting for the next step…");
   await noSideways(page);
   await page.screenshot({ path: `test-results/compact-${page.viewportSize()!.width}.png` });
 });
