@@ -23,9 +23,9 @@ def activity_item(index: int, name: str, tool_input: Any, subagent: bool, worksp
     detail = info.detail
     # When an unknown tool's first argument was its explanation, prefer a separate
     # displayable argument for expansion. Never dump the entire input object.
-    hints = (args.get("description"), args.get("Description"), args.get("Explanation"), title)
+    hints = (args.get("description"), args.get("Description"), args.get("Explanation"), args.get("toolSummary"), title)
     if detail and detail in hints:
-        for key in ("file_path", "path", "query", "pattern", "url"):
+        for key in ("file_path", "path", "Path", "query", "Query", "pattern", "Pattern", "url", "Url"):
             value = args.get(key)
             if isinstance(value, str) and value.strip():
                 detail = value
