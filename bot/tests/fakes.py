@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib.util
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -435,6 +436,23 @@ class V2Harness:
         self.run(self.app.close)
         self.client.__exit__(None, None, None)
         self.store.close()
+
+
+def _load_sealing():
+    """The conformance suite's client side of sealed secrets (``protocol/v2/conformance/sealing.py``)."""
+    path = Path(__file__).resolve().parents[2] / "protocol" / "v2" / "conformance" / "sealing.py"
+    spec = importlib.util.spec_from_file_location("conformance_sealing", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+sealing = _load_sealing()
+
+
+def sealed(request: dict, value: str | None) -> dict:
+    """The body that answers secret *request* with *value* as a client seals it; None skips."""
+    return {"value": None} if value is None else {"value": None, "sealed": sealing.seal(request, value)}
 
 
 def v2_valid(name: str, value: Any) -> None:

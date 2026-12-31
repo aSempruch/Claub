@@ -217,6 +217,8 @@ def test_every_example_of_what_the_server_sends_carries_every_field() -> None:
                "ActivityItem.remote",
                # Only while compacting, at an automatic boundary, or on a steer receipt (2.53).
                "Conversation.compaction", "ActivityItem.compaction", "Message.accepted_at",
+               # Only while the request is pending (2.54).
+               "SecretRequest.seal",
                # Sent by an embedding app, not the server; optional (2.41).
                "EmbedContextResponse.files", "EmbedFile.media_type",
                # The second example clears the status, as the server sends it then (2.42).
@@ -238,6 +240,6 @@ def test_the_server_and_the_fake_speak_the_schemas_version() -> None:
 
     from claude_assistant.app_wire import PROTOCOL as SERVER
     version = _schema()["x-protocol"]
-    assert SERVER == version == {"major": 2, "minor": 53}
+    assert SERVER == version == {"major": 2, "minor": 54}
     fake = (PROTOCOL / "fake" / "fake_claub.py").read_text()
     assert re.search(r'^PROTOCOL = \{"major": 2, "minor": (\d+)\}', fake, re.M).group(1) == str(version["minor"])

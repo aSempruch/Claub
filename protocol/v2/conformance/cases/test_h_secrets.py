@@ -3,6 +3,7 @@
 import pytest
 
 from client import Client, top_level, validate
+from sealing import seal, verify
 
 
 def _ask(client: Client, cid: str, **extra) -> dict:
@@ -24,14 +25,21 @@ def test_a_secret_is_answered_once_and_never_shown(client: Client) -> None:
     assert notice["role"] == "notice" and notice["kind"] == "secret"
     assert notice["secret"]["state"] == "pending" and notice["secret"]["label"] == "GitHub password"
     sid = asked["secret"]["id"]
-    assert client.post(f"/secrets/{sid}", {"value": ""}, expect=400)
-    answered = client.post(f"/secrets/{sid}", {"value": "hunter2"}, expect=200).body
+    verify(notice["secret"])
+    in_the_clear = client.post(f"/secrets/{sid}", {"value": "hunter2"}, expect=400).body
+    assert in_the_clear["error"] == "sealing_required"
+    assert client.post(f"/secrets/{sid}", {"value": None, "sealed": seal(notice["secret"], "")}, expect=400)
+    other = _ask(client, cid)["secret"]
+    assert client.post(f"/secrets/{sid}", {"value": None, "sealed": seal(other, "hunter2")}, expect=400), \
+        "a value sealed for another request"
+    answered = client.post(f"/secrets/{sid}", {"value": None, "sealed": seal(notice["secret"], "hunter2")},
+                           expect=200).body
     assert answered["secret"]["state"] == "provided"
-    again = client.post(f"/secrets/{sid}", {"value": "twice"}, expect=409).body
+    again = client.post(f"/secrets/{sid}", {"value": None, "sealed": seal(notice["secret"], "twice")}, expect=409).body
     assert again["error"] == "secret_closed" and again["details"]["state"] == "provided"
     after = _notice(client, cid, asked["message_id"])
     assert after["secret"]["state"] == "provided" and after["seq"] > notice["seq"], "the change is in the feed"
-    assert "hunter2" not in str(after)
+    assert "hunter2" not in str(after) and "seal" not in after["secret"]
     assert client.test("GET", f"/secret/{sid}", expect=200).body["value"] == "hunter2"
 
 
@@ -40,4 +48,4 @@ def test_a_skipped_or_unknown_request(client: Client) -> None:
     cid = client.start("log in for me", top_level(client.sync())[0]["id"])["conversation"]["id"]
     sid = _ask(client, cid)["secret"]["id"]
     assert client.post(f"/secrets/{sid}", {"value": None}, expect=200).body["secret"]["state"] == "skipped"
-    assert client.post("/secrets/sec_nope", {"value": "x"}, expect=404).body["error"] == "not_found"
+    assert client.post("/secrets/sec_nope", {"value": None}, expect=404).body["error"] == "not_found"

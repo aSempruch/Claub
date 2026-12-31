@@ -298,6 +298,8 @@ button.modelinfo:hover { background: var(--surface-2); }
 .secretfield input::placeholder { color: var(--text-3); font-family: var(--sans); }
 .secretfield .eye { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; color: var(--text-3); flex: none; }
 .secretfield .eye:hover { color: var(--text); background: var(--surface-2); }
+.secretkey { display: flex; flex-direction: column; gap: 4px; color: var(--danger); font-size: 13px; line-height: 18px; }
+.secretkey .keys { font: 400 11.5px/16px var(--mono); overflow-wrap: anywhere; }
 .secretnote { font: 400 11.5px/16px var(--mono); min-width: 0; overflow-wrap: anywhere; }
 .secretnote .meta { white-space: normal; font-size: inherit; }
 .secretnote .error { color: var(--danger); }

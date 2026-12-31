@@ -33,6 +33,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from claude_assistant.health import Health
+from claude_assistant.key_files import load_or_create_p256
 from claude_assistant.push import ERROR, OK, UNREGISTERED
 
 log = logging.getLogger(__name__)
@@ -79,46 +80,10 @@ def _unb64(text: str) -> bytes:
 def load_or_create_key(data_dir: Path) -> ec.EllipticCurvePrivateKey:
     """The instance's VAPID key from ``<data_dir>/webpush/``, made (mode 600) when there is none.
 
-    A file that is there and cannot be read as a P-256 key raises
-    ``ValueError`` (the start goes on without Web Push and says so:
-    ``build_sender``). Remove the file to have a new key made.
+    ``ValueError`` when the file is there and is not a P-256 key: the start goes on without Web Push and says
+    so (``build_sender``).
     """
-    directory = data_dir / KEY_DIR
-    path = directory / KEY_FILE
-    if not path.exists():
-        directory.mkdir(parents=True, exist_ok=True)
-        os.chmod(directory, 0o700)
-        key = ec.generate_private_key(ec.SECP256R1())
-        pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                                serialization.NoEncryption())
-        # Written whole under another name, then given its name: a crash never leaves half a key, and a
-        # start that got there first keeps its key (link does not replace).
-        partial = directory / f"{KEY_FILE}.{os.getpid()}.partial"
-        fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        try:
-            with os.fdopen(fd, "wb") as f:
-                f.write(pem)
-                f.flush()
-                os.fsync(f.fileno())
-            try:
-                os.link(partial, path)
-                log.info("Made this instance's Web Push key (%s)", path)
-            except FileExistsError:
-                pass  # another start made it meanwhile: read that one
-            except OSError:  # a filesystem without hard links
-                if not path.exists():
-                    os.rename(partial, path)
-                    log.info("Made this instance's Web Push key (%s)", path)
-        finally:
-            partial.unlink(missing_ok=True)
-    try:
-        key = serialization.load_pem_private_key(path.read_bytes(), password=None)
-    except (ValueError, TypeError, OSError) as exc:
-        raise ValueError(f"{path} is not a private key ({type(exc).__name__}); remove it to have a new one made") \
-            from None
-    if not isinstance(key, ec.EllipticCurvePrivateKey) or not isinstance(key.curve, ec.SECP256R1):
-        raise ValueError(f"{path} is not a P-256 key; remove it to have a new one made")
-    return key
+    return load_or_create_p256(data_dir / KEY_DIR / KEY_FILE, "Web Push")
 
 
 def public_key(key: ec.EllipticCurvePrivateKey) -> str:

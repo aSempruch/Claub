@@ -174,3 +174,23 @@ test("a waiting request is docked above the message box, in view however far the
   await expect(inline).toHaveCount(0);
   await expect(page.locator('[data-secret="skipped"]')).toHaveText(/sudo password\s*—\s*Skipped/);
 });
+
+test("a request under another server key takes nothing until the key is trusted", async ({ page }) => {
+  const { plan } = await seedSmall();
+  await open(page, `/#/c/${plan.id}`);
+  await control.secret(plan.id, "First", "");
+  const card = page.locator('[data-secret="pending"]');
+  await card.getByLabel("First").fill("one");
+  await card.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator('[data-secret="provided"]')).toHaveCount(1);
+
+  const made = await control.secret(plan.id, "Second", "", undefined, true);
+  await expect(card.locator(".secretkey")).toContainText(/was [0-9a-f]{4}( [0-9a-f]{4}){3} · now [0-9a-f]{4}/);
+  await expect(card.getByLabel("Second")).toBeDisabled();
+  await expect(card.getByRole("button", { name: "Save" })).toHaveCount(0);
+  await card.getByRole("button", { name: "Trust new key" }).click();
+  await card.getByLabel("Second").fill("two");
+  await card.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator('[data-secret="provided"]')).toHaveCount(2);
+  expect((await control.secretOf(made.secret.id)).value).toBe("two");
+});

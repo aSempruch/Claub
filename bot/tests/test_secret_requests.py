@@ -10,14 +10,15 @@ import pytest
 
 from claude_assistant.embedded_mcp import combine_mcp_apps, secret_endpoint
 from claude_assistant.secret_requests import SecretError, SecretRequests, secret_env
-from tests.fakes import V2Harness, harness_auth, v2_valid
+from claude_assistant.secret_sealing import SealError, SecretIdentity
+from tests.fakes import V2Harness, harness_auth, sealed, v2_valid
 from tests.test_app_v2_operations import _started
 
 
 @pytest.fixture
 def h(tmp_path, monkeypatch):
     harness = V2Harness(tmp_path, monkeypatch)
-    harness.core.secrets = SecretRequests(harness.store, harness.app.show_secret)
+    harness.core.secrets = SecretRequests(harness.store, harness.app.show_secret, SecretIdentity.load(tmp_path))
     yield harness
     harness.close()
 
@@ -40,7 +41,7 @@ def _ask_and_answer(h, cid: str, value, **ask) -> tuple[dict, dict]:
     async def scenario():
         asking = asyncio.ensure_future(h.core.secrets.ask(cid, "GitHub password", "to sign in", **ask))
         request = await _until_pending(h, cid)
-        answered = await asyncio.to_thread(h.post, f"/secrets/{request['id']}", {"value": value})
+        answered = await asyncio.to_thread(h.post, f"/secrets/{request['id']}", sealed(request, value))
         return await asking, answered
     result, answered = h.run(scenario)
     return result, answered
@@ -83,7 +84,7 @@ def test_a_request_nobody_answers_expires(h, monkeypatch) -> None:
     assert result["status"] == "expired"
     [notice] = _notices(h, cid)
     assert notice["secret"]["state"] == "expired"
-    late = h.post(f"/secrets/{notice['secret']['id']}", {"value": "x"})
+    late = h.post(f"/secrets/{notice['secret']['id']}", {"value": None})
     assert late.status_code == 409 and late.json()["error"] == "secret_closed"
     assert late.json()["details"]["state"] == "expired"
 
@@ -105,24 +106,24 @@ def test_requests_left_pending_by_a_stop_are_cancelled_at_start(h) -> None:
     cid = _started(h, h.topic())
     h.run(h.app.show_secret, cid, json.dumps({"id": "sec_old", "label": "Old", "reason": "", "state": "pending",
                                         "expires_at": 9e9}), "Old")
-    assert SecretRequests(h.store, h.app.show_secret).cancel_stale() == 1
+    assert SecretRequests(h.store, h.app.show_secret, h.core.secrets._identity).cancel_stale() == 1
     assert _notices(h, cid)[0]["secret"]["state"] == "cancelled"
-    gone = h.post("/secrets/sec_old", {"value": "x"})
+    gone = h.post("/secrets/sec_old", {"value": None})
     assert gone.status_code == 409 and gone.json()["details"]["state"] == "cancelled"
 
 
 def test_answers_are_checked(h) -> None:
-    assert h.post("/secrets/sec_nope", {"value": "x"}).status_code == 404
+    assert h.post("/secrets/sec_nope", {"value": None}).status_code == 404
     assert h.post("/secrets/sec_nope", {}).status_code == 400
     cid = _started(h, h.topic())
 
     async def scenario():
         asking = asyncio.ensure_future(h.core.secrets.ask(cid, "Token"))
         request = await _until_pending(h, cid)
-        empty = await asyncio.to_thread(h.post, f"/secrets/{request['id']}", {"value": ""})
-        long = await asyncio.to_thread(h.post, f"/secrets/{request['id']}", {"value": "x" * 5000})
-        ok = await asyncio.to_thread(h.post, f"/secrets/{request['id']}", {"value": "fine"})
-        again = await asyncio.to_thread(h.post, f"/secrets/{request['id']}", {"value": "twice"})
+        empty = await asyncio.to_thread(h.post, f"/secrets/{request['id']}", sealed(request, ""))
+        long = await asyncio.to_thread(h.post, f"/secrets/{request['id']}", sealed(request, "x" * 5000))
+        ok = await asyncio.to_thread(h.post, f"/secrets/{request['id']}", sealed(request, "fine"))
+        again = await asyncio.to_thread(h.post, f"/secrets/{request['id']}", sealed(request, "twice"))
         return [r.status_code for r in (empty, long, ok, again)], await asking
     codes, result = h.run(scenario)
     assert codes == [400, 400, 200, 409]
@@ -174,7 +175,7 @@ def test_a_process_asks_with_its_conversation_s_token(h) -> None:
                 f"/secret/{cid}", json={"label": "Sudo password", "reason": "apt", "timeout_s": 60},
                 headers={"Authorization": f"Bearer {env['CLAUB_SECRET_TOKEN']}"}))
             request = await _until_pending(h, cid)
-            await asyncio.to_thread(h.post, f"/secrets/{request['id']}", {"value": "s3cret"})
+            await asyncio.to_thread(h.post, f"/secrets/{request['id']}", sealed(request, "s3cret"))
             return wrong, await asking
     wrong, answered = h.run(scenario)
     assert wrong.status_code == 401
@@ -214,7 +215,7 @@ def test_a_waiting_request_marks_its_conversation(h) -> None:
         asking = asyncio.ensure_future(h.core.secrets.ask(cid, "Token"))
         request = await _until_pending(h, cid)
         during = waiting(cid)
-        await asyncio.to_thread(h.post, f"/secrets/{request['id']}", {"value": "v1234"})
+        await asyncio.to_thread(h.post, f"/secrets/{request['id']}", sealed(request, "v1234"))
         await asking
         return during
     assert h.run(scenario) is True
@@ -243,3 +244,50 @@ def test_the_cli_waits_longer_than_a_request_but_the_watchdog_does_not() -> None
     assert CLI_MCP_TOOL_TIMEOUT_MS / 1000 > MAX_TIMEOUT_S
     assert tool_silence({"MCP_TOOL_TIMEOUT": str(CLI_MCP_TOOL_TIMEOUT_MS)}) == tool_silence({})
     assert tool_silence({}) < 3600
+
+
+# --- Sealing (2.54): only this process can read a value ---
+
+def test_a_value_in_the_clear_or_sealed_for_another_request_is_refused(h) -> None:
+    cid = _started(h, h.topic())
+
+    async def scenario():
+        asking = asyncio.ensure_future(h.core.secrets.ask(cid, "Token"))
+        request = await _until_pending(h, cid)
+        url = f"/secrets/{request['id']}"
+        clear = await asyncio.to_thread(h.post, url, {"value": "hunter2"})
+        key = h.core.secrets._identity.for_request("sec_other", "Token", "")
+        stranger = {"id": "sec_other", "label": "Token", "reason": "", "seal": key.seal}
+        other = await asyncio.to_thread(h.post, url, sealed(stranger, "hunter2"))
+        junk = await asyncio.to_thread(h.post, url, {"value": None, "sealed": {"key": "AAAA", "box": "é"}})
+        assert not asking.done(), "a refused answer leaves the request open"
+        await asyncio.to_thread(h.post, url, sealed(request, "right"))
+        return clear, other, junk, await asking
+    clear, other, junk, result = h.run(scenario)
+    assert (clear.status_code, clear.json()["error"]) == (400, "sealing_required")
+    assert other.status_code == junk.status_code == 400
+    assert result["value"] == "right"
+
+
+def test_the_identity_is_kept_and_vouches_for_what_is_shown(tmp_path) -> None:
+    from cryptography.exceptions import InvalidSignature
+
+    from tests.fakes import sealing
+    identity = SecretIdentity.load(tmp_path)
+    assert SecretIdentity.load(tmp_path).public == identity.public
+    assert (tmp_path / "secrets" / "identity.pem").stat().st_mode & 0o777 == 0o600
+    request = {"id": "sec_1", "label": "Bank", "reason": "to pay", "seal": identity.for_request("sec_1", "Bank", "to pay").seal}
+    sealing.verify(request)
+    with pytest.raises(InvalidSignature):
+        sealing.verify({**request, "label": "Another bank"})
+
+
+def test_a_box_hides_the_value_s_length_and_opens_once_for_its_request(tmp_path) -> None:
+    identity = SecretIdentity.load(tmp_path)
+    key = identity.for_request("sec_1", "PIN", "")
+    request = {"id": "sec_1", "label": "PIN", "reason": "", "seal": key.seal}
+    short, long = (sealed(request, v)["sealed"] for v in ("1234", "zażółć " * 20))
+    assert len(short["box"]) == len(long["box"])
+    assert key.open(short) == "1234" and key.open(long) == "zażółć " * 20
+    with pytest.raises(SealError):
+        identity.for_request("sec_1", "PIN", "").open(short)

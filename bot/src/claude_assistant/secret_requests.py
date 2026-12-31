@@ -15,7 +15,8 @@ A label ``saved:<login>`` never reaches this module: the endpoint answers it fro
 
 The request is a ``secret`` notice in the conversation (protocol 2.18, ``SecretRequest``), pushed as needing the
 user; the apps show a masked input with Save and Skip and answer with ``POST /app/v2/secrets/{id}``. The notice
-keeps only the label, the reason and the state. A request that is still pending when Claub starts is cancelled
+keeps only the label, the reason and the state. The value arrives sealed (protocol 2.54, ``secret_sealing``): the
+app encrypts it to the request's one-time key, and one that comes in the clear is refused. A request that is still pending when Claub starts is cancelled
 (its caller died with the old process).
 """
 from __future__ import annotations
@@ -28,6 +29,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from claude_assistant.secret_sealing import RequestKey, SealError, SecretIdentity
 from claude_assistant.store import Store
 from claude_assistant.store.messages import Message
 
@@ -70,6 +72,7 @@ class _Waiting:
     message_id: int
     conversation_id: str
     future: asyncio.Future[str | None]
+    key: RequestKey
 
 
 def one_line(text: str, limit: int) -> str:
@@ -91,10 +94,11 @@ class SecretRequests:
     None when the conversation is not the app's.
     """
 
-    def __init__(self, store: Store, show: Callable[[str, str, str], Message | None],
+    def __init__(self, store: Store, show: Callable[[str, str, str], Message | None], identity: SecretIdentity,
                  clock: Callable[[], float] = time.time) -> None:
         self.store = store
         self._show = show
+        self._identity = identity
         self._clock = clock
         self._waiting: dict[str, _Waiting] = {}
 
@@ -117,14 +121,15 @@ class SecretRequests:
         if sum(1 for w in self._waiting.values() if w.conversation_id == conversation_id) >= PENDING_MAX:
             raise SecretError(429, "too_many", f"at most {PENDING_MAX} requests may wait in one conversation")
         request_id = "sec_" + _random.token_urlsafe(9)
+        key = self._identity.for_request(request_id, label, reason)
         request = {"id": request_id, "label": label, "reason": reason, "state": PENDING,
-                   "expires_at": self._clock() + timeout}
+                   "expires_at": self._clock() + timeout, "seal": key.seal}
         message = self._show(conversation_id, json.dumps(request), label)
         if message is None:
             return {"status": "unavailable",
                     "message": "this conversation is not in the Claub app, so there is nowhere to ask the user"}
         future: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
-        self._waiting[request_id] = _Waiting(message.id, conversation_id, future)
+        self._waiting[request_id] = _Waiting(message.id, conversation_id, future, key)
         _WAITING[conversation_id] = _WAITING.get(conversation_id, 0) + 1
         log.info("Secret request %s in %s: %r", request_id, conversation_id, label)
         try:
@@ -145,10 +150,9 @@ class SecretRequests:
             return {"status": SKIPPED, "message": "the user skipped this request"}
         return {"status": PROVIDED, "value": value}
 
-    def answer(self, request_id: str, value: str | None) -> dict:
-        """The user's answer (None skips): the request as it is now. ``SecretError`` 404 / 409 / 400."""
-        if value is not None and (not isinstance(value, str) or not value or len(value) > VALUE_MAX):
-            raise SecretError(400, "bad_request", f"value must be 1 to {VALUE_MAX} characters, or null to skip")
+    def answer(self, request_id: str, sealed: object) -> dict:
+        """The user's answer, a ``SealedSecret`` (None skips): the request as it is now. ``SecretError`` 404 / 409 /
+        400, the last also for a value that was not sealed for this request."""
         waiting = self._waiting.get(request_id)
         if waiting is None:
             state = self._stored_state(request_id)
@@ -157,6 +161,14 @@ class SecretRequests:
             # Pending in the store but nobody waits here: its caller is gone.
             raise SecretError(409, "secret_closed", "this request is no longer waiting for an answer",
                               CANCELLED if state == PENDING else state)
+        value = None
+        if sealed is not None:
+            try:
+                value = waiting.key.open(sealed)
+            except SealError as exc:
+                raise SecretError(400, "bad_request", str(exc)) from None
+            if not value or len(value) > VALUE_MAX:
+                raise SecretError(400, "bad_request", f"the value must be 1 to {VALUE_MAX} characters")
         message = self._close(waiting.message_id, PROVIDED if value is not None else SKIPPED)
         if message is None:
             raise SecretError(409, "secret_closed", "this request is no longer waiting for an answer",
@@ -173,6 +185,7 @@ class SecretRequests:
             return None
         request = json.loads(message.secret)
         request["state"] = state
+        request.pop("seal", None)  # its key is gone: nothing can be sealed to it any more
         return self.store.messages.set_secret(message_id, json.dumps(request))
 
     def _stored_state(self, request_id: str) -> str | None:

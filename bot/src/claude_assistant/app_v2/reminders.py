@@ -55,15 +55,18 @@ class ReminderRoutes:
 
     async def answer_secret(self, request: Request) -> Response:
         """``POST /secrets/{id}`` (2.18): the user's answer to a pending secret request (``secret_requests``).
-        ``value`` null skips it. Nothing of the value is kept or logged here."""
+        ``sealed`` carries the value, encrypted for this request (2.54); without it the request is skipped. A
+        ``value`` in the clear is refused. Nothing of the value is kept or logged here."""
         body = await read_body(request)
         if "value" not in body:
             raise Refusal(400, "bad_request", "value is required (null skips the request).")
+        if body["value"] is not None:
+            raise Refusal(400, "sealing_required", "This version sends passwords unencrypted. Update or reload the app.")
         secrets = self.core.secrets
         if secrets is None:
             raise Refusal(404, "not_found", "There is no such secret request.")
         try:
-            secret = secrets.answer(request.path_params["id"], body["value"])
+            secret = secrets.answer(request.path_params["id"], body.get("sealed"))
         except SecretError as exc:
             raise Refusal(exc.status, exc.code, f"{exc.message[:1].upper()}{exc.message[1:]}.",
                           {"state": exc.state} if exc.state else None) from None

@@ -48,7 +48,7 @@ export class Control {
   continuation(conversationId, continuation) { return this.post("/_test/continuation", { conversation_id: conversationId, continuation }); }
   context(conversationId, contextPct, model) { return this.post("/_test/context", { conversation_id: conversationId, context_pct: contextPct, model }); }
   /** The conversation's agent asks for a secret (2.18): a pending `secret` notice. */
-  secret(conversationId, label, reason, timeoutS) { return this.post("/_test/secret", { conversation_id: conversationId, label, reason, ...(timeoutS ? { timeout_s: timeoutS } : {}) }); }
+  secret(conversationId, label, reason, timeoutS, otherIdentity) { return this.post("/_test/secret", { conversation_id: conversationId, label, reason, ...(timeoutS ? { timeout_s: timeoutS } : {}), ...(otherIdentity ? { other_identity: true } : {}) }); }
   /** A secret request as it is now, with the value the user gave (the fake only). */
   secretOf(id) { return this.get(`/_test/secret/${id}`); }
   /** The conversation's agent starts a subagent (2.35): a `subagent` notice whose card runs; `status` and `reply` move it on. */

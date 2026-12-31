@@ -64,6 +64,8 @@ from claude_assistant.turn_events import OnEvent
 from claude_assistant.schedule_store import ScheduleStore
 from claude_assistant.scheduled_turns import ScheduledTurns
 from claude_assistant.secret_requests import SecretRequests
+from claude_assistant.secret_sealing import SecretIdentity
+from claude_assistant.store.messages import Message
 from claude_assistant.scheduler import Scheduler
 from claude_assistant.voice_calls import VoiceCalls
 
@@ -250,6 +252,19 @@ class ClaubCore:
 
     # --- Lifecycle ---
 
+    def _start_secrets(self, show: Callable[[str, str, str], Message | None]) -> None:
+        """Take secret requests, shown with *show*; without the key that vouches for them there are none."""
+        try:
+            identity = SecretIdentity.load(self.runtime.store.path.parent)
+        except (OSError, ValueError) as exc:
+            log.error("Secret requests are off: %s", exc)
+            self.health.fail("secrets", f"secret requests are off: {exc}")
+            return
+        log.info("Secret requests are sealed; this instance's key is %s", identity.fingerprint)
+        self.secrets = SecretRequests(self.runtime.store, show, identity)
+        if stale := self.secrets.cancel_stale():
+            log.info("Cancelled %d secret request(s) left pending by the last stop", stale)
+
     async def start(self) -> None:
         """Start the features (in their order), the runtime's loops and the servers.
 
@@ -263,9 +278,7 @@ class ClaubCore:
         self._started_at, self._started_mono = time.time(), time.monotonic()
         show_secret = next((c.show_secret for c in self._connectors if c.show_secret is not None), None)
         if show_secret is not None:
-            self.secrets = SecretRequests(self.runtime.store, show_secret)
-            if stale := self.secrets.cancel_stale():
-                log.info("Cancelled %d secret request(s) left pending by the last stop", stale)
+            self._start_secrets(show_secret)
         if self.integrity is not None:
             problems = integrity_summary(self.integrity)
             if problems:

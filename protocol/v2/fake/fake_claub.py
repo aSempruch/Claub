@@ -30,9 +30,16 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from aiohttp import WSCloseCode, WSMsgType, web
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 53}
+PROTOCOL = {"major": 2, "minor": 54}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_PINNED_MODELS = ("opus", "sonnet", "gemini-4-neon")
 # How long a call outlives its audio socket closing without a hangup.
@@ -3254,20 +3261,60 @@ def _secret_state(s, rec: dict) -> dict:
     msg = s.messages[rec["message_id"]]
     secret = msg["secret"]
     if secret["state"] == "pending" and s.now() >= secret["expires_at"]:
-        msg["secret"] = {**secret, "state": "expired"}
+        msg["secret"] = {**{k: v for k, v in secret.items() if k != "seal"}, "state": "expired"}
         s.stamp(msg)
     return msg["secret"]
 
 
+# Sealed secrets (2.54; README, "Sealed secrets"). The identity is fixed and public, as the fake's is no secret: a
+# client that keeps its local storage across runs of the fake keeps trusting it. `other_identity` in `/_test/secret`
+# signs with another one, as a server whose key changed does.
+_IDENTITY = ec.derive_private_key(0xC1A0B, ec.SECP256R1())
+_OTHER_IDENTITY = ec.derive_private_key(0xC1A0C, ec.SECP256R1())
+
+
+def _b64url(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def _unb64url(text: str) -> bytes:
+    return base64.b64decode(text + "=" * (-len(text) % 4), altchars=b"-_", validate=True)
+
+
+def _point(key: ec.EllipticCurvePrivateKey) -> str:
+    return _b64url(key.public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint))
+
+
+def _seal_for(identity: ec.EllipticCurvePrivateKey, private: ec.EllipticCurvePrivateKey,
+              sid: str, label: str, reason: str) -> dict:
+    key = _point(private)
+    text = f"claub-secret-v1\n{sid}\n{label}\n{reason}\n{key}"
+    r, s = decode_dss_signature(identity.sign(text.encode(), ec.ECDSA(hashes.SHA256())))
+    return {"key": key, "identity": _point(identity), "signature": _b64url(r.to_bytes(32, "big") + s.to_bytes(32, "big"))}
+
+
+def _open_sealed(rec: dict, sid: str, sealed: Any) -> str:
+    try:
+        peer = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), _unb64url(sealed["key"]))
+        info = f"claub-secret-v1\n{sid}\n{_point(rec['private'])}\n{sealed['key']}".encode()
+        okm = HKDF(hashes.SHA256(), 44, None, info).derive(rec["private"].exchange(ec.ECDH(), peer))
+        padded = AESGCM(okm[:32]).decrypt(okm[32:], _unb64url(sealed["box"]), sid.encode())
+        value = padded[:padded.rindex(b"\x80")].decode()
+    except (InvalidTag, ValueError, KeyError, TypeError):
+        raise Refusal(400, "bad_request", "The value could not be opened: it was not sealed for this request.") from None
+    if not value or len(value) > 4096:
+        raise Refusal(400, "bad_request", "The value must be 1 to 4096 characters.")
+    return value
+
+
 async def answer_secret(request: web.Request) -> web.Response:
-    """`POST /secrets/{id}` (2.18): the user's answer; null skips."""
+    """`POST /secrets/{id}` (2.18, sealed since 2.54): the user's answer; without `sealed` it is a skip."""
     s = S(request)
     body = await body_of(request)
     if "value" not in body:
         raise Refusal(400, "bad_request", "value is required (null skips the request)")
-    value = body["value"]
-    if value is not None and (not isinstance(value, str) or not value or len(value) > 4096):
-        raise Refusal(400, "bad_request", "value must be 1 to 4096 characters, or null to skip")
+    if body["value"] is not None:
+        raise Refusal(400, "sealing_required", "This version sends passwords unencrypted. Update or reload the app.")
     rec = s.secrets.get(request.match_info["id"])
     if rec is None:
         raise Refusal(404, "not_found", "There is no such secret request.")
@@ -3275,7 +3322,10 @@ async def answer_secret(request: web.Request) -> web.Response:
     if secret["state"] != "pending":
         raise Refusal(409, "secret_closed", "This request is no longer waiting for an answer.",
                       {"state": secret["state"]})
+    sealed = body.get("sealed")
+    value = None if sealed is None else _open_sealed(rec, request.match_info["id"], sealed)
     msg = s.messages[rec["message_id"]]
+    secret = {k: v for k, v in secret.items() if k != "seal"}
     msg["secret"] = {**secret, "state": "provided" if value is not None else "skipped"}
     rec["value"] = value
     s.stamp(msg)
@@ -3292,10 +3342,12 @@ async def t_secret(request: web.Request) -> web.Response:
         raise Refusal(400, "bad_request", "label and reason are strings, timeout_s a number")
     sid = f"sec_{len(s.secrets) + 1}"
     msg = s.add_message(c, "notice", f"🔒 Asks for: {label}", kind="secret")
+    private = ec.generate_private_key(ec.SECP256R1())
+    identity = _OTHER_IDENTITY if body.get("other_identity") else _IDENTITY
     msg["secret"] = {"id": sid, "label": label, "reason": reason, "state": "pending",
-                     "expires_at": s.now() + float(timeout)}
+                     "expires_at": s.now() + float(timeout), "seal": _seal_for(identity, private, sid, label, reason)}
     s.stamp(msg)
-    s.secrets[sid] = {"message_id": msg["id"], "value": None}
+    s.secrets[sid] = {"message_id": msg["id"], "value": None, "private": private}
     return ok({"secret": msg["secret"], "message_id": msg["id"], "value": None})
 
 

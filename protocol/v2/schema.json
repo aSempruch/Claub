@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 53
+    "minor": 54
   },
   "$defs": {
     "Step": {
@@ -378,6 +378,30 @@
         "cancelled"
       ],
       "x-unknown": "expired"
+    },
+    "SecretSeal": {
+      "description": "What a client needs to seal the answer to a `SecretRequest`, so that only Claub can read it (README, \"Sealed secrets\"). Keys are uncompressed P-256 points and everything is base64url without padding. Check `signature` and that `identity` is the one this server had before; never send a value otherwise. Added in 2.54.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "The request's one-time public key: the value is sealed to it.",
+          "type": "string"
+        },
+        "identity": {
+          "description": "The server's lasting public key. Remember it at the first answer, and ask the user before accepting another.",
+          "type": "string"
+        },
+        "signature": {
+          "description": "ECDSA P-256 SHA-256 by `identity` over the request's id, label, reason and `key`, as r and s of 32 bytes each.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "identity",
+        "signature"
+      ],
+      "additionalProperties": false
     },
     "ScriptOutcome": {
       "description": "How a scripted turn ends (`/_test/script`).",
@@ -1316,6 +1340,9 @@
         "expires_at": {
           "description": "When a pending request expires.",
           "type": "number"
+        },
+        "seal": {
+          "$ref": "#/$defs/SecretSeal"
         }
       },
       "required": [
@@ -1324,6 +1351,25 @@
         "reason",
         "state",
         "expires_at"
+      ],
+      "additionalProperties": false
+    },
+    "SealedSecret": {
+      "description": "A secret's value, encrypted on the user's device for one `SecretRequest` (README, \"Sealed secrets\"). Added in 2.54.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "The client's one-time public key: an uncompressed P-256 point, base64url without padding.",
+          "type": "string"
+        },
+        "box": {
+          "description": "The padded value under AES-256-GCM, tag at the end, base64url without padding.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "box"
       ],
       "additionalProperties": false
     },
@@ -3875,14 +3921,18 @@
       "additionalProperties": false
     },
     "AnswerSecretRequest": {
-      "description": "`POST /secrets/{id}` (2.18): the user's answer to a pending `SecretRequest`. `value` is the secret (1 to 4096 characters); null skips the request. 404 `not_found` for an unknown id, 409 `secret_closed` when it is no longer pending (the response's `details.state` says why), 400 `bad_request` for an empty or longer value. The server keeps nothing of the value.",
+      "description": "`POST /secrets/{id}` (2.18): the user's answer to a pending `SecretRequest`. Since 2.54 the value goes in `sealed`, encrypted for this request, and `value` is always null; without `sealed` the request is skipped. 404 `not_found` for an unknown id, 409 `secret_closed` when it is no longer pending (the response's `details.state` says why), 400 `sealing_required` for a `value` in the clear, 400 `bad_request` for one that cannot be opened or is not 1 to 4096 characters. The server keeps nothing of the value.",
       "type": "object",
       "properties": {
         "value": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "Null. Until 2.54 it was the secret itself, which the server no longer takes."
+        },
+        "sealed": {
+          "$ref": "#/$defs/SealedSecret"
         }
       },
       "required": [
@@ -5032,6 +5082,10 @@
         "timeout_s": {
           "description": "Default 600.",
           "type": "number"
+        },
+        "other_identity": {
+          "description": "Since 2.54: sign the request with another identity key, as a server whose key changed does.",
+          "type": "boolean"
         }
       },
       "required": [

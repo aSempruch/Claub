@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SecretRequest } from "@protocol";
+import { SealError, keyChanged, sealSecret, trustKey } from "../src/model/sealing.ts";
 import { Api, ApiError, NetworkError } from "../src/data/api.ts";
 import { NoPersistence, type Persistence } from "../src/data/db.ts";
 import { Store } from "../src/data/store.ts";
@@ -9,6 +10,18 @@ import { message } from "./fixtures.ts";
 
 const request = (extra: Partial<SecretRequest> = {}): SecretRequest =>
   ({ id: "sec_1", label: "GitHub token", reason: "To push the release", state: "pending", expires_at: 2000, ...extra });
+const b64url = (raw: ArrayBuffer) => Buffer.from(raw).toString("base64url");
+
+/** A pending request with a real seal, from a server key of its own. */
+async function sealable(): Promise<SecretRequest> {
+  const { subtle } = crypto;
+  const identity = await subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const once = await subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+  const r = request(), key = b64url(await subtle.exportKey("raw", once.publicKey));
+  const signed = new TextEncoder().encode(["claub-secret-v1", r.id, r.label, r.reason, key].join("\n"));
+  const signature = b64url(await subtle.sign({ name: "ECDSA", hash: "SHA-256" }, identity.privateKey, signed));
+  return { ...r, seal: { key, identity: b64url(await subtle.exportKey("raw", identity.publicKey)), signature } };
+}
 const notice = (secret: SecretRequest | null) =>
   message("m1", "c1", 1, { role: "notice", kind: "secret", text: "🔒 Asks for: GitHub token", secret });
 
@@ -92,10 +105,11 @@ describe("answering a secret request", () => {
   }
 
   it("posts the value once and keeps it nowhere", async () => {
-    const r = rig((body) => ({ status: 200, body: { secret: request({ state: body.value === null ? "skipped" : "provided" }) } }));
-    const got = await r.requests.answerSecret("sec_1", "hunter2-very-secret");
+    const r = rig((body) => ({ status: 200, body: { secret: request({ state: body.sealed ? "provided" : "skipped" }) } }));
+    const got = await r.requests.answerSecret(await sealable(), "hunter2-very-secret");
     expect(got.state).toBe("provided");
-    expect(r.calls).toEqual([{ method: "POST", path: "/app/v2/secrets/sec_1", body: { value: "hunter2-very-secret" } }]);
+    expect(r.calls).toEqual([{ method: "POST", path: "/app/v2/secrets/sec_1", body: { value: null, sealed: { key: expect.any(String), box: expect.any(String) } } }]);
+    expect(JSON.stringify(r.calls)).not.toContain("hunter2");
     expect(r.store.outbox).toEqual([]);
     expect(r.store.drafts.size).toBe(0);
     expect(r.written.join("\n")).not.toContain("hunter2");
@@ -103,14 +117,43 @@ describe("answering a secret request", () => {
 
   it("skips with null", async () => {
     const r = rig(() => ({ status: 200, body: { secret: request({ state: "skipped" }) } }));
-    expect((await r.requests.answerSecret("sec_1", null)).state).toBe("skipped");
+    expect((await r.requests.answerSecret(request(), null)).state).toBe("skipped");
     expect(r.calls[0].body).toEqual({ value: null });
   });
 
   it("fails with the server's reason when the request is closed", async () => {
     const r = rig(() => ({ status: 409, body: { error: "secret_closed", message: "no longer waiting", details: { state: "expired" } } }));
-    const e = await r.requests.answerSecret("sec_1", "x").catch((e) => e);
+    const e = await r.requests.answerSecret(await sealable(), "x").catch((e) => e);
     expect(e).toBeInstanceOf(ApiError);
     expect(answerFailure(e).closed).toBe("expired");
+  });
+});
+
+describe("sealing", () => {
+  it("sends nothing without a key, or with one Claub's key does not vouch for", async () => {
+    await expect(sealSecret(request(), "x")).rejects.toThrow(SealError);
+    const good = await sealable();
+    await expect(sealSecret({ ...good, label: "Another bank" }, "x")).rejects.toThrow(/not Claub's/);
+    await expect(sealSecret({ ...good, seal: { ...good.seal!, key: (await sealable()).seal!.key } }, "x")).rejects.toThrow(/not Claub's/);
+  });
+
+  it("hides the value's length", async () => {
+    const r = await sealable();
+    expect((await sealSecret(r, "1234")).box.length).toBe((await sealSecret(r, "x".repeat(200))).box.length);
+  });
+
+  it("stops at a changed server key until it is trusted", async () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v) });
+    try {
+      await sealSecret(await sealable(), "x");
+      const other = await sealable();
+      expect(keyChanged(other)).toBe(true);
+      await expect(sealSecret(other, "x")).rejects.toThrow(/changed/);
+      trustKey(other.seal!.identity);
+      await sealSecret(other, "x");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

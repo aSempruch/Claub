@@ -11,6 +11,7 @@ import pytest
 from claude_assistant.archive import ArchiveRegistry
 from claude_assistant.reach import ReachStore, Step
 from claude_assistant.secret_requests import SecretRequests
+from claude_assistant.secret_sealing import SecretIdentity
 from claude_assistant.store import (
     DecryptionError, LockedError, MissingKeyError, PrivateCipher, Store, load_cipher_from_env,
 )
@@ -124,7 +125,7 @@ def test_all_private_tables_encrypted_on_disk_and_transparent_through_store(tmp_
         m_sec = store.messages.record(conv.id, "notice", "chat", shown="Need bank password", notice="secret", secret=secret_json)
         assert [m.id for m in store.messages.pending_secrets()] == [m_sec.id]
         assert store.messages.secret_state("sec1") == "pending"
-        sr = SecretRequests(store, show=lambda *a, **k: None)
+        sr = SecretRequests(store, show=lambda *a, **k: None, identity=SecretIdentity.load(tmp_path))
         closed = sr._close(m_sec.id, "provided")
         assert closed is not None and json.loads(closed.secret)["state"] == "provided"
         assert store.messages.secret_state("sec1") == "provided"

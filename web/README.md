@@ -244,13 +244,16 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   spellcheck, hints for password managers to ignore it) with an eye to show it, Save (or Enter) and Skip.
   Its `secret` notice, at its place in the list, is one line: the label and "waiting · answer below"
   (a click takes the keys to the card's field). The field is uncontrolled: its value is read
-  when it is sent (`POST /secrets/{id}`, `Requests.answerSecret`) and the field is emptied at once; it never
+  when it is sent (`POST /secrets/{id}`, `Requests.answerSecret`), encrypted in the page for Claub's process
+  (2.54, `src/model/sealing.ts`; the protocol's README has the scheme), and the field is emptied at once; it never
   goes to state, the drafts, the outbox, the local copy or a log, and there is no `<form>`, so the
   browser offers no password save. Keys typed there are text, not commands (`isTyping`); Esc leaves the
   field. A docked card for a new request takes the keys when the message box is empty and nothing else
   has them (not on a phone). Answered (here or elsewhere), skipped, expired (its `expires_at` passed,
   before the server says so) or cancelled, the card leaves the dock and the line says the label and
-  Entered, Skipped, Expired or Cancelled; a 409 `secret_closed` shows the state the server gave. Rules:
+  Entered, Skipped, Expired or Cancelled; a 409 `secret_closed` shows the state the server gave. The browser remembers the
+  server key it first sealed to (`claub.secretKey` in localStorage); under another one the card shows both
+  fingerprints and takes nothing until "Trust new key". Rules:
   `src/model/secret.ts`, UI `src/ui/Secret.tsx` (`SecretDock`, `SecretLine`); tests
   `tests/secret.test.ts`, `e2e/secret.spec.ts`, `e2e/phone.spec.ts` (the fake's `POST /_test/secret`,
   `GET /_test/secret/{id}`).

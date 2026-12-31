@@ -13,7 +13,8 @@ from claude_assistant import phone_calls, phone_transfer
 from claude_assistant.features import Phone, default_features
 from claude_assistant.phone_calls import Line, LiveApi, PhoneCalls, PhoneError, as_text, dialable, hide, turns_of
 from claude_assistant.secret_requests import SecretRequests
-from tests.fakes import V2Harness, v2_valid
+from claude_assistant.secret_sealing import SecretIdentity
+from tests.fakes import V2Harness, sealed, v2_valid
 
 LINE = {"openai_api_key": "sk-x", "sip_url": "sips:trunk.example.com:5061", "sip_username": "u", "sip_password": "p",
         "number": "+12125550100", "owner": "Alan", "owner_number": "+12125550199",
@@ -322,7 +323,7 @@ def test_a_secret_is_hidden_however_it_is_said(said) -> None:
 
 
 def test_a_secret_goes_to_the_call_and_nowhere_else(h) -> None:
-    h.core.secrets = SecretRequests(h.store, h.app.show_secret)
+    h.core.secrets = SecretRequests(h.store, h.app.show_secret, SecretIdentity.load(h.store.path.parent))
     cid, call = _on_the_line(h)
 
     async def ask():
@@ -331,7 +332,8 @@ def test_a_secret_goes_to_the_call_and_nowhere_else(h) -> None:
     request = _wait(h, lambda: h.core.secrets._waiting and next(iter(h.core.secrets._waiting)))
 
     async def answer():
-        h.core.secrets.answer(request, "482059")
+        shown = json.loads(h.store.messages.pending_secrets()[-1].secret)
+        h.core.secrets.answer(request, sealed(shown, "482059")["sealed"])
     h.run(answer)
     _wait(h, lambda: any("482059" in e.get("content", "") for e in h.api.sent))
     _event(h, _heard("4 8 2 0 5 9", 9000, "output"), *_tool("ask", question="They reject 482059, now what?"))

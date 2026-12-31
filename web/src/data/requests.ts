@@ -1,10 +1,12 @@
 // On-demand REST queries and resource operations the screens perform against Claub.
 import type {
+  AnswerSecretRequest,
   BackgroundView, Conversation, LogEntry, ModelOption, PatchConversationRequest, PatchSettingsRequest, Pin, PinKind, ReminderAction,
   SecretRequest, SubagentTranscript, Topic, TopicSettings,
 } from "@protocol";
 import { Api, ApiError, NetworkError, uuid, type TextAnswer } from "./api.ts";
 import type { ClaubLink } from "../model/links.ts";
+import { sealSecret } from "../model/sealing.ts";
 import type { Store } from "./store.ts";
 
 const PAGE = 50;
@@ -149,10 +151,12 @@ export class Requests {
 
   /**
    * `POST /secrets/{id}` (2.18): the value a secret request asked for, or null to skip it. The value goes
-   * in this one request and nowhere else: not the outbox, the drafts or the local copy.
+   * in this one request, encrypted here (`sealSecret`), and nowhere else: not the outbox, the drafts or the
+   * local copy.
    */
-  async answerSecret(id: string, value: string | null): Promise<SecretRequest> {
-    return (await this.api.post(`/secrets/${encodeURIComponent(id)}`, "AnswerSecretResponse", { value })).secret;
+  async answerSecret(request: SecretRequest, value: string | null): Promise<SecretRequest> {
+    const body: AnswerSecretRequest = value === null ? { value: null } : { value: null, sealed: await sealSecret(request, value) };
+    return (await this.api.post(`/secrets/${encodeURIComponent(request.id)}`, "AnswerSecretResponse", body)).secret;
   }
 
   async togglePin(kind: PinKind, id: string): Promise<boolean> {

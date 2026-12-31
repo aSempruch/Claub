@@ -30,6 +30,30 @@ is optional** (not in `required`): an older server does not send it, and a requi
 it lacks would fail the newer client's decode. A removal or a change of meaning is a new
 major version on a new path.
 
+## Sealed secrets
+
+The value a user gives a `SecretRequest` (2.54) is encrypted on the device, so only Claub's own process
+reads it: not a CDN or tunnel that ends TLS, not a proxy, not the LAN. The scheme is `claub-secret-v1`.
+Every binary field is base64url without padding; keys are uncompressed P-256 points (65 bytes); `‖` joins
+bytes and `\n` is one newline.
+
+1. **Check.** `seal.signature` must be `seal.identity`'s ECDSA P-256 SHA-256 signature (r and s, 32 bytes
+   each) of `claub-secret-v1\n<id>\n<label>\n<reason>\n<seal.key>`, in UTF-8, the fields as they are in the
+   JSON. Neither text has a newline. No `seal`, or a signature that does not verify: send nothing.
+2. **Trust.** Keep `seal.identity` per server at the first answer. When a later request names another, send
+   nothing until the user accepts the new one; show both fingerprints (the first 16 hex digits of the
+   SHA-256 of the 65 bytes, in fours). The server logs its own at each start.
+3. **Seal.** Make a fresh P-256 key pair. Z is the ECDH secret with `seal.key` (32 bytes). OKM is
+   HKDF-SHA256 of Z, no salt, info `claub-secret-v1\n<id>\n<seal.key>\n<your public key>`, 44 bytes: the
+   AES-256-GCM key (32), then the nonce (12). The plaintext is the value in UTF-8 ‖ `0x80` ‖ zeros up to a
+   multiple of 256, so its length does not show; the additional data is `<id>`. `sealed` is
+   `{key: your public key, box: ciphertext ‖ tag}`.
+
+The server makes a new `seal.key` for each request and keeps its private half in memory only, so recorded
+traffic cannot be opened later. The limits: the first answer trusts the key it is given, and the web app's
+own code comes through the same path, so whoever can change that code can read what is typed into it. An
+installed app does not have that weakness.
+
 ## The subset
 
 `generate.py` accepts only these, and refuses anything else with the place it found it:

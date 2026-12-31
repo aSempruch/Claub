@@ -2,11 +2,13 @@
 // docked above the message box, where it cannot be missed however far the list is scrolled; the notice at
 // its place in the list is one line ("waiting — answer below"), and once the request closes, that line says
 // how it ended and the card is gone. The value is read from the field when it is sent, the field is emptied
-// at once, and it is kept nowhere else: no state, no draft, no outbox, no local copy, no log.
+// at once, and it is kept nowhere else: no state, no draft, no outbox, no local copy, no log. It leaves the page
+// encrypted for Claub (`model/sealing.ts`); when Claub's key is not the one this browser knows, the card asks first.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Message, SecretState } from "@protocol";
 import { isTyping } from "../keys/engine.ts";
 import { SECRET_MAX, SECRET_WORDS, answerFailure, expiresIn, pendingSecrets, secretOf, valueProblem } from "../model/secret.ts";
+import { fingerprint, keyChanged, trustKey, trustedKey } from "../model/sealing.ts";
 import type { App } from "./app.ts";
 import { useTick } from "./hooks.ts";
 import { Eye, EyeOff, Lock } from "./icons.tsx";
@@ -59,6 +61,18 @@ export function SecretDock(props: { app: App; convId: string }) {
   );
 }
 
+/** The fingerprint of a server key, once it is worked out. */
+function useFingerprint(identity: string | null): string | null {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    setText(null);
+    if (identity) void fingerprint(identity).then((f) => { if (current) setText(f); }, () => {});
+    return () => { current = false; };
+  }, [identity]);
+  return text;
+}
+
 function SecretCard(props: { app: App; message: Message; of: number }) {
   const { app, message, of } = props;
   const [busy, setBusy] = useState(false);
@@ -101,7 +115,7 @@ function SecretCard(props: { app: App; message: Message; of: number }) {
     try {
       const sent = value;
       value = null;
-      const got = (await app.requests.answerSecret(s.id, sent)).state;
+      const got = (await app.requests.answerSecret(s, sent)).state;
       if (got !== "pending") close(got, null);
     } catch (e) {
       const failed = answerFailure(e);
@@ -112,6 +126,9 @@ function SecretCard(props: { app: App; message: Message; of: number }) {
     }
   };
   const left = s.expires_at - app.store.serverNow();
+  const changed = keyChanged(s);
+  const key = useFingerprint(s.seal?.identity ?? null);
+  const known = useFingerprint(changed ? trustedKey() : null);
 
   return (
     <div class="secretcard" data-secret="pending" role="group" aria-label={`Secret requested: ${s.label}`}
@@ -124,12 +141,19 @@ function SecretCard(props: { app: App; message: Message; of: number }) {
         <span class="meta expires" title="When the agent stops waiting">{expiresIn(left)}</span>
       </div>
       {s.reason && <div class="reason">{s.reason}</div>}
+      {changed && (
+        <div class="secretkey" role="alert">
+          <span>Claub's encryption key has changed. That is expected only if its data was moved or restored; otherwise
+            someone may be in between, so skip this.</span>
+          <span class="keys">was {known} · now {key}</span>
+        </div>
+      )}
       <div class="secretrow">
         <div class="secretfield">
           <input ref={field} {...(shown ? { type: "text" as const } : { type: "password" as const })} name={`claub-secret-${s.id}`} aria-label={s.label}
             placeholder="Paste or type it" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck={false}
             data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-            maxLength={SECRET_MAX} disabled={busy}
+            maxLength={SECRET_MAX} disabled={busy || changed}
             onInput={(e) => {
               setFilled((e.target as HTMLInputElement).value.length > 0);
               if (error) setError(null);
@@ -151,13 +175,15 @@ function SecretCard(props: { app: App; message: Message; of: number }) {
             {shown ? <EyeOff size={15} /> : <Eye size={15} />}
           </button>
         </div>
-        <button type="button" class="pill primary" disabled={busy || !filled} onClick={() => void answer(false)}>Save</button>
+        {changed
+          ? <button type="button" class="pill" onClick={() => { trustKey(s.seal!.identity); app.redraw(); }}>Trust new key</button>
+          : <button type="button" class="pill primary" disabled={busy || !filled} onClick={() => void answer(false)}>Save</button>}
         <button type="button" class="pill" disabled={busy} onClick={() => void answer(true)}>Skip</button>
       </div>
       <div class="secretnote">
         {error
           ? <span class="error" role="alert">{error}</span>
-          : <span class="meta">{busy ? "Sending…" : "Goes straight to the tool that needs it; the agent never sees it."}</span>}
+          : <span class="meta">{busy ? "Sending…" : <>Encrypted here for Claub{key && <> (key {key})</>}; the agent never sees it.</>}</span>}
       </div>
     </div>
   );

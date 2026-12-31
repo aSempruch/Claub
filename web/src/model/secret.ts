@@ -2,6 +2,7 @@
 // that needs it. These are the card's rules; the value itself never passes through here.
 import type { Message, SecretRequest, SecretState } from "@protocol";
 import { ApiError, NetworkError } from "../data/api.ts";
+import { SealError } from "./sealing.ts";
 
 /** What a closed request's line says after the label. */
 export const SECRET_WORDS: Record<SecretState, string> = {
@@ -55,6 +56,7 @@ export function answerFailure(e: unknown): { closed: SecretState | null; text: s
     if (e.status === 400) return { closed: null, text: e.message };
     return { closed: null, text: e.transient ? "Not sent. Try again." : e.message };
   }
+  if (e instanceof SealError) return { closed: null, text: e.message };
   if (e instanceof NetworkError) return { closed: null, text: "Offline. Not sent; try again." };
   return { closed: null, text: "Not sent. Try again." };
 }
