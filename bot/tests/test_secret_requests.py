@@ -28,10 +28,13 @@ def _notices(h, cid: str) -> list[dict]:
 
 
 async def _until_pending(h, cid: str) -> dict:
+    """The waiting request as an app receives it, so answering it needs everything the wire has to carry."""
     for _ in range(200):
-        rows = h.store.messages.pending_secrets()
-        if rows:
-            return json.loads(rows[-1].secret)
+        if h.store.messages.pending_secrets():
+            for notice in reversed(await asyncio.to_thread(_notices, h, cid)):
+                if notice["secret"]["state"] == "pending":
+                    v2_valid("Message", notice)
+                    return notice["secret"]
         await asyncio.sleep(0.01)
     raise AssertionError("no request was shown")
 

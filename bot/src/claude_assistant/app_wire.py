@@ -79,8 +79,10 @@ def _secret_json(m: Message) -> dict | None:
         return None
     try:
         s = json.loads(m.secret)
-        return {"id": str(s["id"]), "label": str(s["label"]), "reason": str(s.get("reason") or ""),
+        wire = {"id": str(s["id"]), "label": str(s["label"]), "reason": str(s.get("reason") or ""),
                 "state": str(s["state"]), "expires_at": float(s["expires_at"])}
+        # What an app encrypts the answer with (2.54), only while the request waits.
+        return {**wire, "seal": s["seal"]} if s.get("seal") else wire
     except (ValueError, KeyError, TypeError):
         return None
 
