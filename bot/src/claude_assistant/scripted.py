@@ -75,7 +75,7 @@ class ScriptedProcess:
         self.on_title = None
         self._inputs: list[str] | None = None
         self._steered: list[str] = []
-        self._on_taken: list[Callable[[], None]] = []
+        self._on_taken: list[Callable[[bool], None]] = []
         self._interrupted: asyncio.Event | None = None
 
     @property
@@ -120,11 +120,11 @@ class ScriptedProcess:
         if not steered and self.busy:
             taken, self._on_taken = self._on_taken, []
             for on_taken in taken:
-                on_taken()
+                on_taken(False)
         if self.on_steers is not None:
             self.on_steers()
 
-    async def steer(self, content: str, on_taken: Callable[[], None] | None = None) -> bool:
+    async def steer(self, content: str, on_taken: Callable[[bool], None] | None = None) -> bool:
         if self._inputs is None:
             return False
         self._inputs.append(content)

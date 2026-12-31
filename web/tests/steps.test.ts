@@ -8,6 +8,12 @@ function item(id: string, at: number): ActivityItem {
 }
 
 describe("steered messages among a turn's steps", () => {
+  it("orders an ACP receipt by acceptance and keeps the next queued message held", () => {
+    const receipt = message("m2", "c1", 2, {role: "user", steered: true, turn_id: "u1", at: 5, accepted_at: 15});
+    const queued = message("m3", "c1", 3, {role: "user", turn_id: "u2"});
+    expect(withSteers([item("a", 10), item("b", 20)], [receipt])[1].kind).toBe("steer");
+    expect(heldMessages([receipt, queued], conversation("c1", "main", {run: "running", turn_id: "u1", waiting: 1}))).toEqual([queued]);
+  });
   it("go before the first step that came after them", () => {
     const steer = message("m2", "c1", 2, { role: "user", steered: true, turn_id: "u1", at: 15 });
     const entries = withSteers([item("a", 10), item("b", 20), item("c", 30)], [steer]);

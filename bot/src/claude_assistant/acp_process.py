@@ -46,7 +46,7 @@ from .remote import Remote, redact_secrets, remote_command, ssh_env
 from .local_llm import progressing as local_progressing
 from .local_llm import stall_cause
 from .secret_requests import waiting as secret_waiting
-from .turn_events import Narration, OnEvent, TextDelta, ToolDone, ToolUse, TurnResult
+from .turn_events import Compaction, Narration, OnEvent, TextDelta, Thinking, ToolDone, ToolUse, TurnResult
 
 log = logging.getLogger(__name__)
 
@@ -175,6 +175,9 @@ class _AcpTurn:
     def feed(self, msg: AcpUpdate) -> None:
         upd = msg.update
         kind = msg.kind
+        if kind == "agent_thought_chunk":
+            _emit(self.on_event, Thinking())
+            return
         if kind == "agent_message_chunk":
             content = upd.get("content")
             if isinstance(content, Mapping) and content.get("type") == "text":
@@ -206,6 +209,8 @@ class _AcpTurn:
                     _emit(self.on_event, ToolDone(call_id))
         elif kind == "compaction_update":
             status = upd.get("status")
+            if status != self.compaction_status and isinstance(status, str):
+                _emit(self.on_event, Compaction(status))
             self.compaction_status = status if isinstance(status, str) else None
             err = upd.get("error")
             self.compaction_error = err.strip() if isinstance(err, str) and err.strip() else None
@@ -884,7 +889,7 @@ class AcpAgentProcess:
         client: AcpClient,
         session_id: str,
         content: str,
-        on_taken: Callable[[], None] | None,
+        on_taken: Callable[[bool], None] | None,
     ) -> bool:
         """Steer by sending a new ``session/prompt`` while one is open (e.g. ``agy acp >= 1.5.0``).
 
@@ -928,10 +933,10 @@ class AcpAgentProcess:
             log.info("Steered message into running turn via session/prompt (backend=%s, agent=%s, len=%d)",
                      self.backend, self.agent_name, len(content))
             if on_taken is not None:
-                on_taken()
+                on_taken(True)
             return True
 
-    async def steer(self, content: str, on_taken: Callable[[], None] | None = None) -> bool:
+    async def steer(self, content: str, on_taken: Callable[[bool], None] | None = None) -> bool:
         """Add a message to the running chat turn through ``_session/steering`` or mid-turn ``session/prompt``.
 
         The backend takes it in at its next step (after the running tool call), in the same turn, so the turn's reply
@@ -962,8 +967,8 @@ class AcpAgentProcess:
             return False
         log.info("Steered message into running turn (backend=%s, agent=%s, len=%d)",
                  self.backend, self.agent_name, len(content))
-        if on_taken is not None:  # ACP never says when it lands: accepted is taken in
-            on_taken()
+        if on_taken is not None:  # ACP confirms acceptance only
+            on_taken(True)
         return True
 
     def discard_private_files(self) -> None:

@@ -259,3 +259,42 @@ def test_a_part_of_the_reply_is_a_step_while_the_turn_runs_and_not_after() -> No
     live.show(TextDelta("Second."))
     assert frames[-1]["text"] == "Second."
     assert [i["kind"] for i in json.loads(live.close())["items"]] == ["tool"]
+
+
+@pytest.mark.asyncio
+async def test_compaction_status_replays_and_leaves_a_step():
+    from unittest.mock import Mock
+    from claude_assistant.app_activity import LiveTurn
+    from claude_assistant.turn_events import Compaction
+
+    live = LiveTurn(Mock(), "c_1")
+    live.turn(1)
+    live.show(Compaction("in_progress"))
+    assert live.status_frame()["status"] == "Compacting context…"
+    live.show(Compaction("completed"))
+    assert live.status_frame()["status"] is None
+    assert "Context compacted" in live.close()
+
+
+@pytest.mark.asyncio
+async def test_acp_thought_and_automatic_compaction():
+    from unittest.mock import Mock
+    from claude_assistant.acp_client import AcpUpdate
+    from claude_assistant.acp_process import _AcpTurn
+    from claude_assistant.app_activity import LiveTurn
+
+    live = LiveTurn(Mock(), "c_1")
+    live.turn(1)
+    turn = _AcpTurn(Mock(), live.show)
+
+    def update(kind, **values):
+        turn.feed(AcpUpdate("session/update", {"update": {"sessionUpdate": kind, **values}}))
+
+    update("agent_thought_chunk", content={"type": "text", "text": "private"})
+    assert live.status_frame()["status"] == "Thinking…"
+    update("compaction_update", status="in_progress")
+    assert live.status_frame()["status"] == "Compacting context…"
+    update("compaction_update", status="completed")
+    assert live.status_frame()["status"] is None
+    assert live.items[-1]["compaction"] == "completed"
+    assert "private" not in live.close()

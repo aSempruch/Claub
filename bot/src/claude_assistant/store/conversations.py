@@ -786,9 +786,12 @@ class Conversations:
                 if cid not in pending or at < pending[cid][1]:
                     pending[cid] = (kind, at)
             turns: dict[str, tuple[int, float]] = {}
-            for cid, turn, started in self._db.all(
-                f"SELECT conversation_id, id, coalesce(started_at, queued_at) FROM turns WHERE conversation_id IN ({marks})"
+            compaction: dict[str, str] = {}
+            for cid, turn, started, kind, state in self._db.all(
+                f"SELECT conversation_id, id, coalesce(started_at, queued_at), kind, state FROM turns WHERE conversation_id IN ({marks})"
                 " AND state IN ('queued', 'running') ORDER BY state = 'running', id DESC", args):
+                if kind == "compact":
+                    compaction[cid] = state
                 turns[cid] = (turn, started)  # the last one written wins: a running turn, else the oldest queued
             for cid, row in base.items():
                 mark = row["read_through"] or 0
@@ -796,6 +799,7 @@ class Conversations:
                     unread=int(unread.get(cid, 0)), user_wrote=cid in wrote, open_reminder=cid in reminders,
                     failed_after_mark=outcome.get(cid) in failures and outcome[cid] > mark,
                     pending=pending.get(cid), topic_open=row["topic_state"] == "open", pinned=cid in pinned,
+                    compaction=compaction.get(cid),
                     turn_id=turns[cid][0] if cid in turns else None,
                     turn_started_at=turns[cid][1] if cid in turns else None, last_message_id=last.get(cid),
                 )

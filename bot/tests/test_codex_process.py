@@ -289,7 +289,9 @@ async def _steer_into_turn(proc: CodexProcess, *, steerable: bool, message: str)
 
     turn = asyncio.create_task(proc.send_message("go", raw=True, steerable=steerable))
     await _turn_running(proc)
-    took = await proc.steer(message)
+    receipts = []
+    took = await proc.steer(message, receipts.append)
+    assert receipts == ([True] if took else [])
     await proc._client.notify("end_turn_now", {})
     return took, (await turn).text
 

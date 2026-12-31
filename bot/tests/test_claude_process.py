@@ -905,7 +905,7 @@ class TestSteer:
         turn = asyncio.create_task(proc.send_message("work", steerable=True))
         await asyncio.sleep(0)
         taken = []
-        assert await proc.steer("change of plan", lambda: taken.append(proc.steers_waiting))
+        assert await proc.steer("change of plan", lambda accepted: taken.append(proc.steers_waiting))
         assert not taken  # written, not read yet
         assert (await asyncio.wait_for(turn, 1)).text == "steered"
         assert taken == [0]
@@ -931,7 +931,7 @@ class TestSteer:
         events = []
         turn = asyncio.create_task(proc.send_message("work", steerable=True, on_event=events.append))
         await asyncio.sleep(0)
-        assert await proc.steer("one more thing", lambda: events.append("taken"))
+        assert await proc.steer("one more thing", lambda accepted: events.append("taken"))
         assert (await asyncio.wait_for(turn, 1)).text == "first\n\nsecond"
         assert not proc.busy
         assert not proc._unconsumed_steers

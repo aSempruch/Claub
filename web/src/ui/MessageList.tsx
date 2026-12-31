@@ -59,7 +59,7 @@ function MessageRow(props: { app: App; row: ConvRow; n: Numbering }) {
   const when = <span class="when meta">{stamp(m.at, now, app.store.skew)}</span>;
   let body;
   if (m.role === "user") {
-    body = <div class="bubblewrap">{(m.text || !m.attachments.length) && <div class="bubble">{m.text}</div>}{m.steered && <div class="sendstate">joined the running turn</div>}</div>;
+    body = <div class="bubblewrap">{(m.text || !m.attachments.length) && <div class="bubble">{m.text}</div>}{m.steered && <div class="sendstate">{m.accepted_at != null ? "accepted by backend" : "joined the running turn"}</div>}</div>;
   } else if (m.kind === "activity") {
     body = <ActivityFold app={app} message={m} />;
   } else if (m.kind === "failure") {

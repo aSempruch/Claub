@@ -726,7 +726,9 @@ CREATE TRIGGER notes_au AFTER UPDATE OF heading, text ON notes BEGIN
 END;
 """
 
+_V30 = "ALTER TABLE messages ADD COLUMN accepted_at REAL;"
+
 MIGRATIONS: tuple[str, ...] = (
     _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13, _V14, _V15, _V16, _V17, _V18, _V19, _V20, _V21, _V22, _V23,
-    _V24, _V25, _V26, _V27, _V28, _V29,
+    _V24, _V25, _V26, _V27, _V28, _V29, _V30,
 )

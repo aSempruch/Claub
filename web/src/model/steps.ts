@@ -6,8 +6,8 @@ import type { LiveTurn } from "../data/store.ts";
 
 export type StepEntry = { kind: "item"; item: ActivityItem; index: number } | { kind: "steer"; message: Message };
 
-/** When a steered message joined its turn: when the agent read it, else (one from before 2.52) when it was sent. */
-const joinedAt = (m: Message) => m.taken_at ?? m.at;
+/** Prefer confirmed reads, then backend acceptance, then the original send time. */
+const joinedAt = (m: Message) => m.taken_at ?? m.accepted_at ?? m.at;
 
 /** The items in order, each steered message before the first item that came after the agent read it, or last. */
 export function withSteers(items: ActivityItem[], steers: Message[]): StepEntry[] {
@@ -35,7 +35,7 @@ export function heldMessages(messages: Message[], conv: Conversation | undefined
   if (conv?.run !== "running" || conv.turn_id === null) return [];
   const mine = messages.filter((m) => m.role === "user");
   const waiting = conv.waiting ?? 0;
-  const steers = waiting ? mine.filter((m) => m.steered && m.turn_id === conv.turn_id && (m.taken_at ?? null) === null) : [];
+  const steers = waiting ? mine.filter((m) => m.steered && m.accepted_at == null && m.turn_id === conv.turn_id && (m.taken_at ?? null) === null) : [];
   const behind = Math.max(0, waiting - steers.length);
   const others = mine.filter((m) => !m.steered && m.turn_id !== conv.turn_id);
   const queued = behind ? others.filter((m) => m.turn_id !== null).slice(-behind) : [];

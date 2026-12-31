@@ -1271,7 +1271,7 @@ export class App {
         const conv = this.targetConv(ctx);
         if (conv) this.run(async () => {
           await requests.compactConversation(conv.id);
-          this.say("Compacting: a divider marks it in the conversation once done.");
+          this.say("Compaction requested.");
         });
         return;
       }

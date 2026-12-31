@@ -36,7 +36,7 @@ from claude_assistant.store.topics import PALETTE, Sourced, Topic, machine_mcp_n
 from claude_assistant.subagents import card_json
 
 API = "/app/v2"
-PROTOCOL = {"major": 2, "minor": 52}
+PROTOCOL = {"major": 2, "minor": 53}
 # Upload limits (the app connector enforces them).
 LIMITS = {"upload_bytes": 20 * 1024 * 1024, "message_files": 100, "message_bytes": 100 * 20 * 1024 * 1024}
 # Origins on the wire; the store's ``agent`` and ``api`` (old archives) show as chat.
@@ -253,6 +253,7 @@ class Wire:
             "secret": _secret_json(m),
             "subagent": _subagent_json(m),
             "taken_at": m.taken_at,
+            **({"accepted_at": m.accepted_at} if m.accepted_at is not None else {}),
         }
 
     # --- Conversations ---
@@ -268,6 +269,7 @@ class Wire:
             "run": run, "turn_id": turn_wire_id(facts.turn_id),
             "run_started_at": facts.turn_started_at if run != "idle" else None,
             # The user's messages its running turn has not taken in yet (2.37): the apps' Send now.
+            **({"compaction": facts.compaction} if facts.compaction else {}),
             "waiting": c.waiting if run == "running" else 0,
             "background_tasks": [{"id": str(t.get("id", "")), "description": str(t.get("description", "")),
                                   "kind": str(t.get("kind", "task")), "started_at": float(t.get("started_at") or 0),

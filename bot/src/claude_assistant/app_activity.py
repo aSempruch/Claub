@@ -30,10 +30,10 @@ from pathlib import Path
 from typing import Any
 
 from claude_assistant.speech import MarkerFilter
-from claude_assistant.steps import KEEP, Steps
-from claude_assistant.turn_events import Narration, ReplyPart, TextDelta, TurnEvent
+from claude_assistant.steps import KEEP, Steps, narration_item
+from claude_assistant.turn_events import Compaction, Narration, ReplyPart, TextDelta, Thinking, TurnEvent
 
-INTERVAL_S = 1.5
+INTERVAL_S = 0.25
 WRITTEN_KEEP = 4000
 
 
@@ -70,8 +70,24 @@ class LiveTurn(Steps):
 
     def show(self, event: TurnEvent) -> None:
         """A turn event: a tool call or narration becomes an item, text a chunk of the reply."""
+        phase = (self.waiting_on or {}).get("phase")
+        if isinstance(event, Thinking):
+            if self.waiting_on is None:
+                self.status({"status": "Thinking…", "phase": "thinking"})
+            return
+        if phase == "thinking" or (phase == "compaction" and isinstance(event, TextDelta)):
+            self.status(None)
         if isinstance(event, TextDelta):
             self.text(event.text)
+        elif isinstance(event, Compaction):
+            if event.status in ("queued", "in_progress"):
+                label = "Compaction queued" if event.status == "queued" else "Compacting context…"
+                self.status({"status": label, "phase": "compaction"})
+            elif event.status in ("completed", "failed", "cancelled"):
+                self.status(None)
+                label = "Context compacted" if event.status == "completed" else f"Compaction {event.status}"
+                self._add({**narration_item(len(self.items) + 1, label), "compaction": event.status})
+                self.flush()
         elif isinstance(event, ReplyPart):
             before = len(self.items)
             super().show(Narration(MarkerFilter().feed(event.text)))
@@ -148,7 +164,10 @@ class LiveTurn(Steps):
     @property
     def summary(self) -> str:
         """A few words for the turn's activity so far (what a stored activity notice shows)."""
-        return summary(self.items)
+        label = next((item["text"] for item in reversed(self.items) if item.get("compaction")), None)
+        if label and not any(item["kind"] == "tool" for item in self.items):
+            return label
+        return f"{label} · {summary(self.items)}" if label else summary(self.items)
 
     def close(self) -> str | None:
         """The turn is over: send what is pending; returns the activity to keep (JSON), None when nothing ran."""

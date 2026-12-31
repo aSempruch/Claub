@@ -383,6 +383,7 @@ def test_compact_runs_compact_and_marks_where_the_summary_starts(h, monkeypatch)
 
     async def send(self, content, **kwargs):
         if content == "/compact":
+            assert h.store.conversations.facts([cid])[cid].compaction == "running"
             self.context_pct = 3.0  # the compact_boundary's reading
         return await plain(self, content, **kwargs)
 
@@ -430,6 +431,10 @@ def test_compact_waits_for_the_running_turn(h) -> None:
     cid = h.post("/conversations", {"topic_id": h.topic(), "client_id": str(uuid.uuid4()), "text": "work"}
                  ).json()["conversation"]["id"]
     assert h.post(f"/conversations/{cid}/compact").status_code == 202
+    deadline = time.monotonic() + 3
+    while h.get(f"/conversations/{cid}").json().get("compaction") != "queued":
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
     shown = [m["text"] if m["kind"] == "text" else m["kind"] for m in _messages_until(h, cid, "compaction")]
     assert shown.index("done") < shown.index("compaction")
 

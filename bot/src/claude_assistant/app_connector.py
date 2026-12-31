@@ -746,9 +746,9 @@ class AppConnector:
             if decided is not None and not decided.done():
                 decided.set_result(steered)
 
-        def on_taken() -> None:
+        def on_taken(accepted_only: bool = False) -> None:
             if message_id is not None:
-                self.store.messages.taken(message_id)
+                self.store.messages.taken(message_id, accepted_only=accepted_only)
 
         def on_start() -> None:
             self._running[conversation_id] = token

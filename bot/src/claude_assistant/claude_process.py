@@ -64,7 +64,7 @@ from .local_llm import stall_cause
 from .steps import KEEP, Steps
 from .task_output import TaskOutput
 from .secret_requests import waiting as secret_waiting
-from .turn_events import Narration, OnEvent, ReplyPart, TextDelta, ToolDone, ToolUse, TurnEvent, TurnResult
+from .turn_events import Compaction, Narration, OnEvent, ReplyPart, TextDelta, Thinking, ToolDone, ToolUse, TurnEvent, TurnResult
 from .usage_limit import LimitWatch
 
 log = logging.getLogger(__name__)
@@ -351,7 +351,7 @@ class _Turn:
     """
 
     def __init__(self, process: AgentProcess, on_event: OnEvent | None = None,
-                 steers: dict[str, Callable[[], None] | None] | None = None) -> None:
+                 steers: dict[str, Callable[[bool], None] | None] | None = None) -> None:
         self.process = process
         self.on_event = on_event
         self.steers = steers if steers is not None else {}
@@ -393,13 +393,16 @@ class _Turn:
             on_taken = self.steers.pop(event.get("uuid"))
             if on_taken is not None:
                 try:
-                    on_taken()
+                    on_taken(False)
                 except Exception:
                     log.exception("Reporting a steered message as taken in failed")
             self.process._steers_changed()
         self.limit.feed(event)
+        if event.get("type") == "system" and event.get("subtype") == "status" and event.get("status") == "compacting":
+            _emit(self.on_event, Compaction("in_progress"))
 
         if event.get("type") == "system" and event.get("subtype") == "compact_boundary":
+            _emit(self.on_event, Compaction("completed"))
             # A /compact turn makes no call after this, so the summary's
             # size is the context; an automatic one mid-turn is followed
             # by calls that report it.
@@ -410,6 +413,8 @@ class _Turn:
             inner = event.get("event") or {}
             if inner.get("type") == "content_block_start":
                 self.new_block = (inner.get("content_block") or {}).get("type") == "text"
+                if (inner.get("content_block") or {}).get("type") == "thinking":
+                    _emit(self.on_event, Thinking())
                 if self.held and (inner.get("content_block") or {}).get("type") == "tool_use":
                     self._narrate()
             elif inner.get("type") == "content_block_delta":
@@ -652,7 +657,7 @@ class AgentProcess:
         # True while a chat turn that accepts steer() is running.
         self._steerable = False
         # Steered messages the CLI has not consumed yet: uuid -> what to call once it has (``steer``).
-        self._unconsumed_steers: dict[str, Callable[[], None] | None] = {}
+        self._unconsumed_steers: dict[str, Callable[[bool], None] | None] = {}
         # Delayed ``background_tasks`` requests waiting on unconsumed steers (cancelled when consumed/ended/stopped).
         self._steer_bg_tasks: set[asyncio.Task] = set()
         # Told whenever that set changes (``steers_waiting``): the runtime shows how many messages wait.
@@ -1787,7 +1792,7 @@ class AgentProcess:
         task = asyncio.create_task(_run())
         self._steer_bg_tasks.add(task)
 
-    async def steer(self, content: str, on_taken: Callable[[], None] | None = None) -> bool:
+    async def steer(self, content: str, on_taken: Callable[[bool], None] | None = None) -> bool:
         """Add a message to the running chat turn instead of queueing a turn.
 
         Claude Code takes a message written mid-turn in after the current tool

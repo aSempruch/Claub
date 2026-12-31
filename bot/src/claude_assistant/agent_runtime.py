@@ -1330,7 +1330,8 @@ class AgentRuntime:
             priority = priority_for(kind)
         if priority not in _PRIORITY_RANK:
             raise ValueError(f"unknown priority {priority!r}")
-        turn = self._turn_logged(conv, kind or ("command" if raw else "turn"), firing_id)
+        logged_kind = "compact" if raw and content == "/compact" else kind or ("command" if raw else "turn")
+        turn = self._turn_logged(conv, logged_kind, firing_id)
         if on_turn is not None:
             on_turn(turn)
         try:
@@ -1559,7 +1560,7 @@ class AgentRuntime:
 
     async def steer(
         self, agent: str, conv: str, content: str, kind: str = "chat", said: str | None = None,
-        record: bool = True, on_taken: Callable[[], None] | None = None,
+        record: bool = True, on_taken: Callable[[bool], None] | None = None,
     ) -> bool:
         """Add a chat message to the running chat turn of conversation *conv*, if any.
 
@@ -1657,8 +1658,16 @@ class AgentRuntime:
             try:
                 try:
                     process = await self._process_for(slot)
-                    outcome = await process.send_message("/compact", raw=True)
-                    result = outcome.text
+                    turn = self._turn_logged(conv, "compact", None)
+                    if turn is not None:
+                        self._store_quietly(self.store.turns.start, turn)
+                    try:
+                        outcome = await process.send_message("/compact", raw=True)
+                        result = outcome.text
+                    except BaseException:
+                        self._turn_ended(turn, "failed")
+                        raise
+                    self._turn_ended(turn, "replied")
                 finally:
                     stopped = slot.stopped or slot.cleared
                     self._release(slot)

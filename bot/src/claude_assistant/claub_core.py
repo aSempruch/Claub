@@ -509,7 +509,7 @@ class ClaubCore:
         said: str | None = None, steerable: bool, label: str | None = None,
         on_event: OnEvent | None = None, clear_count: int | None = None,
         on_steer: Callable[[bool], None] | None = None,
-        on_taken: Callable[[], None] | None = None,
+        on_taken: Callable[[bool], None] | None = None,
         on_start: Callable[[], None] | None = None,
         record_user: bool = True,
         on_turn: Callable[[int | None], None] | None = None,

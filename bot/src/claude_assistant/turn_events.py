@@ -87,7 +87,17 @@ class ReplyPart:
     text: str
 
 
-TurnEvent = TextDelta | ToolUse | ToolDone | Narration | ReplyPart
+@dataclass(frozen=True)
+class Compaction:
+    status: str
+
+
+@dataclass(frozen=True)
+class Thinking:
+    """A model reported reasoning activity. No contents cross this boundary."""
+
+
+TurnEvent = Thinking | Compaction | TextDelta | ToolUse | ToolDone | Narration | ReplyPart
 OnEvent = Callable[[TurnEvent], None]
 
 

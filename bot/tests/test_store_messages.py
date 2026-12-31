@@ -154,3 +154,19 @@ def test_a_notice_says_its_kind_and_nothing_reads_it_from_the_text(store: Store,
         store.messages.record(conv, "agent", "chat", shown="not a notice", notice="note")
     with pytest.raises(ValueError):
         store.messages.record(conv, "notice", "chat", shown="x", notice="whatever")
+
+
+def test_compaction_behind_chat_and_steer_receipt(store: Store, conv: str) -> None:
+    chat = store.turns.queue(conv, "chat")
+    store.turns.start(chat)
+    compact = store.turns.queue(conv, "compact")
+    facts = store.conversations.facts([conv])[conv]
+    assert facts.turn_id == chat and facts.compaction == "queued"
+    m = store.messages.record(conv, "user", "chat", shown="adjust")
+    receipt = store.messages.taken(m.id, accepted_only=True)
+    assert receipt.accepted_at and receipt.taken_at is None
+    store.turns.end(chat, "replied")
+    store.turns.start(compact)
+    assert store.conversations.facts([conv])[conv].compaction == "running"
+    store.turns.end(compact, "dropped")
+    assert store.conversations.facts([conv])[conv].compaction is None

@@ -437,8 +437,8 @@ async def test_agy_prompt_steering_replaces_in_flight_prompt(tmp_path: Path) -> 
         turn = asyncio.create_task(proc.send_message("initial", steerable=True, on_event=on_event))
         await asyncio.wait_for(got_delta.wait(), timeout=5.0)
         taken: list[str] = []
-        assert await proc.steer("adjust first", on_taken=lambda: taken.append("1")) is True
-        assert await proc.steer("now finish", on_taken=lambda: taken.append("2")) is True
+        assert await proc.steer("adjust first", on_taken=lambda accepted: taken.append("1")) is True
+        assert await proc.steer("now finish", on_taken=lambda accepted: taken.append("2")) is True
         res = await asyncio.wait_for(turn, timeout=5.0)
         assert taken == ["1", "2"]
         assert res.narration == ("starting work",)

@@ -76,6 +76,7 @@ class Message:
     # Schema 22: a ``subagent`` notice's card (``subagents``, JSON ``{id, description, model, status, ...}``).
     subagent: str | None = field(default=None, compare=False)
     # Schema 28: when the running turn took this steered message in; None while it waits, or when it did not steer.
+    accepted_at: float | None = field(default=None, compare=False)
     taken_at: float | None = field(default=None, compare=False)
 
 
@@ -285,7 +286,7 @@ class Messages:
                 (turn_id, disposition, int(steered), seq, message_id))
             return self._get(message_id)
 
-    def taken(self, message_id: int) -> Message:
+    def taken(self, message_id: int, *, accepted_only: bool = False) -> Message:
         """The running turn took in this steered message, now; it gets a new ``seq``, in one transaction. It can come
         before the send is admitted (``admit``)."""
         now = time.time()
@@ -294,7 +295,8 @@ class Messages:
             if row is None:
                 raise KeyError(f"unknown message {message_id!r}")
             seq = self._db.next_seq("message", row["conversation_id"], at=now)
-            self._db.execute("UPDATE messages SET taken_at=?, seq=? WHERE id=?", (now, seq, message_id))
+            column = "accepted_at" if accepted_only else "taken_at"
+            self._db.execute(f"UPDATE messages SET {column}=?, seq=? WHERE id=?", (now, seq, message_id))
             return self._get(message_id)
 
     def _claim(self, message_id: int, attachments: Iterable[str]) -> None:
@@ -352,7 +354,7 @@ class Messages:
                 client_id=r["client_id"], disposition=r["disposition"], steered=bool(r["steered"]),
                 source=r["source"], notice=r["notice"], activity=p.decrypt(r["activity"]),
                 summary=p.decrypt(r["summary"]), secret=p.decrypt(r["secret"]), subagent=p.decrypt(r["subagent"]),
-                taken_at=r["taken_at"],
+                taken_at=r["taken_at"], accepted_at=r["accepted_at"],
             )
             for r in rows
         ]

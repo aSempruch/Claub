@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 52
+    "minor": 53
   },
   "$defs": {
     "Step": {
@@ -834,6 +834,10 @@
             "null"
           ]
         },
+        "compaction": {
+          "description": "Since 2.53, queued or running for a dedicated compaction turn. Absent otherwise.",
+          "type": "string"
+        },
         "waiting": {
           "description": "Since 2.37: how many of the user's messages sent during the running turn its agent has not taken in yet (steered ones it reads at its next tool call, queued ones that run after it); 0 while none wait or nothing runs. While a turn runs and one waits, the apps turn their Stop into a Send now button: `POST /conversations/{id}/send-now` interrupts the running turn so they are answered at once. An older server leaves it out: 0.",
           "type": "integer"
@@ -1106,6 +1110,10 @@
         "at": {
           "type": "number"
         },
+        "compaction": {
+          "description": "Since 2.53, a context boundary or attempt within a turn. Narration text gives the label. Values are completed, failed or cancelled.",
+          "type": "string"
+        },
         "remote": {
           "description": "On a call of the remote-workspace MCP server: the workspace (or host) it runs on. The call is then described as the built-in tool it mirrors (`tool` and `label` `Bash`, `Read`, `Edit`…, `server` null). Optional (added in 2.28): absent on any other call and from an older server.",
           "type": "string"
@@ -1255,6 +1263,10 @@
               "type": "null"
             }
           ]
+        },
+        "accepted_at": {
+          "description": "Since 2.53, when the backend accepted a steer without confirming consumption. Use for ordering only as an acknowledgement.",
+          "type": "number"
         },
         "taken_at": {
           "description": "Since 2.52: when the running turn took this steered message in (the agent read it, between two steps); the message gets a new `seq` then. Null while it still waits: show it held at the end of the turn, and once set among the turn's steps by this time, not by `at`. Null or absent on every other message, and on a steered one from before 2.52 or whose turn ended without reading it (place those by `at`).",
@@ -2433,7 +2445,7 @@
       "additionalProperties": false
     },
     "TurnStatusFrame": {
-      "description": "What a running turn is waiting on, in a few words, for a turn on a local model (2.42; ephemeral): the instance's own model server reports it (`Waking the PC`, `Loading Qwen4 35B-A3B`, `Reading the prompt · 12,000 / 40,000`, `Generating · 38 tok/s`). Each frame replaces the last; `status` null clears it (the model answers, or the turn ended). Clients show it where they show that the turn is working, in place of their own words (`Thinking…`), and drop it when the turn ends. Sent again to a socket that joins mid-turn. Cloud models send none.",
+      "description": "What a running turn is waiting on, in a few words, for a turn on a local model (2.42; ephemeral): the instance's own model server reports it (`Waking the PC`, `Loading Qwen4 35B-A3B`, `Reading the prompt · 12,000 / 40,000`, `Generating · 38 tok/s`). Each frame replaces the last; `status` null clears it (the model answers, or the turn ended). Clients show it where they show that the turn is working, in place of their own words (`Thinking…`), and drop it when the turn ends. Sent again to a socket that joins mid-turn. Since 2.53 all models may report automatic context compaction here.",
       "type": "object",
       "properties": {
         "type": {

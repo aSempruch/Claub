@@ -273,7 +273,7 @@ async def test_turns_are_archived_with_what_the_agent_wrote(runtime: AgentRuntim
     assert [(m.role, m.kind, m.shown) for m in rows] == [("user", "api", None), ("agent", "api", None)]
     # Both belong to the turn, which is logged; the raw /compact turn is too, without messages.
     turns = runtime.store.turns.for_conversation(thread(runtime, 777))
-    assert [(t["kind"], t["state"]) for t in turns] == [("api", "replied"), ("command", "replied")]
+    assert [(t["kind"], t["state"]) for t in turns] == [("api", "replied"), ("compact", "replied")]
     assert {m.turn_id for m in rows} == {turns[0]["id"]}
 
 

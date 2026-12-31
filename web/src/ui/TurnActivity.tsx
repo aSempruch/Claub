@@ -7,7 +7,7 @@ import { heldMessages, inlineSteers, liveTurnShown, stepsSpanSeconds, toolCatego
 import type { App } from "./app.ts";
 import { Attachments } from "./Attachments.tsx";
 import { useLiveReply, useTick } from "./hooks.ts";
-import { Chevron, EditIcon, FileDoc, Globe, Layers, Plug, Search, Server, Spark, Terminal } from "./icons.tsx";
+import { Chevron, EditIcon, FileDoc, Fold, Globe, Layers, Plug, Search, Server, Spark, Terminal } from "./icons.tsx";
 import { LiveThrottle, renderMarkdown } from "./markdown.ts";
 import { Markdown, MarkdownHtml } from "./parts.tsx";
 
@@ -75,6 +75,11 @@ export function TurnSteps(props: { app: App; items: ActivityItem[]; running?: st
           return <SteerBubble key={"s:" + m.id} app={props.app} message={m} />;
         }
         const { item, index: i } = entry;
+        if (item.compaction) return (
+          <div class="compaction" key={item.id}>
+            <span class="rule" /><span class="label"><Fold size={13} />{item.text}</span><span class="rule" />
+          </div>
+        );
         return item.kind === "narration"
           ? <div class={"step-narration" + (i === latest ? " latest" : "")} key={item.id}><Markdown app={props.app} text={(item.text ?? "").trim()} /></div>
           : <ToolStep key={item.id} item={item} now={item.id === running[0]} waiting={running.indexOf(item.id) > 0} railTop={isTool(e - 1)} railBot={isTool(e + 1)} />;
@@ -90,7 +95,7 @@ function SteerBubble(props: { app: App; message: Message; held?: boolean }) {
     <div class={"step-steer" + (held ? " pending held" : "")} data-steer data-held={held || undefined}>
       {(m.text || !m.attachments.length) && <div class="bubble">{m.text}</div>}
       {m.attachments.length > 0 && <Attachments app={app} attachments={m.attachments} />}
-      <div class="sendstate">{held ? <><span class="spinner" aria-hidden="true" />not read yet</> : "joined the running turn"}</div>
+      <div class="sendstate">{held ? <><span class="spinner" aria-hidden="true" />{m.steered ? "not read yet" : m.turn_id ? "queued" : "sending…"}</> : m.accepted_at != null ? "accepted by backend" : "joined the running turn"}</div>
     </div>
   );
 }
@@ -168,9 +173,11 @@ export function LiveTurn(props: { app: App; convId: string; children?: Component
   const toolActive = current >= 0;
   const latest = Math.max(0, steps.length - LIVE_STEPS);
   const hidden = all ? 0 : toolActive ? Math.min(latest, current) : latest;
-  // A local model's server says what the turn waits on (2.42): it replaces "Thinking…", and shows while text streams too.
+  // A local model's server says what the turn waits on (2.42): it replaces "Working…", and shows while text streams too.
   const waitingOn = state !== "queued" ? turn?.status ?? null : null;
-  const showFrontier = state === "queued" || (state === "working" && !toolActive) || !!waitingOn;
+  const compacting = conv.compaction === "running";
+  const compactQueued = conv.compaction === "queued";
+  const showFrontier = compacting || state === "queued" || (state === "working" && !toolActive) || !!waitingOn;
   return (
     <div class="liveturn" data-live data-run={state} role="status" aria-label={statusLabel}>
       {(steps.length > 0 || steers.length > 0) && (
@@ -185,7 +192,7 @@ export function LiveTurn(props: { app: App; convId: string; children?: Component
           <Spark size={14} queued={state === "queued"} />
           <span class="waiting-on">
             <span class={"shimmer" + (state === "queued" ? " queued" : "")}>
-              {state === "queued" ? "Queued…" : waitingOn ? waitingOn.text : "Thinking…"}
+              {compacting ? "Compacting context…" : state === "queued" ? (compactQueued ? "Compaction queued" : "Queued…") : waitingOn?.text ?? "Working…"}
             </span>
             {waitingOn?.phase === "prompt" && waitingOn.progress !== null && (
               <span class="waitbar" role="progressbar" aria-valuemin={0} aria-valuemax={100}
@@ -196,6 +203,7 @@ export function LiveTurn(props: { app: App; convId: string; children?: Component
           </span>
         </div>
       )}
+      {compactQueued && state !== "queued" && <div class="frontier queued">Compaction queued</div>}
       {held.map((m) => <SteerBubble key={"h:" + m.id} app={app} message={m} held />)}
       {props.children}
     </div>

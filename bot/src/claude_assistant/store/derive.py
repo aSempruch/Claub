@@ -25,6 +25,7 @@ class Facts:
     pending: tuple[str, float] | None = None  # ("snooze" | "schedule", at), the earliest
     topic_open: bool = True
     pinned: bool = False
+    compaction: str | None = None
     turn_id: int | None = None  # the running turn, else the oldest queued one
     turn_started_at: float | None = None  # when that turn started running (or was queued)
     last_message_id: int | None = None  # the newest shown message
