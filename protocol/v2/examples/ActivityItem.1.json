@@ -5,6 +5,7 @@
   "server": null,
   "label": "Read",
   "detail": "notes/index.md",
+  "description": "Check project notes",
   "changing": false,
   "subagent": false,
   "text": null,

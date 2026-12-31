@@ -119,6 +119,8 @@ def normalize_acp_tool_call(update: Mapping[str, Any]) -> tuple[str, dict[str, A
     name = str(update.get("name") or update.get("title") or "tool")
     raw_args = update.get("args") if isinstance(update.get("args"), Mapping) else update.get("rawInput")
     args = dict(raw_args) if isinstance(raw_args, Mapping) else {}
+    if not update.get("name") and update.get("kind") == "execute" and "command" in args:
+        name = "Bash"
     if name == "call_mcp_tool":
         server = args.get("ServerName")
         tool = args.get("ToolName")
@@ -227,7 +229,8 @@ class _AcpTurn:
 
     def _show_tool(self, upd: Mapping[str, Any]) -> None:
         tool_name, tool_input = normalize_acp_tool_call(upd)
-        _emit(self.on_event, ToolUse(tool_name, tool_input, subagent=False, id=str(upd.get("toolCallId") or "")))
+        _emit(self.on_event, ToolUse(tool_name, tool_input, id=str(upd.get("toolCallId") or ""),
+                                     title=upd.get("description") or upd.get("title")))
 
     def finish(self, *, limited: bool = False, limit_resets: float | None = None) -> TurnResult:
         for upd in list(self._unshown.values()):  # calls whose arguments never came: shown as they were

@@ -674,7 +674,7 @@ test("a reply that waited unread is opened at its start; once read, at the end",
   await expect.poll(async () => Math.round((await row(page, "conv", "Line 1 of a third answer.").first().boundingBox())!.y - (await box.boundingBox())!.y)).toBe(8);
 });
 
-test("automatic compaction replaces working and leaves a divider in the live steps", async ({ page }) => {
+async function liveActivity(page: Page) {
   const { plan } = await seedSmall();
   await control.script(plan.id, [{ outcome: "reply", text: "ok", run_s: 20, activity: [] }]);
   let emit!: (frame: object) => void;
@@ -690,6 +690,11 @@ test("automatic compaction replaces working and leaves a divider in the live ste
   const live = page.locator("[data-live]");
   await expect(live).toBeVisible();
   const turn = { conversation_id: plan.id, turn_id: (await control.get(`/conversations/${plan.id}`)).turn_id };
+  return { live, turn, emit };
+}
+
+test("automatic compaction replaces working and leaves a divider in the live steps", async ({ page }) => {
+  const { live, turn, emit } = await liveActivity(page);
   emit({ ...turn, type: "turn_status", status: "Thinking…", phase: "thinking" });
   await expect(live).toContainText("Thinking…");
   emit({ ...turn, type: "turn_status", status: "Compacting context…", phase: "compaction" });
@@ -704,4 +709,21 @@ test("automatic compaction replaces working and leaves a divider in the live ste
   await expect(live).toContainText("Waiting for the next step…");
   await noSideways(page);
   await page.screenshot({ path: `test-results/compact-${page.viewportSize()!.width}.png` });
+});
+
+test("tool descriptions collapse to a preview and expand to the original command", async ({ page }) => {
+  const { live, turn, emit } = await liveActivity(page);
+  const detail = "printf '  test  '\n" + "echo ok";
+  emit({ ...turn, type: "activity", reset: false, running: [], items: [{
+    id: "a_cmd", kind: "tool", tool: "Bash", server: null, label: "Bash", detail, changing: false,
+    subagent: false, text: null, description: "Check terminal output", at: Date.now() / 1000,
+  }] });
+  const row = live.locator(".liveitem").filter({ hasText: "Bash" });
+  await expect(row.locator(".step-detail")).toHaveText("Check terminal output");
+  await page.screenshot({ path: `test-results/description-${page.viewportSize()!.width}.png` });
+  await row.tap();
+  expect(await row.locator(".step-detail").textContent()).toBe(detail);
+  await noSideways(page);
+  await row.tap();
+  await expect(row.locator(".step-detail")).toHaveText("Check terminal output");
 });

@@ -809,7 +809,7 @@ class AppConnector:
         right after the steer is decided, with nothing awaited between. A
         message that steered has no turn of its own (None).
         """
-        queued = self._queued(conversation_id)
+        queued = self._queued(conversation_id) or self.core.runtime.is_running(conversation_id)
         decided: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         turns: list[int | None] = []
         task = self._spawn(self._turn(

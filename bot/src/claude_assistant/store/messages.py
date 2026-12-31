@@ -286,6 +286,19 @@ class Messages:
                 (turn_id, disposition, int(steered), seq, message_id))
             return self._get(message_id)
 
+    def join_turn(self, conversation_id: str, turn_id: int, queued: list[int]) -> None:
+        """Keep each queued bubble and its attachments, linking them to the turn answering the batch."""
+        if not queued:
+            return
+        marks = ",".join("?" for _ in queued)
+        with self._db.transaction():
+            for row in self._db.all(
+                f"SELECT id FROM messages WHERE conversation_id=? AND turn_id IN ({marks}) AND role='user' ORDER BY id",
+                (conversation_id, *queued),
+            ):
+                seq = self._db.next_seq("message", conversation_id)
+                self._db.execute("UPDATE messages SET turn_id=?, seq=? WHERE id=?", (turn_id, seq, row["id"]))
+
     def taken(self, message_id: int, *, accepted_only: bool = False) -> Message:
         """The running turn took in this steered message, now; it gets a new ``seq``, in one transaction. It can come
         before the send is admitted (``admit``)."""

@@ -298,3 +298,31 @@ async def test_acp_thought_and_automatic_compaction():
     assert live.status_frame()["status"] is None
     assert live.items[-1]["compaction"] == "completed"
     assert "private" not in live.close()
+
+
+def test_tool_description_is_separate_from_the_original_command():
+    from claude_assistant.acp_client import AcpUpdate
+    from claude_assistant.acp_process import _AcpTurn
+    from claude_assistant.steps import Steps
+
+    command = "echo `date`\n" + "x" * 4100
+    item = activity_item(1, "Bash", {"description": "Check the date", "command": command}, False)
+    assert item["description"] == "Check the date" and item["detail"] == command
+    v2_valid("ActivityItem", item)
+    steps = Steps()
+    turn = _AcpTurn(None, steps.show)
+    turn.feed(AcpUpdate("session/update", {"update": {
+        "sessionUpdate": "tool_call", "toolCallId": "t", "kind": "execute", "name": "exec_command",
+        "title": "Run the tests", "rawInput": {"cwd": "/work", "command": "pytest -q"},
+    }}))
+    assert steps.items[0]["description"] == "Run the tests"
+    assert steps.items[0]["detail"] == "pytest -q"
+    assert "description" not in activity_item(2, "Bash", {"command": "pwd"}, False)
+
+
+def test_tool_descriptions_apply_to_files_and_mcp_too():
+    read = activity_item(1, "Read", {"description": "Review notes", "file_path": "/work/notes.md"}, False)
+    assert (read["description"], read["detail"]) == ("Review notes", "/work/notes.md")
+    search = activity_item(2, "mcp__docs__search", {"description": "Look up polling", "query": "poll"}, False)
+    assert (search["description"], search["detail"]) == ("Look up polling", "poll")
+    assert "description" not in activity_item(3, "Read", {"description": "  ", "file_path": "a"}, False)

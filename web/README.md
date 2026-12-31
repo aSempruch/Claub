@@ -322,6 +322,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   Test: `e2e/more.spec.ts` "a running turn shows its activity…". A remote-workspace call (protocol 2.28,
   `ActivityItem.remote`) comes as the built-in tool it mirrors (`Bash`, `Read`, `Edit`…) and is drawn
   as one, with an accent badge (server icon + workspace name, `.step-remote`) after the name (Alan 2026-12-10).
+- **Tool descriptions (2.55)** appear in collapsed rows when provided. Expand to read the original command or other detail. Calls without a description keep their usual preview.
 - **Live activity (2.53)** shows whether the first response or next step is pending and Thinking on a reasoning signal, without the contents.
   `Conversation.compaction` tracks dedicated compaction turns, including one queued behind chat. Automatic
   compaction uses `turn_status` and leaves an `ActivityItem.compaction` divider. Both survive reconnects.

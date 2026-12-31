@@ -16,11 +16,39 @@ from claude_assistant.turn_events import Narration, ToolDone, ToolUse, TurnEvent
 KEEP = 50
 
 
-def activity_item(index: int, name: str, tool_input: Any, subagent: bool, workspace: Path | None = None) -> dict:
-    info = tool_info(name, tool_input, workspace)
+def activity_item(index: int, name: str, tool_input: Any, subagent: bool, workspace: Path | None = None,
+                  title: str | None = None) -> dict:
+    args = tool_input if isinstance(tool_input, dict) else {}
+    info = tool_info(name, args, workspace)
+    detail = info.detail
+    # When an unknown tool's first argument was its explanation, prefer a separate
+    # displayable argument for expansion. Never dump the entire input object.
+    hints = (args.get("description"), args.get("Description"), args.get("Explanation"), title)
+    if detail and detail in hints:
+        for key in ("file_path", "path", "query", "pattern", "url"):
+            value = args.get(key)
+            if isinstance(value, str) and value.strip():
+                detail = value
+                break
+    # Preserve quotes, whitespace and newlines in commands, even for remote tools.
+    for key in ("command", "cmd", "CommandLine"):
+        command = args.get(key)
+        if isinstance(command, str) and command.strip():
+            detail = command
+            break
     item = {"id": f"a_{index}", "kind": "tool", "tool": info.tool, "server": info.server, "label": info.label,
-            "detail": info.detail or None, "changing": info.changing, "subagent": bool(subagent),
+            "detail": detail or None, "changing": info.changing, "subagent": bool(subagent),
             "text": None, "at": time.time()}
+    for hint in hints:
+        if not isinstance(hint, str) or not hint.strip():
+            continue
+        description = " ".join(hint.split())
+        if description.casefold() in {name.casefold(), info.label.casefold(), info.tool.casefold()}:
+            continue
+        if description == detail:
+            break
+        item["description"] = description
+        break
     if info.remote:
         item["remote"] = info.remote
     return item
@@ -42,7 +70,7 @@ class Steps:
     def show(self, event: TurnEvent) -> None:
         """A tool call or a narration becomes an item; a result ends its call."""
         if isinstance(event, ToolUse):
-            item = activity_item(len(self.items) + 1, event.name, event.input, event.subagent, self.workspace)
+            item = activity_item(len(self.items) + 1, event.name, event.input, event.subagent, self.workspace, event.title)
             if event.id:
                 self._unfinished[event.id] = item
             self._add(item)
