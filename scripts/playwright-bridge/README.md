@@ -240,6 +240,7 @@ server {
   proxy_ssl on;
   proxy_ssl_protocols TLSv1.2 TLSv1.3;
   proxy_ssl_verify on;
+  proxy_ssl_session_reuse off;
   proxy_ssl_name mac-link;
   proxy_ssl_trusted_certificate /etc/nginx/bridge-cert.pem;
 }
