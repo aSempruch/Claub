@@ -451,3 +451,37 @@ def test_a_turn_the_process_began_in_an_unknown_conversation_shows_nowhere(h) ->
             return on_event
 
     assert h.run(scenario) is None
+
+
+def test_send_now_keeps_separate_bubbles_but_sends_one_prompt(h, monkeypatch) -> None:
+    from claude_assistant.scripted import ScriptedProcess
+
+    prompts = []
+    send = ScriptedProcess.send_message
+
+    async def no_steering(self, *args, **kwargs):
+        return False
+
+    async def capture(self, content, **kwargs):
+        prompts.append(content)
+        return await send(self, content, **kwargs)
+
+    monkeypatch.setattr(ScriptedProcess, "steer", no_steering)
+    monkeypatch.setattr(ScriptedProcess, "send_message", capture)
+    h.scripts.set(None, [{"run_s": 30}, {"text": "Both done"}])
+    cid = _start(h, "first")["conversation"]["id"]
+    path = f"/conversations/{cid}"
+    wait_for(lambda: prompts)
+    upload = h.client.post("/app/v2/uploads", headers=h.headers, files={"file": ("receipt.pdf", b"%PDF", "application/pdf")})
+    assert upload.status_code == 201
+    for text, files in (("one", []), ("two", [upload.json()["id"]])):
+        sent = h.post(path + "/messages", {"client_id": _cid(), "text": text, "attachments": files})
+        assert sent.json()["disposition"] == "queued"
+    assert h.get(path).json()["waiting"] == 2
+    assert h.post(path + "/send-now").json()["interrupted"]
+    assert _idle(h, cid)["waiting"] == 0
+    messages = h.get(path + "/messages").json()["messages"]
+    assert len(prompts) == 2 and prompts[1].startswith("one\n\ntwo") and "receipt.pdf" in prompts[1]
+    assert messages[2]["attachments"] == [upload.json()]
+    assert [m["text"] for m in messages] == ["first", "one", "two", "Both done"]
+    assert len({m["turn_id"] for m in messages[1:]}) == 1

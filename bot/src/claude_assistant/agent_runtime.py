@@ -193,6 +193,20 @@ class _Waiter:
     future: asyncio.Future
 
 
+@dataclass(eq=False)
+class _QueuedMessage:
+    """A prompt waiting for the conversation lock. Send now marks a snapshot with one batch token."""
+
+    turn: int | None
+    content: str
+    said: str
+    stops: int
+    cleared: Callable[[], bool]
+    batchable: bool
+    batch: object | None = None
+    joined: bool = False
+
+
 class AgentRuntime:
     """The conversation processes, the conversations they run and the turns in them.
 
@@ -281,7 +295,7 @@ class AgentRuntime:
         self._stop_counts: dict[str, int] = {}
         # Conversation -> the user's turns waiting behind the one that holds its lock, and the count of waiting
         # messages last stored for it (``_refresh_waiting``; protocol 2.37 ``Conversation.waiting``).
-        self._behind: dict[str, int] = {}
+        self._behind: dict[str, list[_QueuedMessage]] = {}
         self._waiting_shown: dict[str, int] = {}
         # The runs of turns the processes began on their own (``_own_turn``).
         self._own_turns: set[asyncio.Task] = set()
@@ -508,7 +522,7 @@ class AgentRuntime:
         steered messages its process has not taken in yet. Written only when it changed."""
         slot = self._slots.get(conv)
         steers = slot.process.steers_waiting if slot is not None and slot.process is not None else 0
-        count = self._behind.get(conv, 0) + steers
+        count = len(self._behind.get(conv, ())) + steers
         if count == self._waiting_shown.get(conv, 0):
             return
         if count:
@@ -517,24 +531,53 @@ class AgentRuntime:
             self._waiting_shown.pop(conv, None)
         self._store_quietly(self.store.conversations.set_waiting, conv, count)
 
-    def _queue_behind(self, conv: str, step: int) -> None:
-        count = self._behind.get(conv, 0) + step
-        if count > 0:
-            self._behind[conv] = count
-        else:
-            self._behind.pop(conv, None)
+    def _dequeue(self, conv: str, group: list[_QueuedMessage]) -> None:
+        queue = self._behind[conv]
+        for entry in group:
+            queue.remove(entry)
+        if not queue:
+            del self._behind[conv]
         self._refresh_waiting(conv)
+
+    def _take_batch(self, conv: str, first: _QueuedMessage) -> list[_QueuedMessage]:
+        """Under the conversation lock, claim only messages present at the tap and still valid."""
+        queue = self._behind[conv]
+        group = [first]
+        if first.batch is not None and not first.cleared() and first.stops == self._stop_counts.get(conv, 0):
+            for other in queue:
+                if (other is not first and other.batch is first.batch
+                        and other.stops == first.stops and not other.cleared()):
+                    group.append(other)
+                    other.joined = True
+        self._dequeue(conv, group)
+        if first.turn is not None and len(group) > 1:
+            self._store_quietly(self.store.messages.join_turn, conv, first.turn,
+                                [m.turn for m in group[1:] if m.turn is not None])
+        return group
 
     async def send_now(self, conv: str) -> bool:
         """Send now: interrupt *conv*'s running turn so the user's messages waiting for it are answered at once;
         whether it did. Unlike ``stop_conversation`` nothing is dropped: a steered message the Claude CLI had not
-        taken in is kept through the interrupt and answered by the same turn, and a turn queued behind runs next.
+        taken in is kept through the interrupt and answered by the same turn, and queued chat prompts run together next.
         Nothing is done while no turn runs or none wait."""
         slot = self._slots.get(conv)
         if slot is None or slot.running is None or slot.process is None or not self._waiting_shown.get(conv):
             return False
         log.info("Send now in %s (%s): interrupting its running turn", conv, slot.agent)
-        return await slot.process.interrupt()
+        # Mark before the interrupt yields: the current turn may release the lock during the write.
+        token = object()
+        for message in self._behind.get(conv, ()):
+            if message.batchable:
+                message.batch = token
+        interrupted = False
+        try:
+            interrupted = await slot.process.interrupt()
+            return interrupted
+        finally:
+            if not interrupted:
+                for message in self._behind.get(conv, ()):
+                    if message.batch is token:
+                        message.batch = None
 
     def _background_changed(self, slot: _Slot, tasks: list[BackgroundTask]) -> None:
         """*slot*'s process reports its live background tasks: store them for the clients; once the last ends, its
@@ -1359,21 +1402,29 @@ class AgentRuntime:
     ) -> TurnResult:
         stops = self._stop_counts.get(conv, 0)
         # A message that arrives while another turn holds the conversation waits for it (``send_now``).
-        behind = kind in _MESSAGE_KINDS and (self._conv_busy(conv) or bool(self._lock_users.get(conv)))
-        if behind:
-            self._queue_behind(conv, 1)
+        pending = None
+        if kind in _MESSAGE_KINDS and (self._conv_busy(conv) or self._lock_users.get(conv)):
+            pending = _QueuedMessage(turn, content, content if said is None else said, stops, cleared,
+                                     kind in ("chat", "quick") and not raw and not auto)
+            self._behind.setdefault(conv, []).append(pending)
+            self._refresh_waiting(conv)
         try:
             async with self._holding(conv):
-                if behind:
-                    behind = False
-                    self._queue_behind(conv, -1)
+                if pending is not None:
+                    if pending.joined:
+                        return TurnResult("")  # the first prompt owns the batch's only reply
+                    group = self._take_batch(conv, pending)
+                    pending = None
+                    if len(group) > 1:
+                        content = "\n\n".join(m.content for m in group)
+                        said = "\n\n".join(m.said for m in group)
                 return await self._run_held(agent, content, conv=conv, raw=raw, steerable=steerable,
                                             cleared=cleared, turn=turn, on_event=on_event, kind=kind, said=said,
                                             on_start=on_start, record_user=record_user, on_reply=on_reply,
                                             priority=priority, stops=stops, auto=auto)
         finally:
-            if behind:
-                self._queue_behind(conv, -1)
+            if pending is not None and not pending.joined:
+                self._dequeue(conv, [pending])
 
     async def _run_held(
         self, agent: str, content: str, *, conv: str, raw: bool, steerable: bool,

@@ -168,7 +168,7 @@ def test_an_agent_started_call_gets_its_conversation(tmp_path, monkeypatch) -> N
             await h.core.voice.start_voice("main", "Ask about the trip", cid)
 
         h.client.portal.start_task_soon(call)
-        eventually(lambda: built)
+        eventually(lambda: built and FakeSession.made and FakeSession.made[0].prompt is not None)
         assert built[0][0] == cid and "Friday works." in built[0][1]
         assert FakeSession.made[0].prompt == "Ask about the trip"
     finally:

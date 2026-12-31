@@ -2040,3 +2040,64 @@ async def test_a_failed_reaper_pass_is_reported_and_the_next_runs(runtime, monke
     await runtime.reap_idle()
     assert len(passes) == 3 and failed == ["idle_reaper"]
     assert runtime.health.snapshot()["idle_reaper"]["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_send_now_groups_only_the_waiting_messages(runtime: AgentRuntime, monkeypatch) -> None:
+    conv = thread(runtime, 1)
+    prompts = []
+    original = _Interruptible.send_message
+
+    async def capture(self, content, **kwargs):
+        prompts.append(content)
+        return await original(self, content, **kwargs)
+
+    monkeypatch.setattr(_Interruptible, "send_message", capture)
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_interruptible_build):
+        running = asyncio.create_task(runtime.run_turn("main", "first", conv=conv, kind="chat"))
+        await asyncio.sleep(0.01)
+        process = _FakeProcess.made[0]
+        queued, rows = [], []
+        for text in ("second", "third", "fourth"):
+            row = runtime.store.messages.record(conv, "user", "chat", shown=text, said=text)
+            rows.append(row.id)
+            def admitted(turn, mid=row.id):
+                runtime.store.messages.admit(mid, turn_id=turn, disposition="queued", steered=False)
+            queued.append(asyncio.create_task(runtime.run_turn(
+                "main", text, conv=conv, kind="chat", record_user=False, on_turn=admitted)))
+        await asyncio.sleep(0)
+        assert runtime.store.conversations.get(conv).waiting == 3
+        assert await runtime.send_now(conv)
+        late = asyncio.create_task(runtime.run_turn("main", "later", conv=conv, kind="chat"))
+        await running
+        process.interrupted.clear()
+        process.gate.set()
+        results = await asyncio.gather(*queued, late)
+    assert prompts == ["first", "second\n\nthird\n\nfourth", "later"]
+    assert [r.text for r in results] == ["reply to second\n\nthird\n\nfourth", "", "", "reply to later"]
+    messages = [runtime.store.messages.get(mid) for mid in rows]
+    assert len({m.turn_id for m in messages}) == 1
+    assert [m.shown for m in messages] == ["second", "third", "fourth"]
+    assert runtime.store.conversations.get(conv).waiting == 0
+
+
+@pytest.mark.asyncio
+async def test_failed_send_now_keeps_the_normal_queue(runtime: AgentRuntime, monkeypatch) -> None:
+    conv = thread(runtime, 1)
+
+    async def refused():
+        return False
+
+    with patch("claude_assistant.process_builder.build_agent_process", side_effect=_interruptible_build):
+        first = asyncio.create_task(runtime.run_turn("main", "one", conv=conv, kind="chat"))
+        await asyncio.sleep(0.01)
+        process = _FakeProcess.made[0]
+        monkeypatch.setattr(process, "interrupt", refused)
+        rest = [asyncio.create_task(runtime.run_turn("main", s, conv=conv, kind="chat")) for s in ("two", "three")]
+        await asyncio.sleep(0)
+        assert runtime.store.conversations.get(conv).waiting == 2
+        assert not await runtime.send_now(conv)
+        process.gate.set()
+        results = await asyncio.gather(first, *rest)
+    assert [r.text for r in results] == ["reply to one", "reply to two", "reply to three"]
+    assert runtime.store.conversations.get(conv).waiting == 0

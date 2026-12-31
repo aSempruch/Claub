@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 54
+    "minor": 55
   },
   "$defs": {
     "Step": {
@@ -1112,7 +1112,7 @@
           ]
         },
         "detail": {
-          "description": "A path relative to the topic folder, a query, a command: the whole of it on one line (at most 4000 characters, cut with an ellipsis; servers before 2026-12-19 cut it at 90). Show it on one line, ellipsized; all of it when the user expands the step.",
+          "description": "A path, query or command. Since 2.55 command text retains line breaks and whitespace. Expand to see the full detail.",
           "type": [
             "string",
             "null"
@@ -1136,6 +1136,10 @@
         },
         "compaction": {
           "description": "Since 2.53, a context boundary or attempt within a turn. Narration text gives the label. Values are completed, failed or cancelled.",
+          "type": "string"
+        },
+        "description": {
+          "description": "Optional short explanation supplied with the tool call (2.55). Show this when collapsed and detail on expansion.",
           "type": "string"
         },
         "remote": {

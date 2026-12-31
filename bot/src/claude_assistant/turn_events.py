@@ -17,8 +17,8 @@ from typing import Any
 
 from .providers import PROVIDERS
 
-# The longest ``ToolInfo.detail``: the whole command, query or path, which the apps show in full when a step
-# is expanded (Alan, 2026-12-19). A client with less room (Discord's one line) cuts it with ``preview``.
+# Bounded one-line tool preview. App activity keeps the original command separately in steps.py.
+# Discord cuts this further with preview.
 DETAIL_CHARS = 4000
 # The argument that best says what a call is about, per built-in tool of every provider.
 _DETAIL_KEYS = {tool: key for provider in PROVIDERS for tool, key in provider.tool_detail_keys.items()}
@@ -62,6 +62,7 @@ class ToolUse:
     input: dict
     subagent: bool = False
     id: str = field(default="", compare=False)
+    title: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
