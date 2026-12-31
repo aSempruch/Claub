@@ -104,6 +104,8 @@ function ToolStep(props: { item: ActivityItem; now: boolean; waiting: boolean; r
   const [whole, setWhole] = useState(false);
   const { item, now, waiting, railTop, railBot } = props;
   const line = activityLine(item);
+  const preview = item.description?.trim() || line.detail;
+  const detail = whole && line.detail ? line.detail : preview;
   const cls = "liveitem"
     + (item.subagent ? " sub" : "")
     + (railTop ? " rail-top" : "")
@@ -119,7 +121,7 @@ function ToolStep(props: { item: ActivityItem; now: boolean; waiting: boolean; r
         <b class={now ? "shimmer" : undefined}>{line.label}</b>
         {item.remote && <span class="step-remote" title={`On ${item.remote}`}><Server />{item.remote}</span>}
         {item.subagent && <span class="step-sub">sub</span>}
-        {line.detail && <span class="step-detail">{line.detail}</span>}
+        {detail && <span class="step-detail">{detail}</span>}
       </span>
     </div>
   );
