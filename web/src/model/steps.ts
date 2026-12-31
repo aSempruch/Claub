@@ -47,9 +47,11 @@ export function heldMessages(messages: Message[], conv: Conversation | undefined
 
 /** The steered messages the running turn's live steps draw (so the message list leaves them out). */
 export function inlineSteers(messages: Message[], conv: Conversation | undefined, live: LiveTurn | undefined): Message[] {
-  if (!live || !liveTurnShown(conv, live)) return [];
+  if (!liveTurnShown(conv, live)) return [];
+  const turn = live?.turn_id ?? conv.turn_id;
+  if (!turn) return [];
   const held = heldMessages(messages, conv);
-  return messages.filter((m) => m.role === "user" && m.steered && m.turn_id === live.turn_id && !held.includes(m));
+  return messages.filter((m) => m.role === "user" && m.steered && m.turn_id === turn && !held.includes(m));
 }
 
 /** A finished turn's steered messages, for its unfolded steps. */

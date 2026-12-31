@@ -455,6 +455,8 @@ class TestReadUntilResult:
         events: list = []
         proc = self._make_proc(workspace, lines)
         assert (await proc._read_until_result(on_event=events.append)).text == "Done."
+        from claude_assistant.turn_events import Thinking
+        assert events.pop(0) == Thinking()  # a phase signal only
         assert all(isinstance(event, TextDelta) for event in events)
         assert "".join(event.text for event in events) == "Let me check.\n\nDone."
 

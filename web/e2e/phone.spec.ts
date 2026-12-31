@@ -673,3 +673,32 @@ test("a reply that waited unread is opened at its start; once read, at the end",
   await hide(false);
   await expect.poll(async () => Math.round((await row(page, "conv", "Line 1 of a third answer.").first().boundingBox())!.y - (await box.boundingBox())!.y)).toBe(8);
 });
+
+test("automatic compaction replaces working and leaves a divider in the live steps", async ({ page }) => {
+  const { plan } = await seedSmall();
+  await control.script(plan.id, [{ outcome: "reply", text: "ok", run_s: 20, activity: [] }]);
+  let emit!: (frame: object) => void;
+  await page.routeWebSocket("**/app/v2/events*", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => server.send(message));
+    server.onMessage((message) => socket.send(message));
+    emit = (frame) => socket.send(JSON.stringify(frame));
+  });
+  await open(page, `/#/c/${plan.id}`);
+  await page.getByRole("textbox", { name: "Message" }).fill("look");
+  await page.getByRole("button", { name: "Send" }).tap();
+  const live = page.locator("[data-live]");
+  await expect(live).toBeVisible();
+  const turn = { conversation_id: plan.id, turn_id: (await control.get(`/conversations/${plan.id}`)).turn_id };
+  emit({ ...turn, type: "turn_status", status: "Compacting context…", phase: "compaction" });
+  await expect(live).toContainText("Compacting context…");
+  emit({ ...turn, type: "turn_status", status: null });
+  emit({ ...turn, type: "activity", reset: false, running: [], items: [{
+    id: "a_compact", kind: "narration", tool: null, server: null, label: null, detail: null, changing: false,
+    subagent: false, text: "Context compacted", compaction: "completed", at: Date.now() / 1000,
+  }] });
+  await expect(live.locator(".compaction")).toHaveText("Context compacted");
+  await expect(live).not.toContainText("Compacting context…");
+  await noSideways(page);
+  await page.screenshot({ path: `test-results/compact-${page.viewportSize()!.width}.png` });
+});
