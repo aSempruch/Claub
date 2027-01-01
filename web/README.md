@@ -184,10 +184,9 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   While one listens, Enter anywhere (Ask's dialog too) is Stop and send, unless a field (a message typed meanwhile) or a focused button (Cancel) has the keys
   (`DictationBar` catches it before the keys engine; `e2e/dictate.spec.ts` "Enter …"). Space is the leader everywhere, never a dictation key
   (Alan tried Space in the box on 2026-12-21 and went back: one key, one meaning).
-  **Option** (left or right) tapped on its own toggles dictation anywhere, a field included: it starts one where Enter would
-  (after what the box holds) or stops and sends the one listening; Option held with a key (Option-j) is that key's, and a hold
-  over 600 ms, a click or leaving the window cancels the tap (Alan, 2026-12-21; `src/keys/modtap.ts`, Shell; tests
-  `tests/modtap.test.ts`, `e2e/dictate.spec.ts` "a tap of Option…"). **Nothing said is lost to a bad connection**
+  **Esc** while one listens cancels it, as the bar's × does (Alan, 2027-01-01), unless a field, a dialog over the bar or a
+  key sequence has it; in Ask the dialog stays, with what was typed (`e2e/dictate.spec.ts` "Esc …"). No modifier key
+  dictates (a tap of Option did until 2027-01-01; Alan found it confusing). **Nothing said is lost to a bad connection**
   (2026-12-27, as the Android app's `DictationSession`): everything said stays in the page until Claub's
   `final`, Claub counts the frames it has taken (`received`, 2.49) and a new socket for the same dictation
   (`?dictation=<id>`) goes on from there; a socket whose count stands still for 10 s is given up for a new

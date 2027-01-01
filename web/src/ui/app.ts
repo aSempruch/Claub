@@ -1200,7 +1200,6 @@ export class App {
           clearLabel: conv.model_override ? "Use topic default" : undefined,
         });
       }
-      case "dictate-option": return this.dictateHere(); // picked from the help picker: as a tap of Option
       case "conversation-model-effort": {
         const conv = this.targetConv(ctx);
         if (!conv) return;

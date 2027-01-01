@@ -5,10 +5,11 @@
 // 2026-12-16: it grew the box and moved the send button); `data-heard` carries the message so far for
 // tests. From Stop and send the box is back and the words wait in the thread ("Transcribing…").
 // Enter is Stop and send too (Alan, 2026-12-19), unless a field or a button has the keys.
+// Esc is Cancel (Alan, 2027-01-01), unless a field, a dialog over the bar or a key sequence has it.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { App } from "./app.ts";
-import { isTyping } from "../keys/engine.ts";
+import { isTyping, tokenOf } from "../keys/engine.ts";
 import { Mic, Send } from "./icons.tsx";
 
 /** Each bar is this wide with this gap, in CSS pixels, whatever the width: a wider bar shows more of the past. */
@@ -82,11 +83,25 @@ export function DictationBar(props: { app: App; box: string; attach?: ComponentC
     window.addEventListener("keydown", enter, true);
     return () => window.removeEventListener("keydown", enter, true);
   }, [app, listening]);
+  // Esc cancels, as the × does (a focused button too); also while the microphone starts.
+  useEffect(() => {
+    if (!listening) return;
+    const esc = (e: KeyboardEvent) => {
+      if (tokenOf(e) !== "<esc>" || isTyping(e.target as HTMLElement | null)) return;
+      const over = app.overlay && !(app.overlay.kind === "prompt" && app.overlay.dictate === box);
+      if (over || app.flash || app.keys.busy) return; // Esc closes that first
+      e.preventDefault();
+      e.stopPropagation();
+      app.dictations.cancel();
+    };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [app, box, listening]);
   if (!d || d.state.phase !== "listening") return null;
   const starting = app.dictations.starting;
   return (
     <div class="dictation" data-testid="dictation" data-heard={d.state.text}>
-      <button class="dictcancel" aria-label="Cancel dictation" title="Cancel dictation" onClick={() => app.dictations.cancel()}>×</button>
+      <button class="dictcancel" aria-label="Cancel dictation" title="Cancel dictation (Esc)" onClick={() => app.dictations.cancel()}>×</button>
       <div class="dictbody">
         <div class="dictstatus">
           <span class="dictlabel">
