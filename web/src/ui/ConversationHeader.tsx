@@ -4,13 +4,13 @@ import type { Outgoing } from "../data/db.ts";
 import { headerModel, modelDefaultEffort, modelInfo, modelProvider } from "../model/modelinfo.ts";
 import type { App } from "./app.ts";
 import { conversationMenu } from "./Home.tsx";
-import { Back, More, Phone, ProviderMark } from "./icons.tsx";
+import { Back, More, Phone, ModelMark } from "./icons.tsx";
 import { EFFORT_LABELS } from "./ModelChoices.tsx";
 import { WakeChip, IconButton, PathText } from "./parts.tsx";
 
 /**
  * The model its next turn runs on and how full its context is (2.17), plus its effort override (2.23) or the
- * default effort its own model brought (2.27), its provider's mark in gray before the name (as the usage meter's).
+ * default effort its own model brought (2.27), its provider's mark in color before the name.
  * A button: it opens the Model and effort dialog.
  */
 function ModelInfo({ app, conv, topicModel }: { app: App; conv: Conversation; topicModel?: string | null }) {
@@ -23,7 +23,7 @@ function ModelInfo({ app, conv, topicModel }: { app: App; conv: Conversation; to
   return (
     <button class="modelinfo" data-testid="model-info" onClick={() => app.act("conversation-model-effort", null, { convId: conv.id })}
       title={`${rawModel || "Model unknown"}${effort ? ` · effort: ${effort}` : ""}${pct === null ? "" : ` · ${pct}% of the context window in use`} · click to change the model and effort`}>
-      {model !== null && provider !== null && <ProviderMark provider={provider} size={11} />}
+      {model !== null && provider !== null && <ModelMark provider={provider} size={12} />}
       {model !== null && <span class="m">{model}</span>}
       {effortText !== null && <span class="m">{effortText}</span>}
       {pct !== null && <span class={"pct " + level}>{pct}%</span>}
@@ -32,7 +32,8 @@ function ModelInfo({ app, conv, topicModel }: { app: App; conv: Conversation; to
 }
 
 /**
- * The conversation pane's top bar: Back (narrow), topic path, title, status chips, model info, call and menu.
+ * The conversation pane's top bar: Back (narrow), topic path, title, status chips, call and menu. The model
+ * info follows the path on its row (Alan, 2027-01-01).
  * On a phone the model info is a line of its own under the title, so the title has the row (Alan, 2026-12-19).
  * A part of the path starts a new conversation in its topic (Alan, 2026-12-16).
  */
@@ -50,7 +51,8 @@ export function ConversationHeader(props: { app: App; id: string; conv: Conversa
       <div class="convtitle">
         <div class="pathline">{routing && !path.length
           ? <span class="meta">{app.store.conn === "online" ? "Ask · finding where it belongs…" : "Ask · routed when there is a connection"}</span>
-          : <PathText path={path} onOpen={(t) => app.draftConversation(t)} />}</div>
+          : <PathText path={path} onOpen={(t) => app.draftConversation(t)} />}
+          {conv && app.wide && <ModelInfo app={app} conv={conv} topicModel={topicModel} />}</div>
         <div class="titleline">
           <h2>{title}</h2>
           <WakeChip app={app} c={conv} />
@@ -63,7 +65,6 @@ export function ConversationHeader(props: { app: App; id: string; conv: Conversa
         {conv && !app.wide && <ModelInfo app={app} conv={conv} topicModel={topicModel} />}
       </div>
       <span class="grow" />
-      {conv && app.wide && <ModelInfo app={app} conv={conv} topicModel={topicModel} />}
       {conv && app.canCall({ conversationId: conv.id }) && (
         <IconButton label="Call (Space v v) · hold to pick its model" onClick={() => app.act("call", null, { convId: conv.id })} onHold={() => app.act("call-voice-model", null, { convId: conv.id })}><Phone size={16} /></IconButton>
       )}

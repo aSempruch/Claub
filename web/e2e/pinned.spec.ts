@@ -27,7 +27,7 @@ test("pinned links sit under the title, open in a new tab and unpin", async ({ p
   await expect(pinned).toHaveCount(0);
 });
 
-// The model and context (2.17): what its next turn runs on and how full the context is, at the right of the title.
+// The model and context (2.17): what its next turn runs on and how full the context is, after the topic's path.
 test("the top bar shows the model and how full the context is", async ({ page }) => {
   const { plan } = await seedSmall();
   const convId: string = plan.id;
@@ -36,8 +36,13 @@ test("the top bar shows the model and how full the context is", async ({ page })
   const info = page.getByTestId("model-info");
   // before a first turn: the model it will run on, its topic's (the fake's default `opus`)
   await expect(info).toHaveText("Opus");
-  // its provider's mark, gray as in the usage meter, before the name
-  await expect(info.locator("svg.providermark")).toHaveCount(1);
+  // its provider's mark, in its color, before the name
+  await expect(info.locator(".modelmark svg")).toHaveAttribute("fill", "#D97757");
+  // on the topic's row, right after it (Alan, 2027-01-01)
+  const [path, model, title] = await Promise.all([page.locator(".convhead .path").boundingBox(), info.boundingBox(), page.locator(".convhead h2").boundingBox()]);
+  expect(model!.x - (path!.x + path!.width)).toBeLessThan(12);
+  expect(Math.abs(model!.y + model!.height / 2 - (path!.y + path!.height / 2))).toBeLessThan(2);
+  expect(model!.y + model!.height).toBeLessThanOrEqual(title!.y + 1);
   await control.context(convId, 41.6, "claude-opus-5-5");
   await expect(info).toHaveText("Opus 5.542%");
   await expect(info.locator(".pct")).not.toHaveClass(/warn|high/);
@@ -63,7 +68,7 @@ test("the header's model opens the model and effort dialog and shows a new pick 
   await expect.poll(async () => (await control.get(`/conversations/${convId}`))).toMatchObject({ model_override: "gemini-4-neon", effort_override: null });
   await expect(dialog.locator(".effort-choices").getByRole("button", { pressed: true })).toHaveText(["High"]);
   await expect(info).toHaveText("Gemini 4 NeonHigh20%");
-  await expect(info.locator("svg.providermark path")).toHaveAttribute("d", /^M12 1C12/);
+  await expect(info.locator(".modelmark svg path")).toHaveAttribute("d", /^M12 1C12/);
   await dialog.locator(".effort-choices").getByRole("button", { name: "Max" }).click();
   await expect(info).toHaveText("Gemini 4 NeonMax20%");
   // a chosen one clicked again stays; the topic's (dashed) pill goes back to it

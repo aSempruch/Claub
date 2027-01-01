@@ -228,16 +228,15 @@ button.seg:hover { text-decoration: underline; }
 .placeholder { text-align: center; color: var(--text-2); display: grid; gap: 8px; padding: 24px; }
 .convhead { min-height: 56px; }
 .convtitle { min-width: 0; }
-.pathline { font-size: 12.5px; line-height: 16px; }
-/* A long path is cut off at the title's width, not drawn over the model, call and menu (2026-12-17). */
-.pathline > .path { display: block; }
+.pathline { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; line-height: 16px; }
+/* A long path is cut off at the title's width, not drawn over the call and menu (2026-12-17); the model after it stays whole. */
 .titleline { display: flex; align-items: center; gap: 8px; min-width: 0; }
-/* The model the last turn ran on and its context use, at the right of the title (2.17). */
-.modelinfo { flex: none; display: inline-flex; align-items: baseline; gap: 6px; margin-right: 4px; font: 500 11.5px/16px var(--mono); color: var(--text-3); white-space: nowrap; }
-button.modelinfo { background: none; border: 0; padding: 2px 6px; border-radius: 6px; cursor: pointer; }
+/* The model the last turn ran on and its context use, after the topic's path (2.17); on a phone under the title. */
+.modelinfo { flex: none; display: inline-flex; align-items: baseline; gap: 6px; font: 500 11.5px/16px var(--mono); color: var(--text-3); white-space: nowrap; }
+button.modelinfo { background: none; border: 0; padding: 0 6px; border-radius: 6px; cursor: pointer; }
 button.modelinfo:hover { background: var(--surface-2); }
 .modelinfo .m { color: var(--text-2); }
-.modelinfo .providermark { align-self: center; margin-right: -2px; } /* the model's provider, gray as in the usage meter */
+.modelinfo .modelmark { align-self: center; margin-right: -2px; vertical-align: 0; }
 .modelinfo .pct.warn { color: var(--warning); }
 .modelinfo .pct.high { color: var(--danger); }
 .thread { width: 100%; max-width: 820px; margin: 0 auto; padding: 0 20px 0 0; }

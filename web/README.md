@@ -220,9 +220,9 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
   (`/#/c/<id>`) or a topic (`/#/t/<id>`). A link the agent gave its own words keeps them; an unknown one stays a URL.
   A conversation or topic opens in place, a page in a new tab. Rules: `src/model/links.ts`, drawn by `MarkdownHtml`
   (`src/ui/parts.tsx`); tests `tests/links.test.ts`, `e2e/links.spec.ts` (fake: a page is one some conversation pinned).
-- **Model and context** (2.17, Alan's request 2026-12-04): a conversation's header shows, at the right of
-  its title (on a phone on its own line under the title, so the title has the row; Alan 2026-12-19), the model its next turn runs on (its own `model_override`, else its topic's model; the last
-  turn's exact `Conversation.model` when that is the same model: `headerModel`), after its provider's mark in gray (`ProviderMark`, as in the usage meter; Alan 2026-12-19), named as people say it
+- **Model and context** (2.17, Alan's request 2026-12-04): a conversation's header shows, after the
+  topic's path on its row (Alan 2027-01-01; on a phone on its own line under the title, so the title has the row; Alan 2026-12-19), the model its next turn runs on (its own `model_override`, else its topic's model; the last
+  turn's exact `Conversation.model` when that is the same model: `headerModel`), after its provider's mark in color (`ModelMark`; Alan 2027-01-01), named as people say it
   (`Opus 5.5`, `opus` → `Opus`), so a model picked mid-conversation shows at once (Alan 2026-12-13), with its
   effort override or the default effort its own model brought, and how full its context window was
   (`context_pct`, amber from 75 %, red from 90 %); the tooltip has the model's id. Before a first turn it
