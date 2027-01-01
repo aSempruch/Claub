@@ -355,21 +355,7 @@ def _app_v2(app):
     where it listens (``bind``) and whether it pushes (``push``)."""
     out = {}
     if 'access' in app:
-        access = _object(app['access'], 'app.access', {'team_domain', 'aud', 'emails', 'service_tokens'})
-        for key in ('team_domain', 'aud'):
-            if key not in access:
-                raise ValueError(f'app.access.{key}: required')
-        tokens = _object(access.get('service_tokens', {}), 'app.access.service_tokens')
-        for client_id, name in tokens.items():
-            if not client_id.endswith('.access'):
-                raise ValueError(f'app.access.service_tokens.{client_id}: a service token Client ID ends in .access')
-            _string(name, f'app.access.service_tokens.{client_id}')
-        out['app_access'] = {
-            'team_domain': _string(access['team_domain'], 'app.access.team_domain'),
-            'aud': _string(access['aud'], 'app.access.aud'),
-            'emails': _strings(access.get('emails', []), 'app.access.emails'),
-            'service_tokens': dict(tokens),
-        }
+        out['app_access'] = _access(app['access'])
     if 'min_clients' in app:
         mins = _object(app['min_clients'], 'app.min_clients')
         for name, build in mins.items():
@@ -390,6 +376,29 @@ def _app_v2(app):
     if 'push' in app:
         out['app_push'] = _boolean(app['push'], 'app.push')
     return out
+
+
+def _access(value):
+    """``app.access``: the login in front of the app, Authentik (it names an ``issuer``) or Cloudflare Access."""
+    at = 'app.access'
+    authentik = isinstance(value, dict) and 'issuer' in value
+    required, devices = (('issuer', 'aud', 'secret'), 'service_accounts') if authentik else (
+        ('team_domain', 'aud'), 'service_tokens')
+    access = _object(value, at, {*required, 'emails', devices})
+    for key in required:
+        if key not in access:
+            raise ValueError(f'{at}.{key}: required')
+    out = {key: _string(access[key], f'{at}.{key}') for key in required}
+    if authentik and not out['issuer'].startswith('https://'):
+        raise ValueError(f'{at}.issuer: an https URL, as in the provider\'s OpenID configuration')
+    if authentik and not re.fullmatch(r'\$\{[A-Z][A-Z0-9_]*\}', out['secret']):
+        raise ValueError(f'{at}.secret: name its environment variable, as ${{VAR}}; never the secret itself')
+    names = _object(access.get(devices, {}), f'{at}.{devices}')
+    for key, name in names.items():
+        if not authentik and not key.endswith('.access'):
+            raise ValueError(f'{at}.{devices}.{key}: a service token Client ID ends in .access')
+        _string(name, f'{at}.{devices}.{key}')
+    return {**out, 'emails': _strings(access.get('emails', []), f'{at}.emails'), devices: dict(names)}
 
 
 def _origin(value):

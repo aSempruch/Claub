@@ -1,4 +1,5 @@
-"""Who is calling app protocol v2: Cloudflare Access's signed header, or the test bearer (spec section 3).
+"""Who is calling app protocol v2: the signed header of the login in front of it (Cloudflare Access or
+Authentik, whichever ``app.access`` describes), or the test bearer (spec section 3).
 
 Cloudflare Access in front of the hostname authenticates the caller (Alan's
 browser login, a device's service token) and forwards the application token
@@ -23,6 +24,12 @@ key; when the fetch was not due yet or failed, verification is
 ``KeysUnavailable`` (503 with a retry hint), so a client never signs out
 because Cloudflare could not be reached or a key was just rotated.
 
+Authentik's proxy (an outpost the reverse proxy asks about each request, "forward auth") hands over its token as
+``X-Authentik-Jwt``. ``AuthentikVerifier`` checks it the same way, but with a shared secret: a proxy provider
+always signs HS256 with its own client secret, which each instance holds for its own provider only. A person is
+known by ``email`` (``app.access.emails``); a device signs in with a service account's app password, has no
+email, and is known by ``preferred_username`` (``app.access.service_accounts``).
+
 ``TokenAuth`` is a fixed bearer, actor ``dev``, for the conformance server
 (``AppAuth`` mode ``token``).
 
@@ -36,6 +43,7 @@ import asyncio
 import hmac
 import json
 import logging
+import os
 import time
 import urllib.request
 from urllib.parse import urlparse
@@ -49,6 +57,8 @@ log = logging.getLogger(__name__)
 
 # The header Cloudflare Access adds to every authenticated request (and WebSocket upgrade) it forwards.
 ACCESS_HEADER = "cf-access-jwt-assertion"
+# The header Authentik's outpost answers with, which the reverse proxy copies onto the request.
+AUTHENTIK_HEADER = "x-authentik-jwt"
 CLIENT_HEADER = "x-claub-client"
 # Access signs with RS256.
 ALGORITHMS = ("RS256",)
@@ -95,6 +105,17 @@ class AccessConfig:
     service_tokens: Mapping[str, str] = field(default_factory=dict)  # Client ID -> device name
 
 
+@dataclass(frozen=True)
+class AuthentikConfig:
+    """``app.access`` with ``issuer``: an Authentik proxy provider in front of the app."""
+
+    issuer: str  # https://<authentik>/application/o/<application slug>/
+    aud: str  # the provider's client ID
+    secret: str  # ``${VAR}``: where the provider's client secret is, never the secret itself
+    emails: tuple[str, ...] = ()
+    service_accounts: Mapping[str, str] = field(default_factory=dict)  # username -> device name
+
+
 def _fetch_url(url: str) -> dict:
     request = urllib.request.Request(url, headers={"User-Agent": "Claub", "Accept": "application/json"})
     with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_S) as response:  # noqa: S310 (an https URL from config)
@@ -103,6 +124,8 @@ def _fetch_url(url: str) -> dict:
 
 class AccessVerifier:
     """Verifies ``Cf-Access-Jwt-Assertion`` tokens for one Access application (see the module docstring)."""
+
+    header = ACCESS_HEADER
 
     def __init__(
         self, team_domain: str, aud: str, emails: tuple[str, ...] | list[str] = (),
@@ -222,9 +245,7 @@ class AccessVerifier:
     def actor(self, claims: Mapping[str, Any]) -> Actor:
         email = claims.get("email")
         if isinstance(email, str) and email:
-            if email.lower() not in self.emails:
-                raise Unauthorized(f"{email} is not in app.access.emails")
-            return Actor(f"{email.split('@', 1)[0].lower()}@web", "person")
+            return _person(email, self.emails)
         common_name = claims.get("common_name")
         if isinstance(common_name, str) and common_name:
             name = self.service_tokens.get(common_name)
@@ -232,6 +253,57 @@ class AccessVerifier:
                 raise Unauthorized(f"service token {common_name} is not in app.access.service_tokens")
             return Actor(name, "device")
         raise Unauthorized("the token names neither an email nor a service token")
+
+
+def _person(email: str, allowed: set[str]) -> Actor:
+    if email.lower() not in allowed:
+        raise Unauthorized(f"{email} is not in app.access.emails")
+    return Actor(f"{email.split('@', 1)[0].lower()}@web", "person")
+
+
+class AuthentikVerifier:
+    """Verifies ``X-Authentik-Jwt`` tokens of one Authentik proxy provider (see the module docstring)."""
+
+    header = AUTHENTIK_HEADER
+    # Authentik makes client secrets of 128 characters; anything this short is a mistake, and guessable.
+    MIN_SECRET = 32
+
+    def __init__(self, issuer: str, aud: str, secret: str, emails: tuple[str, ...] | list[str] = (),
+                 service_accounts: Mapping[str, str] | None = None) -> None:
+        if not issuer or not aud:
+            raise ValueError("app.access needs issuer and aud")
+        if len(secret) < self.MIN_SECRET:
+            raise ValueError("app.access.secret: its environment variable is unset or too short")
+        self.issuer = issuer
+        self.aud = aud
+        self._secret = secret
+        self.emails = {e.strip().lower() for e in emails}
+        self.service_accounts = dict(service_accounts or {})
+
+    @classmethod
+    def from_config(cls, config: AuthentikConfig) -> AuthentikVerifier:
+        secret = os.environ.get(config.secret.removeprefix("${").removesuffix("}"), "").strip()
+        return cls(config.issuer, config.aud, secret, config.emails, config.service_accounts)
+
+    async def verify(self, token: str) -> Actor:
+        """The actor *token* names; ``Unauthorized`` for anything else."""
+        if not token:
+            raise Unauthorized("no X-Authentik-Jwt")
+        try:
+            claims = jwt.decode(
+                token, self._secret, algorithms=["HS256"], audience=self.aud, issuer=self.issuer, leeway=LEEWAY_S,
+                options={"require": ["exp", "iss", "aud"]},
+            )
+        except jwt.PyJWTError as exc:
+            raise Unauthorized(f"rejected: {type(exc).__name__}: {exc}") from None
+        email = claims.get("email")
+        if isinstance(email, str) and email:
+            return _person(email, self.emails)
+        username = claims.get("preferred_username")
+        name = self.service_accounts.get(username) if isinstance(username, str) else None
+        if name is None:
+            raise Unauthorized(f"service account {username!r} is not in app.access.service_accounts")
+        return Actor(name, "device")
 
 
 class TokenAuth:
@@ -269,9 +341,9 @@ def host_name(host: str) -> str:
 class AppAuth:
     """How the app protocol authenticates a request.
 
-    - ``access`` (every instance): the Access header, verified; nothing
-      else. Without an ``AccessVerifier`` (no ``app.access``) it refuses
-      every request.
+    - ``access`` (every instance): the header of the login in front
+      (``verifier.header``), verified; nothing else. Without a verifier
+      (no ``app.access``) it refuses every request.
     - ``token``: the bearer token only (actor ``dev``), for the conformance
       server, which builds it itself; no instance config selects it.
     - ``local`` (``app.auth: local``, allowed only with a loopback
@@ -280,7 +352,7 @@ class AppAuth:
       Origin check (``app.url``) still applies.
     """
 
-    def __init__(self, mode: str = "access", *, verifier: AccessVerifier | None = None,
+    def __init__(self, mode: str = "access", *, verifier: AccessVerifier | AuthentikVerifier | None = None,
                  token: TokenAuth | None = None, hosts: frozenset[str] = LOOPBACK_HOSTS) -> None:
         if mode not in AUTH_MODES:
             raise ValueError(f"auth mode must be one of {', '.join(AUTH_MODES)}, got {mode!r}")
@@ -301,16 +373,18 @@ class AppAuth:
             return LOCAL_ACTOR
         if self.verifier is None:
             raise Unauthorized("app.access is not configured: protocol v2 refuses every request")
-        return await self.verifier.verify(headers.get(ACCESS_HEADER, ""))
+        return await self.verifier.verify(headers.get(self.verifier.header, ""))
 
 
 def build_app_auth(config: Any, *, health: Any = None, fetch: Callable[[str], dict] | None = None) -> AppAuth:
-    """The ``AppAuth`` of an instance's config: the local person (``app.auth: local``), else Cloudflare Access,
-    by ``app.access``."""
+    """The ``AppAuth`` of an instance's config: the local person (``app.auth: local``), else the login
+    ``app.access`` describes."""
     if getattr(config, "app_auth", "access") == "local":
         own = urlparse(config.app_url).hostname if getattr(config, "app_url", None) else None
         return AppAuth("local", hosts=LOOPBACK_HOSTS | ({own.lower()} if own else set()))
     access = getattr(config, "app_access", None)
+    if isinstance(access, AuthentikConfig):
+        return AppAuth("access", verifier=AuthentikVerifier.from_config(access))
     verifier = AccessVerifier.from_config(access, health=health, fetch=fetch) if access is not None else None
     return AppAuth("access", verifier=verifier)
 

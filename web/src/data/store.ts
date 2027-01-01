@@ -13,7 +13,7 @@ export type Connection =
   | "connecting"    // catching up or opening the socket
   | "online"        // caught up, live
   | "offline"       // no answer; retrying
-  | "signed_out"    // 401: the session ended (Cloudflare Access wants a new login)
+  | "signed_out"    // 401: the session ended (the login in front wants a new one)
   | "too_old";      // 426: this build is no longer served
 
 /** What a running turn is doing; from the socket's ephemeral frames, never stored. */

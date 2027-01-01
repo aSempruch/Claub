@@ -250,12 +250,37 @@ app:
   enabled: true
   url: https://claub.example.com   # required: the public origin; v2 refuses any other Origin, pages build links from it
   web: /app/web   # optional: the web app's built files (web/dist), served at /
-  access:         # the Cloudflare Access application in front of it; without it v2 refuses every request
+  access:         # the login in front of it (below); without it v2 refuses every request
+    issuer: https://auth.example.com/application/o/claub/
+    aud: <the proxy provider's client ID>
+    secret: ${CLAUB_ACCESS_SECRET}
+    emails: [you@example.com]               # people allowed (the web app)
+    service_accounts: {claub-phone: android}   # devices allowed, by username
+  min_clients: {android: 14}               # optional: the oldest client build served, per client name
+```
+
+### The login in front
+
+Claub has no login page: a proxy in front signs people in and hands over a signed token, which Claub checks
+again on every request, so a request that got around the proxy is still refused. Publish the port only where
+that proxy reaches it (`127.0.0.1:9420:9420` for one on the same host).
+
+**Authentik** (`issuer`): a *proxy provider* in forward-auth (single application) mode for the app's URL, its
+application bound to the people and devices allowed, and a reverse proxy that asks the outpost about each
+request, drops any `X-Authentik-*` and `Authorization` header the client sent, and copies `X-Authentik-Jwt`
+from the answer. A proxy provider signs with its own client secret (HS256, no public key), so give each
+instance its own provider and put that secret in the instance's environment, never in `claub.yaml`. A device
+(the phone, a script) signs in with `Authorization: Basic` and a service account's app password; leave
+"Intercept header authentication" on. In the Android app that is the app token, written `username:password`.
+
+**Cloudflare Access** (`team_domain`): the Access application's
+
+```yaml
+  access:
     team_domain: example.cloudflareaccess.com
     aud: <the application's audience tag>
-    emails: [you@example.com]              # identity logins allowed (the web app)
-    service_tokens: {<client id>.access: android}   # service tokens allowed, by Client ID (the phone)
-  min_clients: {android: 14}               # optional: the oldest client build served, per client name
+    emails: [you@example.com]
+    service_tokens: {<client id>.access: script}   # by Client ID
 ```
 
 `app.web` (an absolute path inside the container; unset, nothing is served
@@ -263,7 +288,7 @@ at `/`) serves the web app from the same origin and port as `/app/v2`.
 `/app/v2` comes first. `/assets/*` is cached for ever; every
 other file (`index.html`, `sw.js`, `manifest.webmanifest`) is `no-cache`, and
 `sw.js` may control the whole origin. There is no fallback to `index.html`,
-and a path outside the directory (`..`, a link) is 404. The files need the same Access sign-in
+and a path outside the directory (`..`, a link) is 404. The files need the same sign-in
 as v2.
 
 The deploy environment, never the repo, supplies:
@@ -332,9 +357,9 @@ tools:
 
 The page's own files are served under `/app/pages/v/<token>/` for a view
 token only the open wrapper holds. A sandboxed page's requests are
-cross-site, so that path must not need the Access cookie: add a second
-Cloudflare Access application for `<your host>/app/pages/v/` with a Bypass
-policy. Everything else, the wrapper at `/app/pages/<id>` included, stays
+cross-site, so that path must not need the login's cookie: let `/app/pages/v/`
+through the proxy without it (for Cloudflare Access, a second application on
+that path with a Bypass policy). Everything else, the wrapper at `/app/pages/<id>` included, stays
 behind the main application. Files are kept in `data/pages/` (not backed up:
 the source stays in the workspace).
 

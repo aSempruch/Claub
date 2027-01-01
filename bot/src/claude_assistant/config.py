@@ -28,7 +28,7 @@ VALID_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 # What ``runtime.permission_mode`` may be. Every process also gets ``--permission-prompts none``, so whatever
 # the mode leaves to a prompt is refused.
 PERMISSION_MODES = ("acceptEdits", "auto", "dontAsk")
-# How the app knows its caller (``app.auth``): Cloudflare Access's signed header, or one local person.
+# How the app knows its caller (``app.auth``): the signed header of the login in front of it, or one local person.
 APP_AUTH_MODES = ("access", "local")
 LOOPBACK = ("127.0.0.1", "::1")
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -156,8 +156,8 @@ class AssistantConfig:
     quiet_hours: QuietHours = field(default_factory=QuietHours)
     # claub.yaml's app.enabled: this instance runs the app connector and the reach server.
     app_enabled: bool = False
-    # Protocol v2 (claub.yaml's app.access, app.min_clients): the Cloudflare Access application whose signed
-    # header v2 trusts (``access.AccessConfig``; without it v2 refuses every request), and the oldest client
+    # Protocol v2 (claub.yaml's app.access, app.min_clients): the login in front whose signed header v2
+    # trusts (``access.AuthentikConfig`` or ``AccessConfig``; without it v2 refuses every request), and the oldest client
     # build served per client name.
     app_access: Any = None
     app_min_clients: dict[str, int] = field(default_factory=dict)
@@ -193,7 +193,7 @@ class AssistantConfig:
     default_dir: str | None = None
     # claub.yaml's app.bind: the address the app connector listens on.
     app_bind: str = "0.0.0.0"
-    # claub.yaml's app.auth: "access" (Cloudflare Access) or "local" (one local person, loopback only).
+    # claub.yaml's app.auth: "access" (app.access) or "local" (one local person, loopback only).
     app_auth: str = "access"
     # claub.yaml's app.push: whether the app sends push notifications (FCM, Web Push).
     app_push: bool = True
@@ -285,13 +285,10 @@ def load_config(path: Path) -> AssistantConfig:
 
     app_access = None
     if raw.get("app_access") is not None:
-        from claude_assistant.access import AccessConfig  # noqa: PLC0415
+        from claude_assistant.access import AccessConfig, AuthentikConfig  # noqa: PLC0415
 
-        access = raw["app_access"]
-        app_access = AccessConfig(
-            team_domain=access["team_domain"], aud=access["aud"], emails=tuple(access.get("emails") or ()),
-            service_tokens=dict(access.get("service_tokens") or {}),
-        )
+        access = {**raw["app_access"], "emails": tuple(raw["app_access"].get("emails") or ())}
+        app_access = (AuthentikConfig if "issuer" in access else AccessConfig)(**access)
     nightly_commit = raw.get("nightly_commit", False)
     if type(nightly_commit) is not bool:
         raise ValueError(f"nightly_commit must be a boolean, got {nightly_commit!r}")

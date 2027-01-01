@@ -5,7 +5,7 @@ design: ``docs/superpowers/specs/2026-11-14-app-protocol-v2-design.md``).
 ``AppV2.routes()`` is mounted by ``AppConnector._routes()``.
 
 Every request and WebSocket upgrade is authenticated by ``AppAuth``
-(Cloudflare Access's signed header; ``access.py``) and its ``X-Claub-Client``
+(the signed header of the login in front; ``access.py``) and its ``X-Claub-Client``
 checked against ``app.min_clients``, before anything else. The verified
 caller is the request's actor.
 
@@ -265,7 +265,7 @@ class AppV2:
             raise Refusal(403, "forbidden_host", "This server answers only on this machine's own names.") from None
         except Unauthorized as exc:
             log.info("v2 request refused: %s", exc)
-            raise Refusal(401, "unauthorized", "Sign in through Cloudflare Access to use this server.") from None
+            raise Refusal(401, "unauthorized", "Sign in to use this server.") from None
         except KeysUnavailable as exc:
             log.warning("v2 request answered 503: %s", exc)
             raise Refusal(503, "unavailable", "The server cannot check this sign-in right now; try again shortly.",

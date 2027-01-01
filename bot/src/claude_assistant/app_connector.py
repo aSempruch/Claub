@@ -52,7 +52,7 @@ from starlette.routing import BaseRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from claude_assistant import speech
-from claude_assistant.access import AppAuth
+from claude_assistant.access import AccessVerifier, AppAuth
 from claude_assistant.agent_process import AuthenticationError
 from claude_assistant.agent_runtime import Cleared
 from claude_assistant.app_activity import LiveTurn
@@ -460,7 +460,7 @@ class AppConnector:
     async def run(self) -> None:
         """Sweep abandoned uploads, then serve the API (on all interfaces unless *host* says otherwise) until ``close``."""
         await asyncio.to_thread(self.files.sweep_orphans, max_age_s=ORPHAN_UPLOAD_AGE_S)
-        if self.v2.auth.verifier is not None:
+        if isinstance(self.v2.auth.verifier, AccessVerifier):  # Authentik's has no keys to fetch
             self._spawn(self.v2.auth.verifier.refresh())  # the Access keys, so /status shows their health early
             self._spawn(self.v2.auth.verifier.refresh_forever())
         self._spawn(self.v2.sweep_forever())

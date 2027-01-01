@@ -64,7 +64,7 @@ class WebFiles:
                                      "message": "This server answers only on this machine's own names."},
                                     status_code=403)
             except Unauthorized:
-                return JSONResponse({"error": "unauthorized", "message": "Sign in through Cloudflare Access."},
+                return JSONResponse({"error": "unauthorized", "message": "Sign in to use this server."},
                                     status_code=401)
             except KeysUnavailable as exc:
                 return JSONResponse({"error": "unavailable", "message": "The sign-in cannot be checked right now.",

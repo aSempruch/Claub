@@ -93,7 +93,7 @@ The protocol types are imported straight from `../protocol/v2/generated/protocol
 
 ## How it talks to Claub
 
-- **No login in the app.** In production Cloudflare Access authenticates the origin and Claub
+- **No login in the app.** In production a login in front of it (Authentik or Cloudflare Access) authenticates the origin and Claub
   verifies its signed header; the app sends no credential and has no login screen. A `401`
   shows "signed out" with a button that reloads the page, which lets Access ask again. When the
   Access session has ended, Access answers a request with a redirect to its login (or its own 403

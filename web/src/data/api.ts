@@ -1,6 +1,6 @@
 // The REST side of app protocol v2. Every answer goes through the generated decode(), so unknown
 // fields are dropped and unknown enum values fall back. The app handles no credential: in
-// production Cloudflare Access authenticates the origin, in development a proxy adds the token.
+// production a login in front (Authentik or Cloudflare Access) authenticates the origin, in development a proxy adds the token.
 import { decode, type Types } from "@protocol";
 
 declare const __CLIENT_BUILD__: string;
@@ -107,7 +107,7 @@ export class Api {
   }
 
   /**
-   * One request. Redirects are not followed: behind Cloudflare Access an expired session answers with a
+   * One request. Redirects are not followed: behind that login an expired session answers with a
    * redirect to its login (or its own 403 page), which a fetch cannot follow across origins; that is
    * "signed out" (401), and only a page load (`location.reload()`) lets Access sign Alan in again.
    */

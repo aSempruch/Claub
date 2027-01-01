@@ -75,7 +75,7 @@ def build(port: int, home: Path) -> Starlette:
     async def authorize(headers) -> None:
         refuse_foreign_origin(headers, url)
         if "CF_Authorization=signed-in" not in headers.get("cookie", ""):
-            raise Refusal(401, "unauthorized", "Sign in through Cloudflare Access.")
+            raise Refusal(401, "unauthorized", "Sign in to use this server.")
 
     async def page(request: Request) -> JSONResponse:
         return JSONResponse(published)

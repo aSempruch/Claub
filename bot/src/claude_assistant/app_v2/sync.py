@@ -76,7 +76,7 @@ class SyncRoutes:
         """``GET /events?after=``: authorised on the upgrade (a refusal is the HTTP error), then ``EventsSocket``.
 
         In token mode (the conformance server) a page may send the bearer as ``?access_token=``, since a
-        browser's WebSocket cannot set headers; in production the Access cookie makes Cloudflare add its header.
+        browser's WebSocket cannot set headers; in production the login's cookie makes the proxy in front add its header.
         """
         if not await self.v2.authorized_socket(websocket):
             return
