@@ -188,9 +188,9 @@ class Messages:
                              (p.encrypt(priv, secret), seq, message_id))
             return self._get(message_id)
 
-    def secret_state(self, request_id: str) -> str | None:
-        """The stored state of secret request *request_id*, or None when unknown."""
-        rows = self._db.all("SELECT secret FROM messages WHERE notice='secret' AND secret IS NOT NULL")
+    def _secret_row(self, request_id: str) -> tuple[str, dict] | None:
+        """(conversation id, the request as stored) of secret request *request_id*, or None when unknown."""
+        rows = self._db.all("SELECT conversation_id, secret FROM messages WHERE notice='secret' AND secret IS NOT NULL")
         p = self._db.privacy
         for row in rows:
             raw = p.decrypt(row["secret"])
@@ -201,8 +201,18 @@ class Messages:
             except ValueError:
                 continue
             if isinstance(data, dict) and data.get("id") == request_id:
-                return data.get("state")
+                return row["conversation_id"], data
         return None
+
+    def secret_state(self, request_id: str) -> str | None:
+        """The stored state of secret request *request_id*, or None when unknown."""
+        found = self._secret_row(request_id)
+        return found[1].get("state") if found else None
+
+    def secret_conversation(self, request_id: str) -> str | None:
+        """The conversation secret request *request_id* was asked in, or None when unknown."""
+        found = self._secret_row(request_id)
+        return found[0] if found else None
 
     def subagent_card(self, conversation_id: str, subagent_id: str) -> Message | None:
         """The ``subagent`` notice of *conversation_id* carrying subagent *subagent_id*'s card."""
@@ -334,6 +344,12 @@ class Messages:
         sql = "SELECT * FROM attachments WHERE id=?" + (" AND message_id IS NULL" if unclaimed else "")
         row = self._db.one(sql, (attachment_id,))
         return _attachment(row) if row else None
+
+    def attachment_conversation(self, attachment_id: str) -> str | None:
+        """The conversation whose message has the attachment; None for an unclaimed or unknown one."""
+        row = self._db.one("SELECT m.conversation_id FROM attachments a JOIN messages m ON m.id = a.message_id"
+                           " WHERE a.id=?", (attachment_id,))
+        return row["conversation_id"] if row else None
 
     def unclaimed_before(self, cutoff: float) -> list[Attachment]:
         return [_attachment(r) for r in self._db.all(

@@ -38,6 +38,7 @@ from claude_assistant.access import Actor, AppAuth, ForeignHost, KeysUnavailable
 from claude_assistant.app_events import EventsHub
 from claude_assistant.app_v2.conversations import ConversationRoutes
 from claude_assistant.app_v2.devices import DeviceRoutes
+from claude_assistant.app_v2.embed_access import EmbedAccess
 from claude_assistant.app_v2.embeds import EmbedRoutes
 from claude_assistant.app_v2.messages import MessageRoutes
 from claude_assistant.app_v2.reminders import ReminderRoutes
@@ -101,6 +102,7 @@ class AppV2:
         self.devices = DeviceRoutes(self)
         self.voice = VoiceRoutes(self)
         self.embeds = EmbedRoutes(self)
+        self.embed_access = EmbedAccess(self)
         self.store.db.set_commit_listener(self.events.committed)
         # The subscription's usage (2.10): a ``usage`` frame to every socket when it changes, and the latest one to
         # each socket as it catches up.
@@ -165,10 +167,16 @@ class AppV2:
     # --- Routing ---
 
     def routes(self) -> list[BaseRoute]:
-        def route(path: str, handler: Callable[[Request], Awaitable[Response]], methods: list[str]) -> Route:
+        mine = self.embed_access
+
+        def route(path: str, handler: Callable[[Request], Awaitable[Response]], methods: list[str], *,
+                  embed: Callable[[Request, str], None] | None = None) -> Route:
+            """*embed* opens the route to an embedding app's own login, once it has checked the request."""
             async def endpoint(request: Request) -> Response:
                 try:
-                    request.state.actor = await self.authorize(request.headers)
+                    request.state.actor = actor = await self.authorize(request.headers, embeds=embed is not None)
+                    if actor.embed is not None:
+                        embed(request, actor.embed)
                     return await handler(request)
                 except Refusal as r:
                     return r.response()
@@ -191,9 +199,9 @@ class AppV2:
             route("/topics/{id}/instructions", self.topics.instructions, ["GET"]),
             route("/topics/{id}/instructions", self.topics.put_instructions, ["PUT"]),
             route("/conversations", self.conversations.list, ["GET"]),
-            route("/conversations/{id}", self.conversations.get, ["GET"]),
-            route("/conversations/{id}/messages", self.messages.list, ["GET"]),
-            route("/attachments/{id}", self.messages.attachment, ["GET"]),
+            route("/conversations/{id}", self.conversations.get, ["GET"], embed=mine.conversation),
+            route("/conversations/{id}/messages", self.messages.list, ["GET"], embed=mine.conversation),
+            route("/attachments/{id}", self.messages.attachment, ["GET"], embed=mine.attachment),
             route("/messages/{id}/speech", self.voice.speech, ["GET"]),
             route("/pins", self.settings.pins, ["GET"]),
             route("/pins", self.settings.put_pins, ["PUT"]),
@@ -205,12 +213,12 @@ class AppV2:
             route("/models", self.settings.models, ["GET"]),
             route("/conversations", self.messages.create_conversation, ["POST"]),
             route("/route", self.messages.route, ["POST"]),
-            route("/conversations/{id}/messages", self.messages.send, ["POST"]),
-            route("/embeds", self.embeds.list, ["GET"]),
-            route("/embeds/{name}/conversations/{key}", self.embeds.put, ["PUT"]),
-            route("/embeds/{name}/conversations/{key}/messages", self.embeds.send, ["POST"]),
-            route("/conversations/{id}/interrupt", self.conversations.interrupt, ["POST"]),
-            route("/conversations/{id}/send-now", self.conversations.send_now, ["POST"]),
+            route("/conversations/{id}/messages", self.messages.send, ["POST"], embed=mine.conversation),
+            route("/embeds", self.embeds.list, ["GET"], embed=mine.listing),
+            route("/embeds/{name}/conversations/{key}", self.embeds.put, ["PUT"], embed=mine.named),
+            route("/embeds/{name}/conversations/{key}/messages", self.embeds.send, ["POST"], embed=mine.named),
+            route("/conversations/{id}/interrupt", self.conversations.interrupt, ["POST"], embed=mine.conversation),
+            route("/conversations/{id}/send-now", self.conversations.send_now, ["POST"], embed=mine.conversation),
             route("/uploads", self.messages.upload, ["POST"]),
             route("/changes", self.sync.changes, ["GET"]),
             route("/conversations/{id}", self.conversations.patch, ["PATCH"]),
@@ -220,7 +228,7 @@ class AppV2:
             route("/conversations/{id}/restore", self.conversations.restore, ["POST"]),
             route("/conversations/{id}/clear", self.conversations.clear, ["POST"]),
             route("/conversations/{id}/compact", self.conversations.compact, ["POST"]),
-            route("/conversations/{id}/read", self.conversations.read, ["POST"]),
+            route("/conversations/{id}/read", self.conversations.read, ["POST"], embed=mine.conversation),
             route("/conversations/{id}/unread", self.conversations.unread, ["POST"]),
             route("/conversations/{id}/background/{task}", self.conversations.background, ["GET"]),
             route("/conversations/{id}/subagents", self.conversations.subagents, ["GET"]),
@@ -238,7 +246,7 @@ class AppV2:
             route("/pages/{id}", self.search.page, ["GET"]),
             route("/reminders", self.reminders.list, ["GET"]),
             route("/reminders/{id}/actions", self.reminders.action, ["POST"]),
-            route("/secrets/{id}", self.reminders.answer_secret, ["POST"]),
+            route("/secrets/{id}", self.reminders.answer_secret, ["POST"], embed=mine.secret),
             route("/schedules", self.schedules.list, ["GET"]),
             route("/schedules/{id}/pause", self.schedules.pause, ["POST"]),
             route("/schedules/{id}/resume", self.schedules.resume, ["POST"]),
@@ -252,10 +260,11 @@ class AppV2:
             WebSocketRoute(API + "/events", self.sync.events_socket),
         ]
 
-    async def authorize(self, headers: Any) -> Actor:
+    async def authorize(self, headers: Any, *, embeds: bool = False) -> Actor:
         """The verified caller of a request or upgrade with *headers*; ``Refusal`` (401, 403, 426, 503) otherwise.
 
-        A foreign ``Origin`` is refused first (``refuse_foreign_origin``).
+        A foreign ``Origin`` is refused first (``refuse_foreign_origin``). An embedding app's own login is refused
+        unless the caller takes it (*embeds*) and limits it itself (``embed_access``).
         """
         refuse_foreign_origin(headers, self.core.config.app_url)
         try:
@@ -274,9 +283,12 @@ class AppV2:
             client_of(headers, self.min_clients)
         except TooOld as old:
             raise Refusal(426, "client_too_old", str(old), {"min": old.minimum}) from None
+        if actor.embed is not None and not embeds:
+            log.info("v2 request refused: %s is limited to embed %s", actor.name, actor.embed)
+            raise Refusal(403, "forbidden", "This sign-in is for one embed only.")
         return actor
 
-    async def authorized_socket(self, websocket: WebSocket) -> Actor | None:
+    async def authorized_socket(self, websocket: WebSocket, *, embeds: bool = False) -> Actor | None:
         """Authorise a socket's upgrade as ``/events`` does: its caller, or None once a refusal is sent as the
         HTTP error."""
         headers: Any = websocket.headers
@@ -284,7 +296,7 @@ class AppV2:
         if self.auth.mode == "token" and token and "authorization" not in headers:
             headers = {**dict(headers), "authorization": f"Bearer {token}"}
         try:
-            return await self.authorize(headers)
+            return await self.authorize(headers, embeds=embeds)
         except Refusal as r:
             await websocket.send_denial_response(r.response())
             return None

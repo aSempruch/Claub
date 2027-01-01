@@ -93,6 +93,11 @@ class KeysUnavailable(Exception):
 class Actor:
     name: str  # written into the topic log and shown in the device list
     kind: str  # person | device | dev
+    embed: str | None = None  # the one embed an embedding app's own login is for (``app_v2/embed_access.py``)
+
+
+# A device in ``app.access``: its name, or ``{device: <name>, embed: <embed>}`` for an embedding app's own login.
+Device = str | Mapping[str, str]
 
 
 @dataclass(frozen=True)
@@ -102,7 +107,7 @@ class AccessConfig:
     team_domain: str  # e.g. alan.cloudflareaccess.com
     aud: str  # the Access application's audience tag
     emails: tuple[str, ...] = ()
-    service_tokens: Mapping[str, str] = field(default_factory=dict)  # Client ID -> device name
+    service_tokens: Mapping[str, Device] = field(default_factory=dict)  # by Client ID
 
 
 @dataclass(frozen=True)
@@ -113,7 +118,7 @@ class AuthentikConfig:
     aud: str  # the provider's client ID
     secret: str  # ``${VAR}``: where the provider's client secret is, never the secret itself
     emails: tuple[str, ...] = ()
-    service_accounts: Mapping[str, str] = field(default_factory=dict)  # username -> device name
+    service_accounts: Mapping[str, Device] = field(default_factory=dict)  # by username
 
 
 def _fetch_url(url: str) -> dict:
@@ -129,7 +134,7 @@ class AccessVerifier:
 
     def __init__(
         self, team_domain: str, aud: str, emails: tuple[str, ...] | list[str] = (),
-        service_tokens: Mapping[str, str] | None = None, *, fetch: Callable[[str], dict] | None = None,
+        service_tokens: Mapping[str, Device] | None = None, *, fetch: Callable[[str], dict] | None = None,
         health: Any = None, clock: Callable[[], float] = time.time, monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         domain = team_domain.strip().removeprefix("https://").rstrip("/")
@@ -248,10 +253,10 @@ class AccessVerifier:
             return _person(email, self.emails)
         common_name = claims.get("common_name")
         if isinstance(common_name, str) and common_name:
-            name = self.service_tokens.get(common_name)
-            if name is None:
+            device = self.service_tokens.get(common_name)
+            if device is None:
                 raise Unauthorized(f"service token {common_name} is not in app.access.service_tokens")
-            return Actor(name, "device")
+            return _device(device)
         raise Unauthorized("the token names neither an email nor a service token")
 
 
@@ -259,6 +264,10 @@ def _person(email: str, allowed: set[str]) -> Actor:
     if email.lower() not in allowed:
         raise Unauthorized(f"{email} is not in app.access.emails")
     return Actor(f"{email.split('@', 1)[0].lower()}@web", "person")
+
+
+def _device(device: Device) -> Actor:
+    return Actor(device, "device") if isinstance(device, str) else Actor(device["device"], "device", device["embed"])
 
 
 class AuthentikVerifier:
@@ -269,7 +278,7 @@ class AuthentikVerifier:
     MIN_SECRET = 32
 
     def __init__(self, issuer: str, aud: str, secret: str, emails: tuple[str, ...] | list[str] = (),
-                 service_accounts: Mapping[str, str] | None = None) -> None:
+                 service_accounts: Mapping[str, Device] | None = None) -> None:
         if not issuer or not aud:
             raise ValueError("app.access needs issuer and aud")
         if len(secret) < self.MIN_SECRET:
@@ -300,10 +309,10 @@ class AuthentikVerifier:
         if isinstance(email, str) and email:
             return _person(email, self.emails)
         username = claims.get("preferred_username")
-        name = self.service_accounts.get(username) if isinstance(username, str) else None
-        if name is None:
+        device = self.service_accounts.get(username) if isinstance(username, str) else None
+        if device is None:
             raise Unauthorized(f"service account {username!r} is not in app.access.service_accounts")
-        return Actor(name, "device")
+        return _device(device)
 
 
 class TokenAuth:
