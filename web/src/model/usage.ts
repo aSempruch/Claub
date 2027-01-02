@@ -53,17 +53,15 @@ export function usageView(frame: UsageFrame | null, now: number): WindowView[] {
 
 /**
  * Per-provider usage views (2.20). Falls back to a single unnamed group for older servers without `providers`.
+ * The provider the user messaged last comes first (`used_at`, 2.56; Alan, 2027-01-01), then the last to report.
  * A provider shows only while one of its windows is current: once every window it last reported has reset
  * (a backend not used since, like Gemini days later), there is nothing to show and it is left out, Claude included.
  */
 export function providerUsageViews(frame: UsageFrame | null, now: number): ProviderView[] {
   if (!frame) return [];
   if (frame.providers && Object.keys(frame.providers).length > 0) {
-    // Anthropic, then OpenAI, then Google; anything else after them by name.
-    const known = ["claude", "codex", "gemini"];
-    const order = (k: string) => (known.includes(k) ? known.indexOf(k) : known.length);
     return Object.entries(frame.providers)
-      .sort(([a], [b]) => order(a) - order(b) || a.localeCompare(b))
+      .sort(([a, p], [b, q]) => (q.used_at ?? 0) - (p.used_at ?? 0) || q.observed_at - p.observed_at || a.localeCompare(b))
       .map(([key, p]: [string, ProviderUsage]) => ({
         key,
         label: p.label,

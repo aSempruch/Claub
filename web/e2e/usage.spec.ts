@@ -34,6 +34,23 @@ test("each provider's meter has its mark", async ({ page }) => {
   await expect(meter).toHaveAttribute("title", /Gemini 5-hour window: 2% used/);
 });
 
+// The provider messaged last comes first (2.56), and moves there as the server says so.
+test("the last used provider's meter is first", async ({ page }) => {
+  await seedSmall();
+  const now = Date.now() / 1000;
+  const five = { utilization: 0.16, resets_at: now + 7200 };
+  const send = (claude: number, codex: number) => control.usage(five, null, {
+    claude: { label: "Claude", five_hour: five, seven_day: null, observed_at: now, used_at: claude },
+    codex: { label: "Codex", five_hour: { utilization: 0.02, resets_at: now + 7200 }, seven_day: null, observed_at: now, used_at: codex },
+  });
+  await send(now - 60, now - 30);
+  await open(page);
+  const pct = page.locator('[data-pane="home"] .panehead .usage .usagepct');
+  await expect(pct).toHaveText(["2%", "16%"]);
+  await send(now, now - 30);
+  await expect(pct).toHaveText(["16%", "2%"]);
+});
+
 test("without usage there is no meter", async ({ page }) => {
   await seedSmall();
   await control.usage(null, null);

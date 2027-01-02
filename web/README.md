@@ -25,7 +25,8 @@ Press Space and wait: the menu shows what can follow. `Space f h` lists every ke
 **Machines (2.15; system mode since 2.8).** When a top-level topic is a machine's (`Topic.machine`, from the server's `claub.yaml`), a tab strip
 above the panes splits Home into Agents and system mode (the system topic's title, in its own teal
 accent and monospace; on a Home narrower than 420px it wraps onto a second line before it ends in an ellipsis).
-The usage meter sits in the strip, so it takes no room from Home's header: at its right end, after the tabs (Alan,
+The usage meter's providers are ordered by the user's last message to each, newest at the left (`used_at`, 2.56; Alan, 2027-01-01).
+It sits in the strip, so it takes no room from Home's header: at its right end, after the tabs (Alan,
 2026-12-15; on a phone too since 2026-12-17); on a
 phone too narrow for both, the tabs scroll sideways and the meter stays whole. A provider whose windows have all reset since its last
 report (one not used lately, like Gemini) is left out of the meter (Alan, 2026-12-16; `src/model/usage.ts`); the rest keep their mark, even

@@ -33,7 +33,7 @@ describe("usage meter", () => {
     expect([untilText(30), untilText(42 * 60), untilText(3 * 3600 + 5 * 60), untilText(2 * 86400 + 4 * 3600)])
       .toEqual(["1m", "42m", "3h 05m", "2d 4h"]);
   });
-  it("groups multi-provider usage as Claude, then Codex, then Gemini", () => {
+  it("groups multi-provider usage, the provider the user messaged last first", () => {
     const multi = {
       ...frame,
       providers: {
@@ -42,12 +42,14 @@ describe("usage meter", () => {
           five_hour: { utilization: 0.2, resets_at: 1000 + 3600 },
           seven_day: { utilization: 0.07, resets_at: 1000 + 5 * 86400 },
           observed_at: 950,
+          used_at: 940,
         },
         claude: {
           label: "Claude",
           five_hour: frame.five_hour,
           seven_day: frame.seven_day,
-          observed_at: 900,
+          observed_at: 990, // a scheduled turn's report does not move it
+          used_at: 800,
         },
         codex: {
           label: "Codex",
@@ -59,9 +61,9 @@ describe("usage meter", () => {
     };
     const views = providerUsageViews(multi, 1000);
     expect(views.map((v) => [v.key, v.badge, v.windows.map((w) => w.pct)])).toEqual([
-      ["claude", "C", [16, 83]],
-      ["codex", "C", [4]],
       ["gemini", "G", [20, 7]],
+      ["claude", "C", [16, 83]],
+      ["codex", "C", [4]], // never messaged since the server keeps track
     ]);
   });
   it("leaves out a provider whose every window has reset", () => {

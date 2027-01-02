@@ -175,3 +175,53 @@ def test_agy_usage_parsing_and_multi_provider_tracker(tmp_path: Path) -> None:
     # Survives restart with both providers intact.
     reloaded = UsageTracker(path)
     assert reloaded.latest == tracker.latest
+
+
+def test_the_provider_the_user_messaged_last_is_marked_and_told_only_when_it_changes(tmp_path: Path) -> None:
+    from claude_assistant.providers import provider_for
+
+    now = [100.0]
+    path = tmp_path / "usage.json"
+    tracker = UsageTracker(path, clock=lambda: now[0])
+    claude, gemini = provider_for("opus"), provider_for("gemini-3-pro")
+    tracker.used(claude)  # before any report: kept for when there is one
+    tracker.observe(_event(0.16, 0.58))
+    tracker.observe({"type": "agy_usage", "payload": AGY_USAGE_PAYLOAD})
+    heard = []
+    tracker.listen(heard.append)
+
+    def used() -> dict:
+        frame = tracker.latest.to_json()
+        v2_valid("ServerFrame", frame)
+        return {key: p.get("used_at") for key, p in frame["providers"].items()}
+
+    assert used() == {"claude": 100.0, "gemini": None}
+    now[0] = 200.0
+    tracker.used(gemini)
+    assert used() == {"claude": 100.0, "gemini": 200.0} and len(heard) == 1
+    now[0] = 300.0
+    tracker.used(gemini)  # still the last one: the order is the same
+    assert used()["gemini"] == 300.0 and len(heard) == 1
+    now[0] = 400.0
+    tracker.observe(_event(0.2, 0.58))  # a report (a scheduled turn's, say) is no use by the user
+    assert used() == {"claude": 100.0, "gemini": 300.0}
+    assert UsageTracker(path).latest == tracker.latest
+
+
+@pytest.mark.asyncio
+async def test_only_the_users_own_messages_count_as_use(h) -> None:
+    runtime = h.core.runtime
+    noted = []
+    runtime.usage.used = lambda provider: noted.append(provider.usage_key)
+    runtime.models.effective_model = lambda agent, conv: "opus"
+    process = MagicMock(busy=True)
+
+    async def steer(content) -> bool:
+        return True
+
+    process.steer = steer
+    runtime.process_of = lambda conv: process
+    assert await runtime.steer("a", "c", "result", kind="subagent", record=False)
+    assert noted == []
+    assert await runtime.steer("a", "c", "hi", kind="chat", record=False)
+    assert noted == ["claude"]

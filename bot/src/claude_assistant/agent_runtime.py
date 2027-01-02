@@ -40,7 +40,7 @@ from claude_assistant.layout import Layout
 from claude_assistant.machines import is_isolated, is_private
 from claude_assistant.model_choice import ModelChoice
 from claude_assistant.process_builder import Fingerprint, ProcessBuilder
-from claude_assistant.providers import FALLBACK, backend_of, refusal
+from claude_assistant.providers import FALLBACK, backend_of, provider_for, refusal
 from claude_assistant.reply_summary import flatten
 from claude_assistant.store import Store
 from claude_assistant.store.ids import new_id
@@ -1469,6 +1469,8 @@ class AgentRuntime:
             self._reopen_if_closed(conv)
             # The user wrote again, so the turn the limit stopped is not picked up on its own any more.
             self._drop_resumes(conv)
+            if not auto:
+                self._note_used(agent, conv)
         if kind is not None and record_user:
             self.record(agent, conv, kind, "user", content if said is None else said, turn_id=turn)
         # The embedding apps' context, asked while the process starts; it goes after the turn header the process
@@ -1625,8 +1627,14 @@ class AgentRuntime:
             return False
         if record:
             self.record(agent, conv, kind, "user", content if said is None else said)
+        if kind in _MESSAGE_KINDS:
+            self._note_used(agent, conv)
         self._touch(agent, conv)
         return True
+
+    def _note_used(self, agent: str, conv: str) -> None:
+        """The user messaged *conv*: its provider's usage meter comes first."""
+        self.usage.used(provider_for(self.models.effective_model(agent, conv)))
 
     def _note_turn_end(self, conv: str, process: AgentProcess) -> None:
         """Record when the conversation's turn ended, its context reading and the model it ran on; a failure never

@@ -7,7 +7,7 @@ Each provider reports its plan's usage in its own event (``Provider.usage_event`
 and notifies listeners (the app's ``/events`` sockets, a ``usage`` frame) when anything changes.
 Top-level ``five_hour`` / ``seven_day`` / ``observed_at`` stay backward-compatible for older clients
 (the fallback provider's, Claude's, when it reported), while ``providers`` (protocol 2.20) carries
-each provider separately.
+each provider separately, with when the user last messaged it (``used_at``, 2.56), which orders the meters.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import logging
 import os
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -56,16 +56,17 @@ def _windows_from_dict(data: dict) -> dict[str, Window]:
     }
 
 
-def _load(path: Path) -> tuple[SubscriptionUsage | None, dict[str, ProviderUsage]]:
+def _load(path: Path) -> tuple[dict[str, ProviderUsage], dict[str, float]]:
+    """What the file holds: each provider's newest report, and when the user last messaged each provider."""
     try:
         data = json.loads(path.read_text())
         if not isinstance(data, dict):
-            return None, {}
+            return {}, {}
         providers: dict[str, ProviderUsage] = {}
         raw_providers = data.get("providers")
         if isinstance(raw_providers, dict):
             for key, item in raw_providers.items():
-                if isinstance(key, str) and isinstance(item, dict):
+                if isinstance(item, dict):
                     wins = _windows_from_dict(item)
                     if wins:
                         providers[key] = ProviderUsage(
@@ -74,22 +75,14 @@ def _load(path: Path) -> tuple[SubscriptionUsage | None, dict[str, ProviderUsage
                             float(item["observed_at"]),
                         )
         windows = _windows_from_dict(data)
-        if not windows and not providers:
-            return None, {}
-        primary = FALLBACK.usage_key
-        if windows and primary not in providers and not raw_providers:
-            providers[primary] = ProviderUsage(FALLBACK.usage_label, windows, float(data["observed_at"]))
-        usage = SubscriptionUsage(
-            windows,
-            float(data["observed_at"]),
-            providers=providers if len(providers) > 1 or (providers and primary not in providers) else {},
-        )
-        return usage, providers
+        if windows and not raw_providers:
+            providers[FALLBACK.usage_key] = ProviderUsage(FALLBACK.usage_label, windows, float(data["observed_at"]))
+        return providers, {key: float(at) for key, at in data.get("used", {}).items()}
     except FileNotFoundError:
-        return None, {}
-    except (OSError, ValueError, KeyError, TypeError):
+        return {}, {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         log.warning("Ignoring the unreadable usage file %s", path, exc_info=True)
-        return None, {}
+        return {}, {}
 
 
 class UsageTracker:
@@ -103,13 +96,11 @@ class UsageTracker:
         # None: every provider (``PROVIDERS``).
         providers = provider_registry.PROVIDERS if providers is None else providers
         self._enabled = providers
-        self.latest, self._providers = _load(path)
-        left_out = [] if providers == provider_registry.PROVIDERS else [
-            key for key in self._providers if key not in {p.usage_key for p in providers}]
-        for key in left_out:
-            del self._providers[key]
-        if left_out:
-            self.latest = self._compose()
+        self._providers, self._used = _load(path)
+        if providers != provider_registry.PROVIDERS:
+            enabled = {p.usage_key for p in providers}
+            self._providers = {key: prov for key, prov in self._providers.items() if key in enabled}
+        self.latest = self._compose()
         self._listeners: list[Callable[[SubscriptionUsage], None]] = []
 
     def listen(self, listener: Callable[[SubscriptionUsage], None]) -> None:
@@ -123,8 +114,21 @@ class UsageTracker:
         return SubscriptionUsage(
             windows=dict(primary.windows),
             observed_at=max(p.observed_at for p in self._providers.values()),
-            providers=dict(self._providers) if multi_or_non_claude else {},
+            providers={
+                key: replace(prov, used_at=self._used.get(key)) for key, prov in self._providers.items()
+            } if multi_or_non_claude else {},
         )
+
+    def used(self, provider: Provider) -> None:
+        """The user sent a message to a conversation on *provider*: its meter comes first. Listeners hear it only
+        when another provider was the last one."""
+        key = provider.usage_key
+        was_last = key == max(self._used, key=self._used.__getitem__, default=None)
+        self._used[key] = self._clock()
+        self.latest = self._compose()
+        self._save()
+        if not was_last and key in self._providers:
+            self._tell()
 
     def observe(self, event: dict) -> None:
         """Observe a provider's usage event (Claude's ``rate_limit_event``, an ``agy_usage`` probe result,
@@ -140,23 +144,28 @@ class UsageTracker:
 
         previous_prov = self._providers.get(key)
         self._providers[key] = prov
-        usage = self._compose()
-        assert usage is not None
         changed = previous_prov is None or previous_prov.windows != prov.windows
-        self.latest = usage
+        self.latest = self._compose()
+        self._save()
+        if changed:
+            self._tell()
+
+    def _save(self) -> None:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             temporary = self.path.with_name(self.path.name + ".tmp")
-            body = usage.to_json()
-            del body["type"]
+            body = {} if self.latest is None else self.latest.to_json()
+            body.pop("type", None)
+            body["used"] = self._used
             temporary.write_text(json.dumps(body))
             os.replace(temporary, self.path)
         except OSError:
             log.warning("Could not write the usage file %s", self.path, exc_info=True)
-        if not changed:
-            return
+
+    def _tell(self) -> None:
+        assert self.latest is not None
         for listener in list(self._listeners):
             try:
-                listener(usage)
+                listener(self.latest)
             except Exception:
                 log.exception("A usage listener failed")

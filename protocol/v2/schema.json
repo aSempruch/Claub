@@ -5,7 +5,7 @@
   "description": "The source of protocol v2. A declared subset of JSON Schema 2020-12 (see README.md); protocol/v2/gen/generate.py refuses anything else.",
   "x-protocol": {
     "major": 2,
-    "minor": 55
+    "minor": 56
   },
   "$defs": {
     "Step": {
@@ -2586,6 +2586,10 @@
         },
         "observed_at": {
           "description": "When these numbers were observed (Unix seconds).",
+          "type": "number"
+        },
+        "used_at": {
+          "description": "When the user last sent a message to a conversation on this provider (Unix seconds; 2.56): clients show the latest first. Absent: not known.",
           "type": "number"
         }
       },

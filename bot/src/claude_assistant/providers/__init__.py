@@ -72,6 +72,7 @@ class ProviderUsage:
     label: str
     windows: dict[str, Window]
     observed_at: float
+    used_at: float | None = None  # when the user last messaged a conversation on this provider
 
     def to_json(self) -> dict[str, Any]:
         body: dict[str, Any] = {"label": self.label, "observed_at": self.observed_at}
@@ -80,6 +81,8 @@ class ProviderUsage:
             body[name] = None if window is None else {
                 "utilization": window.utilization, "resets_at": window.resets_at,
             }
+        if self.used_at is not None:
+            body["used_at"] = self.used_at
         return body
 
 
