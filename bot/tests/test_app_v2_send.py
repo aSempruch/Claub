@@ -354,7 +354,7 @@ def test_a_turn_waiting_for_its_slot_is_not_the_live_turn_yet(tmp_path, monkeypa
         assert waiting["disposition"] == "queued"
         assert wid not in h.app.v2.live_turns, "queued, it has no items to show"
         assert h.app.v2.live_turns[cid].turn_id == busy["message"]["turn_id"]
-        wait_for(lambda: h.get(f"/conversations/{wid}").json()["run"] == "running")
+        wait_for(lambda: wid in h.app.v2.live_turns)  # set just after the turn is stored as running
         assert cid not in h.app.v2.live_turns and h.app.v2.live_turns[wid].turn_id == waiting["message"]["turn_id"]
         _idle(h, wid)
         assert h.app.v2.live_turns == {}
