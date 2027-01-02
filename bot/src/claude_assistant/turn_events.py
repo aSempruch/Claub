@@ -75,17 +75,29 @@ class ToolDone:
 
 @dataclass(frozen=True)
 class Narration:
-    """Main-chain text that a tool call followed: what the agent wrote on its way, not its reply."""
+    """Short main-chain text that a tool call followed: what the agent wrote on its way, not its reply."""
 
     text: str
 
 
 @dataclass(frozen=True)
 class ReplyPart:
-    """A whole piece of the reply, written before the turn goes on with a message steered into it: what comes next
-    answers that message. It stays part of the reply (``TurnResult.reply``)."""
+    """A whole piece of the reply, written before the turn goes on: with a message steered into it, which what comes
+    next answers, or with more tool calls after an answer (``is_answer``). It stays part of the reply
+    (``TurnResult.reply``)."""
 
     text: str
+
+
+# From this length, text that a tool call follows is an answer and not narration. Agents often answer and then go on
+# (save a note, take up a message sent meanwhile), and the clients fold narration away. Measured 2027-01-02 on 1,732
+# pieces written before a tool call: the longest narration had 376 characters, the answer that was lost about 2,000.
+ANSWER_CHARS = 500
+
+
+def is_answer(text: str) -> bool:
+    """Whether main-chain *text* that a tool call followed belongs in the reply all the same."""
+    return len(text) >= ANSWER_CHARS
 
 
 @dataclass(frozen=True)
@@ -178,8 +190,9 @@ class TurnResult:
     """What the agent wrote in a turn.
 
     ``text`` is all of it as one reply, for a turn nobody showed while it
-    ran. ``reply`` is the part after its last tool call: what is left for
-    whoever showed the narration as it came. ``narration`` is those
+    ran. ``reply`` is the part after its last tool call, after any answer
+    written before one (``is_answer``): what is left for whoever showed the
+    narration as it came. ``narration`` is the other
     pieces, each as it was reported. A turn without tool calls has the
     same text in ``text`` and ``reply`` and no narration.
 

@@ -940,6 +940,36 @@ class TestSteer:
         assert events == [ReplyPart("first"), "taken"]  # what was written first is closed off before the message
 
     @pytest.mark.asyncio
+    async def test_an_answer_before_a_tool_call_stays_in_the_reply(self, workspace: Path) -> None:
+        answer = "Set DNS 1 on the router. " * 40
+        answer = answer.strip()
+
+        def text(t):
+            return {"type": "assistant", "message": {"content": [{"type": "text", "text": t}]}}
+
+        def tool(i):
+            return {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": i, "name": "Bash", "input": {}}]}}
+
+        def on_write(message, feed):
+            if "uuid" not in message:
+                feed(text("Looking."), tool("t1"), text(answer), tool("t2"), text("Noted."))
+            else:
+                feed({"type": "result", "result": "Noted."}, self._replay(message), text("Second."),
+                     {"type": "result", "result": "Second."})
+
+        proc, _ = self._make_proc(workspace, on_write)
+        events = []
+        turn = asyncio.create_task(proc.send_message("work", steerable=True, on_event=events.append))
+        await asyncio.sleep(0)
+        assert await proc.steer("one more thing")
+        result = await asyncio.wait_for(turn, 1)
+        assert result.reply == f"{answer}\n\nNoted.\n\nSecond."
+        assert result.narration == ("Looking.",)
+        # Each piece is shown once while the turn runs.
+        assert [e for e in events if isinstance(e, (Narration, ReplyPart))] == [
+            Narration("Looking."), ReplyPart(answer), ReplyPart("Noted.")]
+
+    @pytest.mark.asyncio
     async def test_turn_that_is_not_steerable_refuses(self, workspace: Path) -> None:
         proc, written = self._make_proc(workspace, lambda message, feed: None)
         turn = asyncio.create_task(proc.send_message("scheduled work"))

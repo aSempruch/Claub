@@ -46,7 +46,9 @@ from .remote import Remote, redact_secrets, remote_command, ssh_env
 from .local_llm import progressing as local_progressing
 from .local_llm import stall_cause
 from .secret_requests import waiting as secret_waiting
-from .turn_events import Compaction, Narration, OnEvent, TextDelta, Thinking, ToolDone, ToolUse, TurnResult
+from .turn_events import (
+    Compaction, Narration, OnEvent, ReplyPart, TextDelta, Thinking, ToolDone, ToolUse, TurnResult, is_answer,
+)
 
 log = logging.getLogger(__name__)
 
@@ -145,6 +147,7 @@ class _AcpTurn:
         # Whether a message may be added to this turn while it runs (a chat or voice-request turn).
         self.steerable = steerable
         self.narrations: list[str] = []
+        self.answers: list[str] = []  # pieces of the reply written before a tool call (``is_answer``)
         self.compaction_status: str | None = None
         self.compaction_error: str | None = None
         self.context_pct: float | None = None
@@ -170,7 +173,10 @@ class _AcpTurn:
             return
         self.pieces.append(raw)
         narration = _apply_reply_sentinel(raw)
-        if narration:
+        if is_answer(narration):
+            self.answers.append(narration)
+            _emit(self.on_event, ReplyPart(narration))
+        elif narration:
             self.narrations.append(narration)
             _emit(self.on_event, Narration(narration))
 
@@ -240,7 +246,7 @@ class _AcpTurn:
         self._current_chunks.clear()
         all_pieces = [*self.pieces, *([tail] if tail else [])]
         full_text = _apply_reply_sentinel("\n\n".join(all_pieces)) if all_pieces else ""
-        reply = _apply_reply_sentinel(tail) if tail else ""
+        reply = "\n\n".join(piece for piece in (*self.answers, _apply_reply_sentinel(tail)) if piece)
         return TurnResult(
             full_text,
             reply,

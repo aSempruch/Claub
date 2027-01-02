@@ -17,9 +17,10 @@ client marks the call under way and not the last one made, which may only be
 waiting for it. The stored message replaces the chunks; the items end in the
 turn's activity notice.
 
-A ``ReplyPart`` (the turn goes on with a message steered into it) becomes a
-narration item while the turn runs, so the message and its answer are drawn
-after it; the stored reply has that text, so the activity kept does not.
+A ``ReplyPart`` (the turn goes on with a message steered into it, or with more
+tool calls after an answer) becomes a narration item while the turn runs, so
+what comes next is drawn after it; the stored reply has that text, so the
+activity kept does not, unless the turn stored no reply.
 """
 from __future__ import annotations
 
@@ -169,14 +170,16 @@ class LiveTurn(Steps):
             return label
         return f"{label} · {summary(self.items)}" if label else summary(self.items)
 
-    def close(self) -> str | None:
-        """The turn is over: send what is pending; returns the activity to keep (JSON), None when nothing ran."""
+    def close(self, *, replied: bool = True) -> str | None:
+        """The turn is over: send what is pending; returns the activity to keep (JSON), None when nothing ran. A turn
+        that stores no reply (not *replied*) keeps the pieces of it among its items."""
         if self._flusher is not None:
             self._flusher.cancel()
         self.flush()
         if self.waiting_on is not None:
             self.status(None)
-        self.items = [i for i in self.items if i["id"] not in self._parts]
+        if replied:
+            self.items = [i for i in self.items if i["id"] not in self._parts]
         if not self.items:
             return None
         return json.dumps({"items": self.items, "summary": self.summary})

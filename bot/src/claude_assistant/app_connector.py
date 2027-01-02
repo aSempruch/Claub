@@ -284,7 +284,7 @@ class AppConnector:
         try:
             yield live.show
         finally:
-            self._keep_activity(conversation_id, live)
+            self._keep_activity(conversation_id, live, replied=token not in self._stopped)
             self._stopped.discard(token)
             if self._running.get(conversation_id) is token:
                 del self._running[conversation_id]
@@ -703,10 +703,10 @@ class AppConnector:
         """A turn in *conversation_id* would wait now for a process slot."""
         return self.core.runtime.would_wait(conversation_id)
 
-    def _keep_activity(self, conversation_id: str, live: LiveTurn) -> None:
+    def _keep_activity(self, conversation_id: str, live: LiveTurn, *, replied: bool) -> None:
         """Keep the turn's activity as one ``notice`` message (never pushed), before its reply and its end: its
         items (``activity``) and a plain summary as what is shown. A turn that showed nothing leaves none."""
-        activity = live.close()
+        activity = live.close(replied=replied)
         if activity is None:
             return
         try:
@@ -760,6 +760,7 @@ class AppConnector:
             if on_text is not None and isinstance(event, TextDelta):
                 on_text(event.text)
 
+        replied = False
         try:
             try:
                 # The user's message is already stored, shown and said in one row.
@@ -769,8 +770,9 @@ class AppConnector:
                     on_steer=on_steer, on_taken=on_taken, on_start=on_start, on_event=on_event, record_user=False,
                     on_turn=on_turn_logged, source=source,
                 )
+                replied = outcome.status == "replied"
             finally:
-                self._keep_activity(conversation_id, live)
+                self._keep_activity(conversation_id, live, replied=replied)
         except Exception:
             log.exception("App turn for %s in %s failed", agent, conversation_id)
             outcome = TurnOutcome(status="failed", text="Agent stalled: the turn could not run. Check the Claub logs.")

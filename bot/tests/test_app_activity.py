@@ -258,7 +258,37 @@ def test_a_part_of_the_reply_is_a_step_while_the_turn_runs_and_not_after() -> No
     assert [(i["kind"], i["text"]) for i in frames[-1]["items"]] == [("narration", "First answer.")]
     live.show(TextDelta("Second."))
     assert frames[-1]["text"] == "Second."
+    # A turn that failed stores no reply, so its steps keep the text.
+    assert [i["kind"] for i in json.loads(live.close(replied=False))["items"]] == ["tool", "narration"]
     assert [i["kind"] for i in json.loads(live.close())["items"]] == ["tool"]
+
+
+def test_an_acp_answer_before_a_tool_call_stays_in_the_reply() -> None:
+    from unittest.mock import Mock
+
+    from claude_assistant.acp_client import AcpUpdate
+    from claude_assistant.acp_process import _AcpTurn
+    from claude_assistant.turn_events import Narration, ReplyPart
+
+    def text(t):
+        return AcpUpdate("session/update", {"update": {
+            "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": t}}})
+
+    def tool(i):
+        return AcpUpdate("session/update", {"update": {
+            "sessionUpdate": "tool_call", "toolCallId": i, "title": "ls", "status": "completed",
+            "rawInput": {"command": "ls"}}})
+
+    answer = ("Set DNS 1 on the router. " * 40).strip()
+    events = []
+    turn = _AcpTurn(Mock(), events.append)
+    for update in (text("Looking."), tool("1"), text(answer), tool("2"), text("Noted.")):
+        turn.feed(update)
+    result = turn.finish()
+    assert result.reply == f"{answer}\n\nNoted."
+    assert result.narration == ("Looking.",)
+    assert result.text == f"Looking.\n\n{answer}\n\nNoted."
+    assert [e for e in events if isinstance(e, (Narration, ReplyPart))] == [Narration("Looking."), ReplyPart(answer)]
 
 
 @pytest.mark.asyncio

@@ -64,7 +64,9 @@ from .local_llm import stall_cause
 from .steps import KEEP, Steps
 from .task_output import TaskOutput
 from .secret_requests import waiting as secret_waiting
-from .turn_events import Compaction, Narration, OnEvent, ReplyPart, TextDelta, Thinking, ToolDone, ToolUse, TurnEvent, TurnResult
+from .turn_events import (
+    Compaction, Narration, OnEvent, ReplyPart, TextDelta, Thinking, ToolDone, ToolUse, TurnEvent, TurnResult, is_answer,
+)
 from .usage_limit import LimitWatch
 
 log = logging.getLogger(__name__)
@@ -338,7 +340,8 @@ class _Turn:
     Claude Code emits each content block as its own ``assistant`` event, in
     order. Main-chain text is held until the next block shows what it was:
     before a tool call it is narration, reported as such and left out of
-    the result's ``reply``; at the ``result`` it is the reply. With partial
+    the result's ``reply``, unless it is long enough to be an answer
+    (``is_answer``: a ``ReplyPart``, kept in the reply); at the ``result`` it is the reply. With partial
     messages the tool call shows at its ``content_block_start``, before its
     input has streamed, which for a large Write is many seconds earlier.
 
@@ -373,8 +376,12 @@ class _Turn:
         self.limit = LimitWatch()
 
     def _narrate(self) -> None:
-        """A tool call follows the held text, so it is narration."""
+        """A tool call follows the held text, so it is narration, or an answer the agent went on after."""
         narration = _apply_reply_sentinel("\n\n".join(self.collected[i] for i in self.held))
+        if is_answer(narration):
+            self.held = []
+            _emit(self.on_event, ReplyPart(narration))
+            return
         self.narrated.update(self.held)
         self.held = []
         if narration:
@@ -478,8 +485,11 @@ class _Turn:
             {self.collected[i] for i in self.narrated},
         ))
         if self.steers:
-            if self.replies[-1]:
-                _emit(self.on_event, ReplyPart(self.replies[-1]))
+            # An answer before a tool call was reported when that call came.
+            part = _written([self.collected[i] for i in self.held], result_text,
+                            {t for i, t in enumerate(self.collected) if i not in self.held})
+            if part:
+                _emit(self.on_event, ReplyPart(part))
             self.collected, self.held, self.narrated = [], [], set()
             return None
         limited, resets = self.limit.stopped(result_text or (self.collected[-1] if self.collected else ""), time.time())
