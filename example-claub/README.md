@@ -255,7 +255,9 @@ app:
     aud: <the proxy provider's client ID>
     secret: ${CLAUB_ACCESS_SECRET}
     emails: [you@example.com]               # people allowed (the web app)
-    service_accounts: {claub-phone: android}   # devices allowed, by username
+    service_accounts:                       # devices allowed, by username
+      claub-phone: android
+      claub-shop: {device: shop, embed: shop}   # an embedding app's own login: that embed's conversations only
   min_clients: {android: 14}               # optional: the oldest client build served, per client name
 ```
 
@@ -272,6 +274,12 @@ from the answer. A proxy provider signs with its own client secret (HS256, no pu
 instance its own provider and put that secret in the instance's environment, never in `claub.yaml`. A device
 (the phone, a script) signs in with `Authorization: Basic` and a service account's app password; leave
 "Intercept header authentication" on. In the Android app that is the app token, written `username:password`.
+
+**An embedding app's own login.** A device named by a string can do everything you can. An app that only keeps an
+embed's conversations (`embeds`), and carries its password inside itself, should be `{device: <name>, embed: <embed>}`
+instead (the same under Cloudflare's `service_tokens`): it can open that embed's conversations, read, send, stop and
+answer in them and follow them live, and everything else is refused or looks as if it did not exist. What the agent
+in those conversations may do is still its topic's settings: give that topic only the tools it needs.
 
 **Cloudflare Access** (`team_domain`): the Access application's
 

@@ -397,8 +397,22 @@ def _access(value):
     for key, name in names.items():
         if not authentik and not key.endswith('.access'):
             raise ValueError(f'{at}.{devices}.{key}: a service token Client ID ends in .access')
-        _string(name, f'{at}.{devices}.{key}')
+        if isinstance(name, dict):
+            limited = _object(name, f'{at}.{devices}.{key}', {'device', 'embed'})
+            for part in ('device', 'embed'):
+                _string(limited.get(part), f'{at}.{devices}.{key}.{part}')
+        else:
+            _string(name, f'{at}.{devices}.{key}')
     return {**out, 'emails': _strings(access.get('emails', []), f'{at}.emails'), devices: dict(names)}
+
+
+def _check_device_embeds(compiled):
+    """Each ``app.access`` device limited to an embed names one of the instance's ``embeds``."""
+    access = compiled.get('app_access') or {}
+    for kind in ('service_accounts', 'service_tokens'):
+        for key, device in access.get(kind, {}).items():
+            if isinstance(device, dict) and device['embed'] not in compiled.get('embeds', {}):
+                raise ValueError(f'app.access.{kind}.{key}.embed: embeds has no {device["embed"]}')
 
 
 def _origin(value):
@@ -457,6 +471,7 @@ def compile_config(source_dir: Path, output_dir: Path) -> Path:
     if 'embeds' in raw:
         # Instance-only: the embedding apps whose conversations live in a topic (embeds.py).
         compiled['embeds'] = _embeds(raw['embeds'])
+    _check_device_embeds(compiled)
     if 'local_models' in raw:
         # Instance-only: its own model server (local_llm.py), whose models are ``local/<id>``.
         compiled['local_models'] = _local_models(raw['local_models'])

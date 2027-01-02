@@ -78,7 +78,8 @@ class SyncRoutes:
         In token mode (the conformance server) a page may send the bearer as ``?access_token=``, since a
         browser's WebSocket cannot set headers; in production the login's cookie makes the proxy in front add its header.
         """
-        if not await self.v2.authorized_socket(websocket):
+        actor = await self.v2.authorized_socket(websocket, embeds=True)
+        if actor is None:
             return
         try:
             raw = websocket.query_params.get("after")
@@ -90,4 +91,4 @@ class SyncRoutes:
             await websocket.send_denial_response(r.response())
             return
         await websocket.accept()
-        await EventsSocket(self.v2, websocket, after).run()
+        await EventsSocket(self.v2, websocket, after, embed=actor.embed).run()

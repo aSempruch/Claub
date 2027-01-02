@@ -29,8 +29,9 @@ class EmbedRoutes:
         self.embeds = v2.core.runtime.embeds
 
     async def list(self, request: Request) -> Response:
-        """``GET /embeds``: ``EmbedsResponse``."""
-        return JSONResponse({"embeds": self.embeds.listing()})
+        """``GET /embeds``: ``EmbedsResponse``; an embedding app's own login sees its own only."""
+        own = request.state.actor.embed
+        return JSONResponse({"embeds": [e for e in self.embeds.listing() if own in (None, e["name"])]})
 
     async def put(self, request: Request) -> Response:
         """``PUT /embeds/{name}/conversations/{key}`` (optional ``EmbedConversationRequest``): the linked

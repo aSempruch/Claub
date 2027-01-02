@@ -58,7 +58,7 @@ class WebFiles:
         auth = self._auth()
         if auth.mode != "token":
             try:
-                await auth.actor(request.headers)
+                actor = await auth.actor(request.headers)
             except ForeignHost:
                 return JSONResponse({"error": "forbidden_host",
                                      "message": "This server answers only on this machine's own names."},
@@ -70,6 +70,9 @@ class WebFiles:
                 return JSONResponse({"error": "unavailable", "message": "The sign-in cannot be checked right now.",
                                      "retry_after_s": exc.retry_after_s}, status_code=503,
                                     headers={"Retry-After": str(int(exc.retry_after_s))})
+            if actor.embed is not None:
+                return JSONResponse({"error": "forbidden", "message": "This sign-in is for one embed only."},
+                                    status_code=403)
         target = self.file(request.url.path)
         if target is None:
             return _not_found()

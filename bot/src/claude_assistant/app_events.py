@@ -106,12 +106,18 @@ class EventsHub:
 class EventsSocket:
     """One ``/events`` socket, after its upgrade was authorised."""
 
-    def __init__(self, v2: AppV2, websocket: WebSocket, after: int | None) -> None:
-        self.v2, self.ws, self.after = v2, websocket, after
+    def __init__(self, v2: AppV2, websocket: WebSocket, after: int | None, *, embed: str | None = None) -> None:
+        """*embed*: the socket of an embedding app's own login, sent only what is about its conversations."""
+        self.v2, self.ws, self.after, self.embed = v2, websocket, after, embed
         self.feed = v2.store.feed
         # The presence that came over this socket, by device (a key of this connection's own, so another tab of
         # the same browser keeps its own): forgotten when the socket closes.
         self._present: dict[str, str] = {}
+
+    async def _send(self, frame: dict) -> None:
+        """Send a feed item or a live frame, if this socket's login may see it."""
+        if self.embed is None or self.v2.embed_access.frame(self.embed, frame):
+            await self.ws.send_json(frame)
 
     async def run(self) -> None:
         hub = self.v2.events
@@ -133,13 +139,13 @@ class EventsSocket:
             cursor = await self._send_after(self.after) if self.after is not None else newest
             await self.ws.send_json({"type": "caught_up", "seq": cursor})
             if (usage := self.v2.usage.latest) is not None:
-                await self.ws.send_json(usage.to_json())
+                await self._send(usage.to_json())
             for live in list(self.v2.live_turns.values()):  # each running turn's last items, replacing any held
                 frame = live.reset_frame()
                 if frame is not None:
-                    await self.ws.send_json(frame)
+                    await self._send(frame)
                 if live.waiting_on is not None and (status := live.status_frame()) is not None:
-                    await self.ws.send_json(status)  # what a local model's turn waits on (2.42)
+                    await self._send(status)  # what a local model's turn waits on (2.42)
             receiver = asyncio.create_task(self._receive(listener))
             try:
                 await self._live(listener, cursor, receiver)
@@ -162,7 +168,7 @@ class EventsSocket:
                 await self.ws.close(code=4410)
                 raise WebSocketDisconnect(4410) from None
             for item in self.v2.wire.feed_items(page.rows):
-                await self.ws.send_json(item)
+                await self._send(item)
             cursor = page.seq
             if not page.more:
                 return cursor
@@ -182,7 +188,7 @@ class EventsSocket:
             # Ephemeral frames first: they were made before the commits that woke this pass (a turn's last
             # activity and its deltas come before its stored reply).
             while listener.frames:
-                await self.ws.send_json(listener.frames.popleft())
+                await self._send(listener.frames.popleft())
             if self.feed.newest() > cursor:
                 cursor = await self._send_after(cursor)
 
@@ -198,7 +204,8 @@ class EventsSocket:
                 frame: Any = json.loads(message.get("text") or "")
             except ValueError:
                 continue
-            if isinstance(frame, dict) and frame.get("type") == "presence":
+            # A limited login says nothing about the user's devices (a presence decides who is pushed).
+            if self.embed is None and isinstance(frame, dict) and frame.get("type") == "presence":
                 self._presence(frame)
                 listener.push({"type": "presence_ack"})
 
